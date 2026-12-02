@@ -28,6 +28,7 @@ class _BoardViewState extends State<BoardView> {
   Offset offset = Offset.zero;
   Size area = Size.zero;
   bool fitted = false;
+  int fitSeen = 0;
 
   _Drag drag = _Drag.none;
   Mark? draft;
@@ -59,6 +60,7 @@ class _BoardViewState extends State<BoardView> {
       setState(() {
         base = img;
         if (!(keepView && sameSize)) fitted = false;
+        if (!fitted && base != null && !area.isEmpty) _fitNow(); // fit the moment the picture arrives
       });
     }
     for (final e in s.project?.scene.elements ?? const <SceneElement>[]) {
@@ -78,16 +80,12 @@ class _BoardViewState extends State<BoardView> {
     if (mounted) setState(() {});
   }
 
-  void fit() {
-    final b = base;
-    if (b == null || area.isEmpty) return;
-    final pad = 16.0;
-    final sc = math.min((area.width - pad * 2) / b.width, (area.height - pad * 2) / b.height);
-    setState(() {
-      scale = sc;
-      offset = Offset((area.width - b.width * sc) / 2, (area.height - b.height * sc) / 2);
-      fitted = true;
-    });
+  void _fitNow() {
+    final b = base!;
+    const pad = 16.0;
+    scale = math.min((area.width - pad * 2) / b.width, (area.height - pad * 2) / b.height);
+    offset = Offset((area.width - b.width * scale) / 2, (area.height - b.height * scale) / 2);
+    fitted = true;
   }
 
   Offset world(Offset local) => (local - offset) / scale;
@@ -245,11 +243,16 @@ class _BoardViewState extends State<BoardView> {
         area = size;
         fitted = false;
       }
-      if (!fitted && base != null) WidgetsBinding.instance.addPostFrameCallback((_) => mounted && !fitted ? fit() : null);
+      if (s.fitRequest != fitSeen) {
+        fitSeen = s.fitRequest;
+        fitted = false;
+      }
+      // Fit right here, before painting: a post-frame fit could run before the board knew its size and never retry.
+      if (!fitted && base != null && !area.isEmpty) _fitNow();
       return GestureDetector(
         behavior: HitTestBehavior.opaque,
+        // No double-tap: it would hold every single tap ~300 ms to rule it out. Fit is a button instead.
         onTapUp: (d) => _tap(d.localPosition),
-        onDoubleTap: fit,
         onScaleStart: _start,
         onScaleUpdate: _update,
         onScaleEnd: _end,

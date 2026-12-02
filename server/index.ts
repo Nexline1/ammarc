@@ -205,7 +205,7 @@ if (DEV) {
 } else {
   const dist = path.resolve('dist');
   // The native Flutter app's web build (iPhone: Safari → Add to Home Screen). Built by mobile/tool/build-web.sh.
-  app.use('/m', express.static(path.join(dist, 'm'), { maxAge: '1h' }));
+  app.use('/m', express.static(path.join(dist, 'm'), { maxAge: 0 })); // revalidate: Flutter's file names don't change between builds
   app.use(express.static(dist, { index: false, maxAge: '1h' }));
   app.get('/{*splat}', (_req, res) => res.sendFile(path.join(dist, 'index.html')));
 }

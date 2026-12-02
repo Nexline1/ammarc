@@ -64,11 +64,11 @@ class _StudioState extends State<Studio> {
               Expanded(
                 child: Stack(children: [
                   const Positioned.fill(child: BoardView()),
-                  if (!hasImage) const Positioned.fill(child: _Empty()),
+                  if (!hasImage) Positioned.fill(child: _Empty()),
                   if (s.busy != null) Positioned(top: 10, left: 0, right: 0, child: Center(child: _Pill(text: s.busy!, spinner: true))),
                   if (s.busy == null && s.hint != null)
                     Positioned(top: 10, left: 12, right: 12, child: Center(child: _Pill(text: s.hint!, onClose: () => s.update(() => s.hint = s.awaiting = null)))),
-                  if (hasImage) Positioned(left: 0, right: 0, bottom: 8, child: Center(child: s.selected != null && _selectedElement != null ? _ElementBar(e: _selectedElement!) : const _Tools())),
+                  if (hasImage) Positioned(left: 0, right: 0, bottom: 8, child: Center(child: s.selected != null && _selectedElement != null ? _ElementBar(e: _selectedElement!) : _Tools())),
                 ]),
               ),
               if (p != null) _LastReply(onOpen: () => showChat(context, send)),
@@ -113,6 +113,7 @@ class _TopBar extends StatelessWidget {
             decoration: BoxDecoration(color: const Color(0xFFFDF4EE), borderRadius: BorderRadius.circular(20), border: Border.all(color: const Color(0xFFF6C4A2))),
             child: Text(s.t('demo'), style: const TextStyle(fontSize: 11, color: Color(0xFF8C3813), fontWeight: FontWeight.w600)),
           ),
+        if (s.project?.current != null) IconButton(visualDensity: VisualDensity.compact, tooltip: s.t('fit'), onPressed: () => s.update(() => s.fitRequest++), icon: const Icon(Icons.fit_screen_rounded)),
         IconButton(visualDensity: VisualDensity.compact, tooltip: s.t('undo'), onPressed: s.canUndo ? s.undo : null, icon: const Icon(Icons.undo_rounded)),
         IconButton(visualDensity: VisualDensity.compact, tooltip: s.t('redo'), onPressed: s.canRedo ? s.redo : null, icon: const Icon(Icons.redo_rounded)),
         TextButton(style: TextButton.styleFrom(minimumSize: const Size(40, 40), padding: const EdgeInsets.symmetric(horizontal: 8)), onPressed: () => s.setLang(s.lang == 'en' ? 'ar' : 'en'), child: Text(s.lang == 'en' ? 'عربي' : 'EN')),
@@ -185,7 +186,7 @@ class _Pill extends StatelessWidget {
 }
 
 class _Tools extends StatelessWidget {
-  const _Tools();
+  _Tools();
   static const _icons = {
     Tool.select: Icons.pan_tool_alt_outlined,
     Tool.pen: Icons.gesture_rounded,

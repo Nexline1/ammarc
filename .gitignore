@@ -7,3 +7,4 @@ playwright-report/
 evals/images/
 .env
 *.log
+.tmp-m/

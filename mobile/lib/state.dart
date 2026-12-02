@@ -35,6 +35,7 @@ class AppState extends ChangeNotifier {
   String? hint; // "Tap where" and friends
   String? awaiting; // the sentence to re-send once he taps where
   String draft = '';
+  int fitRequest = 0; // bumped by the Fit button; the board re-fits when it changes
   String? toast;
   final List<String> _past = [], _future = [];
   Timer? _save;
