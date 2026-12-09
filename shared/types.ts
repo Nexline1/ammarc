@@ -128,6 +128,7 @@ export const Message = z.object({
   chips: z.array(z.object({ label: z.string(), send: z.string() })).optional(),
   rule: z.string().optional(),
   fix: z.string().optional(),
+  version: z.string().optional(), // the picture this message shows (the phone app's chat view)
 });
 export type Message = z.infer<typeof Message>;
 export const Project = z.object({

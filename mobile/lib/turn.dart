@@ -14,7 +14,7 @@ final _ar = RegExp(r'[؀-ۿ]');
 AppState get _s => AppState.i;
 
 /// Start a fresh base image (photo or blank board) as the idea's first version.
-Future<void> newBase(Uint8List png, String note) async {
+Future<void> newBase(Uint8List png, String note, {bool announce = true}) async {
   _s.project ??= _s.newProject();
   final prev = _s.busy;
   _s.update(() => _s.busy = _s.t('saving'));
@@ -26,6 +26,7 @@ Future<void> newBase(Uint8List png, String note) async {
       p.current = v.id;
       p.scene = Scene();
     });
+    if (announce) _s.addMessage('user', '', version: v.id); // his photo appears in the conversation
   } finally {
     _s.update(() => _s.busy = prev);
   }
@@ -56,7 +57,7 @@ Future<void> runTurn(String sentence) async {
   _s.addMessage('user', sentence);
   if (RegExp(r'^(Untitled idea|New idea|فكرة جديدة)$').hasMatch(_s.project!.name)) _s.edit((p) => p.name = sentence.substring(0, math.min(48, sentence.length)), undoable: false);
   try {
-    if (_s.project!.current == null) await newBase(await blankBoard('1:1'), 'blank');
+    if (_s.project!.current == null) await newBase(await blankBoard('1:1'), 'blank', announce: false);
     final project = _s.project!;
     final scene = Scene.fromJson(project.scene.toJson()); // the exact scene Claude plans on is the scene that gets rendered
     final base = await currentBase();
@@ -167,6 +168,13 @@ Future<void> _render(String sentence, Map<String, dynamic> plan, String lang, Sc
   _s.edit((p) {
     p.versions.add(v);
     p.current = v.id;
+    // The reply Claude wrote for this turn now carries the picture it made.
+    final m = p.messages.lastWhere((m) => m.role == 'agent', orElse: () => Message(id: '', role: 'agent', text: ''));
+    if (m.id.isEmpty) {
+      p.messages.add(Message(id: uid(), role: 'agent', text: '', version: v.id));
+    } else {
+      m.version = v.id;
+    }
     p.scene.elements.removeWhere((e) => used.contains(e.uid));
     p.scene.marks.removeWhere((m) => used.contains(m.uid));
     if (!keepScale) p.scene.pxPerCm = null;
@@ -185,7 +193,7 @@ Future<void> _check(String sentence, Map<String, dynamic> plan, ui.Image before,
 /// Drop a catalog element onto the board, true to scale when he set one.
 Future<void> addCatalog(CatalogItem item) async {
   if (_s.busy != null) return _s.say(_s.t('waitBusy'));
-  if (_s.project?.current == null) await newBase(await blankBoard('1:1'), 'blank');
+  if (_s.project?.current == null) await newBase(await blankBoard('1:1'), 'blank', announce: false);
   final base = await currentBase();
   final w = base.width.toDouble(), h = base.height.toDouble(), short = math.min(w, h);
   final url = '/elements/${item.id}.svg';

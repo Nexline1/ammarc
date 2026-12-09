@@ -8,7 +8,6 @@ import 'package:flutter_svg/flutter_svg.dart';
 import 'package:share_plus/share_plus.dart';
 
 import 'api.dart';
-import 'main.dart';
 import 'models.dart';
 import 'raster.dart';
 import 'state.dart';
@@ -42,7 +41,7 @@ Future<void> showIdeas(BuildContext context) {
   _s.refreshProjects().catchError((_) {});
   return _sheet(context, _s.t('ideas'), (c) => ListView(padding: const EdgeInsets.symmetric(horizontal: 12), children: [
         ListTile(
-          leading: const CircleAvatar(backgroundColor: Color(0xFFFDF4EE), child: Icon(Icons.add_rounded, color: copper)),
+          leading: const CircleAvatar(backgroundColor: Color(0xFFFDF4EE), child: Icon(Icons.add_rounded, color: ink)),
           title: Text(_s.t('newIdea'), style: const TextStyle(fontWeight: FontWeight.w600)),
           onTap: () {
             Navigator.pop(c);
@@ -78,7 +77,7 @@ String _ago(int ms) {
 List<CatalogItem>? _catalog;
 List<Map<String, dynamic>> _cats = [];
 
-Future<void> showElements(BuildContext context) async {
+Future<void> showElements(BuildContext context, {VoidCallback? onAdded}) async {
   if (_catalog == null) {
     try {
       final j = await Api.i.get('/api/catalog') as Map<String, dynamic>;
@@ -91,7 +90,7 @@ Future<void> showElements(BuildContext context) async {
   if (!context.mounted) return;
   return _sheet(context, _s.t('elements'), (c) => _Elements(onPick: (i) {
         Navigator.pop(c);
-        addCatalog(i).catchError((Object e) => _s.say('$e'));
+        addCatalog(i).then((_) => onAdded?.call()).catchError((Object e) => _s.say('$e'));
       }));
 }
 
@@ -268,14 +267,14 @@ Future<void> showChat(BuildContext context, void Function([String?]) send) => _s
               margin: const EdgeInsets.symmetric(vertical: 4),
               constraints: const BoxConstraints(maxWidth: 320),
               padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-              decoration: BoxDecoration(color: m.role == 'user' ? copper : const Color(0xFFF3F4F6), borderRadius: BorderRadius.circular(18)),
+              decoration: BoxDecoration(color: m.role == 'user' ? ink : const Color(0xFFF3F4F6), borderRadius: BorderRadius.circular(18)),
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 Text(m.text, style: TextStyle(color: m.role == 'user' ? Colors.white : ink, height: 1.35)),
                 if (m.chips != null || m.fix != null || m.rule != null) const SizedBox(height: 8),
                 Wrap(spacing: 6, runSpacing: 6, children: [
                   for (final ch in m.chips ?? <Chip2>[]) ActionChip(label: Text(ch.label), onPressed: () => go(ch.send)),
                   if (m.fix != null) ActionChip(avatar: const Icon(Icons.build_rounded, size: 16), label: Text(_s.t('fixIt')), onPressed: () => go(m.fix!)),
-                  if (m.rule != null) ActionChip(avatar: const Icon(Icons.bookmark_add_outlined, size: 16), label: Text(_s.t('useRule')), onPressed: () => _saveRule(m.rule!)),
+                  if (m.rule != null) ActionChip(avatar: const Icon(Icons.bookmark_add_outlined, size: 16), label: Text(_s.t('useRule')), onPressed: () => saveRule(m.rule!)),
                 ]),
               ]),
             ),
@@ -283,7 +282,7 @@ Future<void> showChat(BuildContext context, void Function([String?]) send) => _s
       ]);
     });
 
-Future<void> _saveRule(String text) async {
+Future<void> saveRule(String text) async {
   try {
     final mem = await Api.i.get('/api/memory') as Map<String, dynamic>;
     (mem['rules'] as List).add({'id': uid(), 'text': text});

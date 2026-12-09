@@ -59,18 +59,19 @@ class Chip2 {
 }
 
 class Message {
-  Message({required this.id, required this.role, required this.text, this.chips, this.rule, this.fix});
+  Message({required this.id, required this.role, required this.text, this.chips, this.rule, this.fix, this.version});
   final String id, role, text;
   final List<Chip2>? chips;
   final String? rule, fix;
+  String? version; // the picture this message shows in the chat
   factory Message.fromJson(Json j) => Message(
-        id: j['id'], role: j['role'], text: j['text'], rule: j['rule'], fix: j['fix'],
+        id: j['id'], role: j['role'], text: j['text'], rule: j['rule'], fix: j['fix'], version: j['version'],
         chips: j['chips'] == null ? null : [for (final c in j['chips']) Chip2(c['label'], c['send'])],
       );
   Json toJson() => {
         'id': id, 'role': role, 'text': text,
         if (chips != null) 'chips': [for (final c in chips!) {'label': c.label, 'send': c.send}],
-        if (rule != null) 'rule': rule, if (fix != null) 'fix': fix,
+        if (rule != null) 'rule': rule, if (fix != null) 'fix': fix, if (version != null) 'version': version,
       };
 }
 

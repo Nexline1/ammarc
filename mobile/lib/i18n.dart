@@ -1,10 +1,13 @@
 // English and Gulf Arabic, in the same voice as the website.
 const _en = {
+  'hello': 'What are we building today, Ammar?', 'helloSub': 'Show me the spot, then say what you want there.',
+  'blankShort': 'Start from a sketch', 'markIt': 'Mark', 'edit': 'Edit', 'onPicture': '{n} marked on the picture',
+  'add': 'Add', 'message': 'Message Ammarc', 'markTitle': 'Mark the spot', 'done': 'Done',
   'tagline': 'Say it. See it built.',
   'password': 'Password', 'signIn': 'Sign in', 'wrong': 'Wrong password.', 'offline': "Can't reach Ammarc",
   'untitled': 'Untitled idea', 'newIdea': 'New idea', 'ideas': 'Ideas', 'demo': 'Demo',
   'dropTitle': 'Start with a photo of the spot', 'dropSub': 'Take one now or pick one from your photos.',
-  'camera': 'Take a photo', 'gallery': 'Choose from photos', 'blank': 'Or start on a blank board',
+  'camera': 'Take a photo', 'gallery': 'Choose a photo', 'blank': 'Or start on a blank board',
   'elements': 'Elements', 'versions': 'Versions', 'chat': 'Chat', 'export': 'Share', 'assistant': 'Assistant',
   'search': 'Search elements', 'nothing': 'Nothing found.',
   'select': 'Move', 'pen': 'Mark', 'point': 'Point', 'arrow': 'Arrow', 'text': 'Note', 'eraser': 'Erase',
@@ -32,6 +35,9 @@ const _en = {
 };
 
 const _ar = {
+  'hello': 'شنو نبني اليوم يا عمّار؟', 'helloSub': 'وريني المكان، وبعدين قول شنو تبي فيه.',
+  'blankShort': 'ابدأ برسمة فاضية', 'markIt': 'علّم', 'edit': 'تعديل', 'onPicture': '{n} معلّمة على الصورة',
+  'add': 'إضافة', 'message': 'اكتب لـ Ammarc', 'markTitle': 'علّم المكان', 'done': 'تم',
   'tagline': 'قلها… وشوفها مبنية.',
   'password': 'كلمة السر', 'signIn': 'دخول', 'wrong': 'كلمة السر غلط.', 'offline': 'ما قدرت أوصل لـ Ammarc',
   'untitled': 'فكرة جديدة', 'newIdea': 'فكرة جديدة', 'ideas': 'الأفكار', 'demo': 'تجريبي',

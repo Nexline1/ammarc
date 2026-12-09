@@ -3,12 +3,9 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
-import 'raster.dart' show ink;
 import 'state.dart';
-import 'studio.dart';
+import 'chat.dart';
 
-const copper = Color(0xFFCF5A1E);
-const muted = Color(0xFF5B636E);
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
@@ -28,13 +25,14 @@ class AmmarcApp extends StatelessWidget {
             title: 'Ammarc',
             debugShowCheckedModeBanner: false,
             theme: ThemeData(
-              colorScheme: ColorScheme.fromSeed(seedColor: copper, primary: copper, surface: Colors.white),
-              scaffoldBackgroundColor: const Color(0xFFF3F4F6),
+              colorScheme: ColorScheme.fromSeed(seedColor: ink, primary: ink, surface: Colors.white, brightness: Brightness.light),
+              scaffoldBackgroundColor: Colors.white,
+              snackBarTheme: const SnackBarThemeData(backgroundColor: ink),
               fontFamilyFallback: const ['IBM Plex Sans Arabic', 'Noto Sans Arabic'],
               splashFactory: InkSparkle.splashFactory,
             ),
             builder: (context, child) => Directionality(textDirection: s.lang == 'ar' ? TextDirection.rtl : TextDirection.ltr, child: child!),
-            home: s.authed == null ? const _Splash() : (s.authed! ? const Studio() : const Login()),
+            home: s.authed == null ? const _Splash() : (s.authed! ? const ChatHome() : const Login()),
           );
         },
       );
