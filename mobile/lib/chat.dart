@@ -22,6 +22,7 @@ const bubble = Color(0xFFF4F4F4);
 const accent = Color(0xFFCF5A1E); // the logo only
 
 AppState get _s => AppState.i;
+final navKey = GlobalKey<NavigatorState>();
 
 // Each message reads in its own direction: an English reply stays left-to-right inside the Arabic app.
 TextDirection dirOf(String t) => RegExp(r'[؀-ۿ]').hasMatch(t) ? TextDirection.rtl : TextDirection.ltr;
@@ -43,7 +44,9 @@ void openEditor(BuildContext context, {String? version}) {
       p.scene.pxPerCm = null;
     });
   }
-  Navigator.of(context).push(MaterialPageRoute(fullscreenDialog: true, builder: (_) => const Editor()));
+  // Through the app's navigator: the screen that asked may already be gone (the welcome screen disappears
+  // the moment a picture exists).
+  navKey.currentState?.push(MaterialPageRoute(fullscreenDialog: true, builder: (_) => const Editor()));
 }
 
 class ChatHome extends StatefulWidget {

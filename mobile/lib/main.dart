@@ -23,6 +23,7 @@ class AmmarcApp extends StatelessWidget {
           final s = AppState.i;
           return MaterialApp(
             title: 'Ammarc',
+            navigatorKey: navKey,
             debugShowCheckedModeBanner: false,
             theme: ThemeData(
               colorScheme: ColorScheme.fromSeed(seedColor: ink, primary: ink, surface: Colors.white, brightness: Brightness.light),

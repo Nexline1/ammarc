@@ -39,6 +39,9 @@ class _BoardViewState extends State<BoardView> {
   Mark? draft;
   double startScale = 1;
   Offset startFocalWorld = Offset.zero, grab = Offset.zero, startLocal = Offset.zero;
+  // Where the finger first touched. A drag is only reported once the finger has moved a little, so
+  // handles and elements are hit-tested here, not where the drag was recognised.
+  Offset? downLocal;
   // The selected element as it was when the gesture began (resize / rotate / pinch work from these).
   double e0w = 0, e0h = 0, e0r = 0;
 
@@ -193,8 +196,8 @@ class _BoardViewState extends State<BoardView> {
 
   void _start(ScaleStartDetails d) {
     startScale = scale;
-    startFocalWorld = world(d.localFocalPoint);
-    startLocal = d.localFocalPoint;
+    startLocal = d.pointerCount == 1 && downLocal != null ? downLocal! : d.localFocalPoint;
+    startFocalWorld = world(startLocal);
     if (base == null) return;
     final sel = selectedElement;
     if (sel != null) {
@@ -215,12 +218,12 @@ class _BoardViewState extends State<BoardView> {
     final w = startFocalWorld;
     if (sel != null) {
       final (corners, knob) = handles(sel);
-      if ((knob - d.localFocalPoint).distance < 26) {
+      if ((knob - startLocal).distance < 28) {
         s.edit((_) {});
         drag = _Drag.rotate;
         return;
       }
-      if (corners.any((c) => (c - d.localFocalPoint).distance < 26)) {
+      if (corners.any((c) => (c - startLocal).distance < 28)) {
         s.edit((_) {});
         drag = _Drag.resize;
         return;
@@ -362,7 +365,9 @@ class _BoardViewState extends State<BoardView> {
       if (!fitted && base != null && !area.isEmpty) _fitNow();
       final peeking = s.peek && before != null;
       final sel = peeking || preview != null ? null : selectedElement;
-      return GestureDetector(
+      return Listener(
+        onPointerDown: (e) => downLocal = e.localPosition,
+        child: GestureDetector(
         behavior: HitTestBehavior.opaque,
         // No double-tap: it would hold every single tap ~300 ms to rule it out. Fit is a button instead.
         onTapUp: (d) => _tap(d.localPosition),
@@ -382,6 +387,7 @@ class _BoardViewState extends State<BoardView> {
             offset: offset,
             handles: sel == null ? null : handles(sel),
           ),
+        ),
         ),
       );
     });
@@ -440,9 +446,12 @@ class _BoardPainter extends CustomPainter {
         c.drawCircle(p, 8, outline);
       }
       c.drawCircle(knob, 13, Paint()..color = _accent);
-      const r = Icons.rotate_right_rounded;
-      final icon = TextPainter(text: TextSpan(text: String.fromCharCode(r.codePoint), style: TextStyle(fontFamily: r.fontFamily, package: r.fontPackage, fontSize: 17, color: Colors.white)), textDirection: TextDirection.ltr)..layout();
-      icon.paint(c, knob - Offset(icon.width / 2, icon.height / 2));
+      // A small turning arrow, drawn by hand (unused icon glyphs are stripped from web builds).
+      final arc = Paint()..color = Colors.white..style = PaintingStyle.stroke..strokeWidth = 2..strokeCap = StrokeCap.round;
+      final r = Rect.fromCircle(center: knob, radius: 6);
+      c.drawArc(r, -math.pi * 0.9, math.pi * 1.5, false, arc);
+      final tip = knob + Offset(math.cos(math.pi * 0.6) * 6, math.sin(math.pi * 0.6) * 6);
+      c.drawPath(Path()..moveTo(tip.dx - 3.5, tip.dy - 1)..lineTo(tip.dx, tip.dy + 2.5)..lineTo(tip.dx + 2.5, tip.dy - 2), arc);
     }
   }
 

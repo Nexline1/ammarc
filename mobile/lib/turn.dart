@@ -193,7 +193,7 @@ Future<void> _check(String sentence, Map<String, dynamic> plan, ui.Image before,
 /// Drop a catalog element onto the board, true to scale when he set one.
 Future<void> addCatalog(CatalogItem item) async {
   if (_s.busy != null) return _s.say(_s.t('waitBusy'));
-  if (_s.project?.current == null) await newBase(await blankBoard('1:1'), 'blank', announce: false);
+  if (_s.project?.current == null) await newBase(await blankBoard('1:1'), 'blank'); // shows in the chat, so the idea isn't empty
   final base = await currentBase();
   final w = base.width.toDouble(), h = base.height.toDouble(), short = math.min(w, h);
   final url = '/elements/${item.id}.svg';
