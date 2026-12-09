@@ -23,12 +23,13 @@ class SceneElement {
 }
 
 class Mark {
-  Mark({required this.uid, required this.type, required this.points, this.text});
+  Mark({required this.uid, required this.type, required this.points, this.text, this.width});
   final String uid, type; // pen | point | arrow | dimension | text
   final List<Pt> points;
   String? text;
-  factory Mark.fromJson(Json j) => Mark(uid: j['uid'], type: j['type'], points: _pts(j['points']), text: j['text']);
-  Json toJson() => {'uid': uid, 'type': type, 'points': points, if (text != null) 'text': text};
+  final double? width; // pen only: a brush stroke this thick paints an area
+  factory Mark.fromJson(Json j) => Mark(uid: j['uid'], type: j['type'], points: _pts(j['points']), text: j['text'], width: (j['width'] as num?)?.toDouble());
+  Json toJson() => {'uid': uid, 'type': type, 'points': points, if (text != null) 'text': text, if (width != null) 'width': width};
 }
 
 class Scene {

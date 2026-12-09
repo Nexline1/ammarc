@@ -10,7 +10,7 @@ import 'api.dart';
 import 'i18n.dart';
 import 'models.dart';
 
-enum Tool { select, pen, point, arrow, text, eraser }
+enum Tool { select, brush, pen, point, arrow, text, eraser }
 
 final _rand = math.Random.secure();
 String uid([int n = 12]) => List.generate(n, (_) => '0123456789abcdef'[_rand.nextInt(16)]).join();
@@ -35,6 +35,8 @@ class AppState extends ChangeNotifier {
   String? hint; // "Tap where" and friends
   String? awaiting; // the sentence to re-send once he taps where
   String draft = '';
+  int brushSize = 1; // 0 small, 1 medium, 2 large: a share of the picture's short side
+  bool peek = false; // held down: show the picture before this change
   int fitRequest = 0; // bumped by the Fit button; the board re-fits when it changes
   String? toast;
   final List<String> _past = [], _future = [];

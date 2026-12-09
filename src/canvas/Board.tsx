@@ -502,6 +502,10 @@ function MarkNode({ m, short, sw, scale, selected, draft, lasso }: { m: Mark; sh
   const hit = Math.max(sw * 3, 16 / scale);
   const glow = selected ? { shadowColor: '#CF5A1E', shadowBlur: 12 / scale, shadowOpacity: 1 } : {};
   const common = { id: draft ? undefined : m.uid, name: draft ? 'draft' : 'item mark', markType: m.type } as const;
+  if (m.type === 'pen' && m.width) {
+    // Painted on the phone with the brush: a translucent red area.
+    return <Line {...common} {...glow} points={flat.length === 2 ? [...flat, flat[0] + 0.1, flat[1]] : flat} stroke={RED} opacity={0.45} strokeWidth={m.width} lineCap="round" lineJoin="round" tension={0.3} hitStrokeWidth={Math.max(m.width, hit)} />;
+  }
   if (m.type === 'pen') {
     return <Line {...common} {...glow} points={flat} stroke={lasso ? INK : RED} strokeWidth={lasso ? 2 / scale : sw} dash={lasso ? [8 / scale, 6 / scale] : undefined} lineCap="round" lineJoin="round" tension={0.3} hitStrokeWidth={hit} />;
   }

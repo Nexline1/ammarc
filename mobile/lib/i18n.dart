@@ -1,5 +1,7 @@
 // English and Gulf Arabic, in the same voice as the website.
 const _en = {
+  'brush': 'Paint', 'hintBrush': 'Paint over the spot, then say what goes there.', 'hintSelected': 'Drag to move · corners to size · knob to turn',
+  'holdBefore': 'Hold to see before', 'size': 'Size', 'duplicate': 'Copy', 'front': 'To front', 'describe': 'Describe the change…',
   'hello': 'What are we building today, Ammar?', 'helloSub': 'Show me the spot, then say what you want there.',
   'blankShort': 'Start from a sketch', 'markIt': 'Mark', 'edit': 'Edit', 'onPicture': '{n} marked on the picture',
   'add': 'Add', 'message': 'Message Ammarc', 'markTitle': 'Mark the spot', 'done': 'Done',
@@ -10,7 +12,7 @@ const _en = {
   'camera': 'Take a photo', 'gallery': 'Choose a photo', 'blank': 'Or start on a blank board',
   'elements': 'Elements', 'versions': 'Versions', 'chat': 'Chat', 'export': 'Share', 'assistant': 'Assistant',
   'search': 'Search elements', 'nothing': 'Nothing found.',
-  'select': 'Move', 'pen': 'Mark', 'point': 'Point', 'arrow': 'Arrow', 'text': 'Note', 'eraser': 'Erase',
+  'select': 'Select', 'pen': 'Circle', 'point': 'Point', 'arrow': 'Arrow', 'text': 'Note', 'eraser': 'Erase',
   'hintSelect': 'Drag to move. Pinch to zoom.', 'hintPen': 'Circle the spot you mean.', 'hintPoint': 'Tap the exact spot.',
   'hintArrow': 'Drag from where to where.', 'hintText': 'Tap where the note goes.', 'hintEraser': 'Tap a mark to remove it.',
   'tapWhere': 'Tap where — mark the spot, then I will do it.',
@@ -35,6 +37,8 @@ const _en = {
 };
 
 const _ar = {
+  'brush': 'تلوين', 'hintBrush': 'لوّن على المكان، وقول شنو تبي فيه.', 'hintSelected': 'اسحب للتحريك · الزوايا للحجم · المقبض للف',
+  'holdBefore': 'اضغط مطوّل لتشوف قبل', 'size': 'الحجم', 'duplicate': 'نسخ', 'front': 'للأمام', 'describe': 'وصف التغيير…',
   'hello': 'شنو نبني اليوم يا عمّار؟', 'helloSub': 'وريني المكان، وبعدين قول شنو تبي فيه.',
   'blankShort': 'ابدأ برسمة فاضية', 'markIt': 'علّم', 'edit': 'تعديل', 'onPicture': '{n} معلّمة على الصورة',
   'add': 'إضافة', 'message': 'اكتب لـ Ammarc', 'markTitle': 'علّم المكان', 'done': 'تم',
@@ -45,7 +49,7 @@ const _ar = {
   'camera': 'صوّر', 'gallery': 'اختر من الصور', 'blank': 'أو ابدأ بلوحة فاضية',
   'elements': 'العناصر', 'versions': 'النسخ', 'chat': 'المحادثة', 'export': 'مشاركة', 'assistant': 'المساعد',
   'search': 'دوّر عنصر', 'nothing': 'ما في شي.',
-  'select': 'تحريك', 'pen': 'علامة', 'point': 'نقطة', 'arrow': 'سهم', 'text': 'ملاحظة', 'eraser': 'مسح',
+  'select': 'تحديد', 'pen': 'دائرة', 'point': 'نقطة', 'arrow': 'سهم', 'text': 'ملاحظة', 'eraser': 'مسح',
   'hintSelect': 'اسحب عشان تحرك. قرّب بإصبعين.', 'hintPen': 'دوّر على المكان اللي تقصده.', 'hintPoint': 'اضغط على المكان بالضبط.',
   'hintArrow': 'اسحب من وين إلى وين.', 'hintText': 'اضغط وين تبي الملاحظة.', 'hintEraser': 'اضغط على العلامة عشان تمسحها.',
   'tapWhere': 'وين بالضبط؟ علّم المكان وأسويها.',

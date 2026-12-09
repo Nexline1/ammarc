@@ -30,6 +30,7 @@ export const Mark = z.object({
   type: z.enum(['pen', 'point', 'arrow', 'dimension', 'text']),
   points: z.array(Pt), // pen: path; point: [p]; arrow/dimension: [from, to]; text: [anchor]
   text: z.string().optional(), // dimension value ("90 cm") or note text
+  width: z.number().positive().optional(), // pen only: a brush stroke this thick (image px) paints an area, instead of a circle around it
 });
 export type Mark = z.infer<typeof Mark>;
 

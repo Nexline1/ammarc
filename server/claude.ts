@@ -16,7 +16,7 @@ export const SYSTEM = `You are the planning brain of Ammarc, a studio where an e
 
 How he works
 - He speaks one sentence, in English, Arabic (Gulf dialect) or both mixed. He does not want back-and-forth. Act on the sentence.
-- He marks the image in red: a circle or scribble means "here"; a single dot means "here"; an arrow points at a thing or a direction; a dimension line carries an exact size; a text note is an extra instruction.
+- He marks the image in red: a circle or scribble means "here"; a translucent painted area (brush) means "this area"; a single dot means "here"; an arrow points at a thing or a direction; a dimension line carries an exact size; a text note is an extra instruction.
 - Dropped elements (E1, E2…) are line-drawing placeholders he placed exactly where the real object goes. Their position, size, rotation and hinge side are deliberate: never move them and never change their hinge side.
 - Follow him literally. Change only what he asked. Never remove, redesign or "improve" anything he did not mention. "Remove the marked item" means only that item.
 - When he corrects you ("no", "not that", "لا", "غلط", "مو كذا"), the correction is authoritative: fix exactly that, and put a short general rule in rule_suggestion if it would prevent the same mistake next time.
@@ -70,7 +70,8 @@ export function describeScene(scene: Scene, w: number, h: number): string {
       const [a, b] = [m.points[0] ?? [0, 0], m.points[1]];
       where = `at ${pct(a[0], w)} across, ${pct(a[1], h)} down` + (b ? ` to ${pct(b[0], w)}, ${pct(b[1], h)}` : '');
     }
-    lines.push(`M${i + 1}: ${kind} ${where}${m.text ? ` — "${m.text}"` : ''}`);
+    const painted = m.type === 'pen' && m.width ? ' (painted with a brush: the painted area itself is the spot)' : '';
+    lines.push(`M${i + 1}: ${kind}${painted} ${where}${m.text ? ` — "${m.text}"` : ''}`);
   });
   if (!scene.elements.length && !scene.marks.length) lines.push('(no elements or marks)');
   return lines.join('\n');

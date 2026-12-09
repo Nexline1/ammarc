@@ -197,7 +197,13 @@ export function regionMask(scene: Scene, plan: Pick<Plan, 'region'>, w: number, 
     ctx.restore();
   }
   for (const m of marks) {
-    if (m.type === 'pen') {
+    if (m.type === 'pen' && m.width) {
+      // A brush stroke: exactly what he painted, as thick as he painted it.
+      ctx.lineWidth = m.width;
+      tracePen(ctx, m);
+      if (m.points.length === 1) ctx.lineTo(m.points[0][0] + 0.1, m.points[0][1]);
+      ctx.stroke();
+    } else if (m.type === 'pen') {
       tracePen(ctx, m);
       ctx.closePath();
       ctx.fill();

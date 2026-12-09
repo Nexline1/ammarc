@@ -1,9 +1,11 @@
-// The board: his photo, dropped elements and red marks, drawn natively. One finger uses the tool,
-// two fingers always pan and zoom, double-tap fits the picture back on screen.
+// The board: his photo, dropped elements and red marks, drawn natively — handled like Canva on a phone.
+// One finger: the tool (paint, circle, arrow…), or move a selected element. Two fingers: zoom and pan,
+// or pinch/rotate the selected element when they land on it. Corner handles resize, the knob rotates.
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import 'api.dart';
 import 'models.dart';
@@ -11,18 +13,21 @@ import 'raster.dart';
 import 'state.dart';
 import 'turn.dart';
 
+const _accent = Color(0xFF0D0D0D);
+const brushShare = [0.03, 0.06, 0.11]; // brush width per size, as a share of the picture's short side
+
 class BoardView extends StatefulWidget {
   const BoardView({super.key});
   @override
   State<BoardView> createState() => _BoardViewState();
 }
 
-enum _Drag { none, view, element, draw }
+enum _Drag { none, view, move, resize, rotate, pinch, draw }
 
 class _BoardViewState extends State<BoardView> {
   final s = AppState.i;
-  ui.Image? base, preview;
-  String? baseFile;
+  ui.Image? base, preview, before;
+  String? baseFile, beforeFile;
   final arts = <String, Art>{};
   double scale = 1;
   Offset offset = Offset.zero;
@@ -33,8 +38,9 @@ class _BoardViewState extends State<BoardView> {
   _Drag drag = _Drag.none;
   Mark? draft;
   double startScale = 1;
-  Offset startFocalWorld = Offset.zero, grab = Offset.zero;
-  int pointers = 0;
+  Offset startFocalWorld = Offset.zero, grab = Offset.zero, startLocal = Offset.zero;
+  // The selected element as it was when the gesture began (resize / rotate / pinch work from these).
+  double e0w = 0, e0h = 0, e0r = 0;
 
   @override
   void initState() {
@@ -50,7 +56,8 @@ class _BoardViewState extends State<BoardView> {
   }
 
   Future<void> _sync() async {
-    final v = s.project?.version;
+    final p = s.project;
+    final v = p?.version;
     if (v?.file != baseFile) {
       baseFile = v?.file;
       final keepView = base != null && v != null;
@@ -63,19 +70,25 @@ class _BoardViewState extends State<BoardView> {
         if (!fitted && base != null && !area.isEmpty) _fitNow(); // fit the moment the picture arrives
       });
     }
-    for (final e in s.project?.scene.elements ?? const <SceneElement>[]) {
+    // Hold-to-compare shows the picture this one was made from.
+    final parent = v?.parent == null ? null : p!.versions.where((x) => x.id == v!.parent).firstOrNull;
+    if (parent?.file != beforeFile) {
+      beforeFile = parent?.file;
+      before = parent == null ? null : await loadImage(Api.i.fileUrl(parent.file)).then<ui.Image?>((i) => i, onError: (_) => null);
+    }
+    for (final e in p?.scene.elements ?? const <SceneElement>[]) {
       if (!arts.containsKey(e.url)) {
         loadArt(e.url).then((a) {
           if (mounted) setState(() => arts[e.url] = a);
         }, onError: (_) {});
       }
     }
-    final p = s.preview;
-    if (p == null) {
+    final pv = s.preview;
+    if (pv == null) {
       if (preview != null) setState(() => preview = null);
     } else {
-      final img = await decode(p);
-      if (mounted && s.preview == p) setState(() => preview = img);
+      final img = await decode(pv);
+      if (mounted && s.preview == pv) setState(() => preview = img);
     }
     if (mounted) setState(() {});
   }
@@ -89,7 +102,9 @@ class _BoardViewState extends State<BoardView> {
   }
 
   Offset world(Offset local) => (local - offset) / scale;
+  Offset screen(Offset w) => offset + w * scale;
   double get short => base == null ? 1000 : math.min(base!.width, base!.height).toDouble();
+  SceneElement? get selectedElement => s.project?.scene.elements.where((x) => x.uid == s.selected).firstOrNull;
 
   SceneElement? hitElement(Offset w) {
     final els = s.project?.scene.elements ?? [];
@@ -97,7 +112,9 @@ class _BoardViewState extends State<BoardView> {
       final a = -e.rotation * math.pi / 180;
       final d = w - Offset(e.x, e.y);
       final lx = d.dx * math.cos(a) - d.dy * math.sin(a), ly = d.dx * math.sin(a) + d.dy * math.cos(a);
-      if (lx.abs() <= e.w / 2 && ly.abs() <= e.h / 2) return e;
+      // A little slack around small things, so a fingertip still catches them.
+      final slack = 12 / scale;
+      if (lx.abs() <= e.w / 2 + slack && ly.abs() <= e.h / 2 + slack) return e;
     }
     return null;
   }
@@ -111,17 +128,28 @@ class _BoardViewState extends State<BoardView> {
 
     for (final m in (s.project?.scene.marks ?? <Mark>[]).reversed) {
       final pts = [for (final p in m.points) Offset(p[0], p[1])];
-      if (pts.length == 1 && (pts[0] - w).distance < tol * 1.5) return m;
+      final reach = tol + (m.width ?? 0) / 2;
+      if (pts.length == 1 && (pts[0] - w).distance < reach * 1.5) return m;
       for (var i = 1; i < pts.length; i++) {
-        if (segDist(w, pts[i - 1], pts[i]) < tol) return m;
+        if (segDist(w, pts[i - 1], pts[i]) < reach) return m;
       }
     }
     return null;
   }
 
-  void _addMark(String type, List<Pt> points, {String? text}) {
-    final m = Mark(uid: uid(), type: type, points: points, text: text);
+  /// Screen positions of the selected element's four corners and its rotate knob.
+  (List<Offset>, Offset) handles(SceneElement e) {
+    final a = e.rotation * math.pi / 180;
+    Offset at(double lx, double ly) => screen(Offset(e.x + lx * math.cos(a) - ly * math.sin(a), e.y + lx * math.sin(a) + ly * math.cos(a)));
+    final corners = [at(-e.w / 2, -e.h / 2), at(e.w / 2, -e.h / 2), at(e.w / 2, e.h / 2), at(-e.w / 2, e.h / 2)];
+    final knob = at(0, -e.h / 2 - 34 / scale);
+    return (corners, knob);
+  }
+
+  void _addMark(String type, List<Pt> points, {String? text, double? width}) {
+    final m = Mark(uid: uid(), type: type, points: points, text: text, width: width);
     s.edit((p) => p.scene.marks.add(m));
+    HapticFeedback.lightImpact();
     // "Tap where": the spot he just marked answers the question, so the sentence goes again.
     final again = s.awaiting;
     if (again != null && type != 'text') {
@@ -130,18 +158,31 @@ class _BoardViewState extends State<BoardView> {
     }
   }
 
+  void _select(String? id) {
+    if (id != s.selected) HapticFeedback.selectionClick();
+    s.update(() => s.selected = id);
+  }
+
   Future<void> _tap(Offset local) async {
-    if (base == null || s.busy != null) return;
+    if (base == null || s.busy != null || s.peek) return;
     final w = world(local);
+    if (s.tool == Tool.eraser) {
+      final hit = hitMark(w)?.uid ?? hitElement(w)?.uid;
+      if (hit != null) {
+        HapticFeedback.lightImpact();
+        s.removeItem(hit);
+      }
+      return;
+    }
+    // An element is always one tap away, whatever tool is in hand.
+    final e = hitElement(w);
+    if (e != null) return _select(e.uid);
+    if (s.selected != null) return _select(null);
     switch (s.tool) {
-      case Tool.select:
-        final e = hitElement(w);
-        s.update(() => s.selected = e?.uid);
+      case Tool.brush:
+        _addMark('pen', [[w.dx, w.dy]], width: short * brushShare[s.brushSize]);
       case Tool.point:
         _addMark('point', [[w.dx, w.dy]]);
-      case Tool.eraser:
-        final hit = hitMark(w)?.uid ?? hitElement(w)?.uid;
-        if (hit != null) s.removeItem(hit);
       case Tool.text:
         final text = await _ask(context, s.t('note'));
         if (text != null && text.trim().isNotEmpty) _addMark('text', [[w.dx, w.dy]], text: text.trim());
@@ -151,37 +192,67 @@ class _BoardViewState extends State<BoardView> {
   }
 
   void _start(ScaleStartDetails d) {
-    pointers = d.pointerCount;
     startScale = scale;
     startFocalWorld = world(d.localFocalPoint);
+    startLocal = d.localFocalPoint;
     if (base == null) return;
-    if (d.pointerCount > 1 || s.busy != null) {
+    final sel = selectedElement;
+    if (sel != null) {
+      e0w = sel.w;
+      e0h = sel.h;
+      e0r = sel.rotation;
+    }
+    if (s.busy != null || s.peek) {
       drag = _Drag.view;
       return;
     }
-    final w = world(d.localFocalPoint);
+    if (d.pointerCount > 1) {
+      // Two fingers on the selected element pinch and turn it; anywhere else they zoom the picture.
+      drag = sel != null && hitElement(startFocalWorld)?.uid == sel.uid ? _Drag.pinch : _Drag.view;
+      if (drag == _Drag.pinch) s.edit((_) {});
+      return;
+    }
+    final w = startFocalWorld;
+    if (sel != null) {
+      final (corners, knob) = handles(sel);
+      if ((knob - d.localFocalPoint).distance < 26) {
+        s.edit((_) {});
+        drag = _Drag.rotate;
+        return;
+      }
+      if (corners.any((c) => (c - d.localFocalPoint).distance < 26)) {
+        s.edit((_) {});
+        drag = _Drag.resize;
+        return;
+      }
+    }
+    final hit = hitElement(w);
+    if (hit != null && (hit.uid == sel?.uid || s.tool == Tool.select)) {
+      s.edit((_) {}); // undo snapshot before the move
+      _select(hit.uid);
+      grab = w - Offset(hit.x, hit.y);
+      drag = _Drag.move;
+      return;
+    }
     switch (s.tool) {
-      case Tool.select:
-        final e = hitElement(w);
-        if (e != null) {
-          s.edit((_) {}); // undo snapshot before the move
-          s.update(() => s.selected = e.uid);
-          grab = w - Offset(e.x, e.y);
-          drag = _Drag.element;
-        } else {
-          drag = _Drag.view;
-        }
+      case Tool.brush:
       case Tool.pen:
       case Tool.arrow:
+        if (s.selected != null) _select(null);
         drag = _Drag.draw;
-        draft = Mark(uid: 'draft', type: s.tool == Tool.pen ? 'pen' : 'arrow', points: [[w.dx, w.dy], if (s.tool == Tool.arrow) [w.dx, w.dy]]);
+        draft = Mark(
+          uid: 'draft',
+          type: s.tool == Tool.arrow ? 'arrow' : 'pen',
+          points: [[w.dx, w.dy], if (s.tool == Tool.arrow) [w.dx, w.dy]],
+          width: s.tool == Tool.brush ? short * brushShare[s.brushSize] : null,
+        );
       default:
         drag = _Drag.view;
     }
   }
 
   void _update(ScaleUpdateDetails d) {
-    if (d.pointerCount > 1 && drag != _Drag.view) {
+    if (d.pointerCount > 1 && (drag == _Drag.draw || drag == _Drag.move)) {
       // A second finger landed mid-stroke: it becomes a zoom, and the half-drawn mark is dropped.
       drag = _Drag.view;
       draft = null;
@@ -189,6 +260,7 @@ class _BoardViewState extends State<BoardView> {
       startFocalWorld = world(d.localFocalPoint);
     }
     final w = world(d.localFocalPoint);
+    final e = selectedElement;
     switch (drag) {
       case _Drag.view:
         final fitScale = base == null ? 1.0 : math.min(area.width / base!.width, area.height / base!.height);
@@ -198,12 +270,27 @@ class _BoardViewState extends State<BoardView> {
           offset = d.localFocalPoint - startFocalWorld * ns;
           fitted = true;
         });
-      case _Drag.element:
-        final e = s.project?.scene.elements.where((x) => x.uid == s.selected).firstOrNull;
+      case _Drag.move:
         if (e == null) return;
         s.update(() {
           e.x = w.dx - grab.dx;
           e.y = w.dy - grab.dy;
+        });
+      case _Drag.resize:
+        if (e == null) return;
+        final c = screen(Offset(e.x, e.y));
+        final f = (d.localFocalPoint - c).distance / math.max(1, (startLocal - c).distance);
+        s.update(() => _sizeTo(e, f));
+      case _Drag.rotate:
+        if (e == null) return;
+        final c = screen(Offset(e.x, e.y));
+        final a0 = math.atan2((startLocal - c).dy, (startLocal - c).dx), a1 = math.atan2((d.localFocalPoint - c).dy, (d.localFocalPoint - c).dx);
+        s.update(() => e.rotation = _snap(e0r + (a1 - a0) * 180 / math.pi));
+      case _Drag.pinch:
+        if (e == null) return;
+        s.update(() {
+          _sizeTo(e, d.scale);
+          e.rotation = _snap(e0r + d.rotation * 180 / math.pi);
         });
       case _Drag.draw:
         final m = draft;
@@ -221,14 +308,38 @@ class _BoardViewState extends State<BoardView> {
     }
   }
 
+  void _sizeTo(SceneElement e, double f) {
+    final minSide = short * 0.03, maxSide = short * 1.5;
+    final k = f.clamp(minSide / math.min(e0w, e0h), maxSide / math.max(e0w, e0h));
+    e.w = e0w * k;
+    e.h = e0h * k;
+  }
+
+  // Square angles are sticky: within 4° of 0/90/180/270 it snaps, with a tick.
+  double _snap(double deg) {
+    final d = ((deg % 360) + 360) % 360;
+    for (final q in [0.0, 90.0, 180.0, 270.0, 360.0]) {
+      if ((d - q).abs() < 4) {
+        if ((selectedElement?.rotation ?? -1) % 360 != q % 360) HapticFeedback.selectionClick();
+        return q % 360;
+      }
+    }
+    return d;
+  }
+
   void _end(ScaleEndDetails d) {
     final m = draft;
     if (drag == _Drag.draw && m != null) {
       final a = Offset(m.points.first[0], m.points.first[1]), b = Offset(m.points.last[0], m.points.last[1]);
-      if (m.type == 'pen' && m.points.length > 2) _addMark('pen', m.points);
-      if (m.type == 'arrow' && (a - b).distance > short * 0.02) _addMark('arrow', m.points);
+      if (m.width != null) {
+        _addMark('pen', m.points, width: m.width);
+      } else if (m.type == 'pen' && m.points.length > 2) {
+        _addMark('pen', m.points);
+      } else if (m.type == 'arrow' && (a - b).distance > short * 0.02) {
+        _addMark('arrow', m.points);
+      }
     }
-    if (drag == _Drag.element) s.edit((_) {}, undoable: false); // save where it landed
+    if (const [_Drag.move, _Drag.resize, _Drag.rotate, _Drag.pinch].contains(drag)) s.edit((_) {}, undoable: false); // save where it landed
     setState(() {
       draft = null;
       drag = _Drag.none;
@@ -249,6 +360,8 @@ class _BoardViewState extends State<BoardView> {
       }
       // Fit right here, before painting: a post-frame fit could run before the board knew its size and never retry.
       if (!fitted && base != null && !area.isEmpty) _fitNow();
+      final peeking = s.peek && before != null;
+      final sel = peeking || preview != null ? null : selectedElement;
       return GestureDetector(
         behavior: HitTestBehavior.opaque,
         // No double-tap: it would hold every single tap ~300 ms to rule it out. Fit is a button instead.
@@ -259,14 +372,15 @@ class _BoardViewState extends State<BoardView> {
         child: CustomPaint(
           size: size,
           painter: _BoardPainter(
-            base: preview ?? base,
+            base: peeking ? before : (preview ?? base),
             scene: s.project?.scene,
-            showScene: preview == null,
+            showScene: preview == null && !peeking,
             arts: arts,
             draft: draft,
             selected: s.selected,
             scale: scale,
             offset: offset,
+            handles: sel == null ? null : handles(sel),
           ),
         ),
       );
@@ -275,7 +389,7 @@ class _BoardViewState extends State<BoardView> {
 }
 
 class _BoardPainter extends CustomPainter {
-  _BoardPainter({required this.base, required this.scene, required this.showScene, required this.arts, required this.draft, required this.selected, required this.scale, required this.offset});
+  _BoardPainter({required this.base, required this.scene, required this.showScene, required this.arts, required this.draft, required this.selected, required this.scale, required this.offset, this.handles});
   final ui.Image? base;
   final Scene? scene;
   final bool showScene;
@@ -284,39 +398,52 @@ class _BoardPainter extends CustomPainter {
   final String? selected;
   final double scale;
   final Offset offset;
+  final (List<Offset>, Offset)? handles;
 
   @override
   void paint(Canvas c, Size size) {
-    c.drawRect(Offset.zero & size, Paint()..color = const Color(0xFFF3F4F6));
+    c.drawRect(Offset.zero & size, Paint()..color = const Color(0xFFF4F4F4));
     final b = base;
     if (b == null) return;
     c.save();
     c.translate(offset.dx, offset.dy);
     c.scale(scale);
     final rect = Rect.fromLTWH(0, 0, b.width.toDouble(), b.height.toDouble());
-    c.drawRect(rect.inflate(1 / scale), Paint()..color = const Color(0x14000000));
+    c.drawRRect(RRect.fromRectAndRadius(rect.inflate(1 / scale), Radius.circular(2 / scale)), Paint()..color = const Color(0x1A000000));
     c.drawImage(b, Offset.zero, Paint()..filterQuality = FilterQuality.medium);
     final short = math.min(b.width, b.height).toDouble();
     final sc = scene;
     if (sc != null && showScene) {
+      c.save();
       c.clipRect(rect);
       for (final e in sc.elements) {
         paintElement(c, e, arts[e.url]);
-        if (e.uid == selected) {
-          c.save();
-          c.translate(e.x, e.y);
-          c.rotate(e.rotation * math.pi / 180);
-          c.drawRect(Rect.fromCenter(center: Offset.zero, width: e.w, height: e.h).inflate(4 / scale),
-              Paint()..color = const Color(0xFFCF5A1E)..style = PaintingStyle.stroke..strokeWidth = 2 / scale);
-          c.restore();
-        }
       }
       for (final m in sc.marks) {
         paintMark(c, m, short, selected: m.uid == selected);
       }
       if (draft != null) paintMark(c, draft!, short);
+      c.restore();
     }
     c.restore();
+    // Selection chrome is drawn in screen pixels, so it stays the same size at any zoom.
+    final h = handles;
+    if (h != null) {
+      final (corners, knob) = h;
+      final outline = Paint()..color = _accent..style = PaintingStyle.stroke..strokeWidth = 1.5;
+      c.drawPath(Path()..addPolygon(corners, true), outline);
+      final top = (corners[0] + corners[1]) / 2;
+      c.drawLine(top, knob, outline);
+      final fill = Paint()..color = Colors.white;
+      for (final p in corners) {
+        c.drawCircle(p, 8, fill);
+        c.drawCircle(p, 8, outline);
+      }
+      c.drawCircle(knob, 13, Paint()..color = _accent);
+      const r = Icons.rotate_right_rounded;
+      final icon = TextPainter(text: TextSpan(text: String.fromCharCode(r.codePoint), style: TextStyle(fontFamily: r.fontFamily, package: r.fontPackage, fontSize: 17, color: Colors.white)), textDirection: TextDirection.ltr)..layout();
+      icon.paint(c, knob - Offset(icon.width / 2, icon.height / 2));
+    }
   }
 
   @override
@@ -325,16 +452,25 @@ class _BoardPainter extends CustomPainter {
 
 Future<String?> _ask(BuildContext context, String label) {
   final field = TextEditingController();
-  final t = AppState.i.t;
-  return showDialog<String>(
+  return showModalBottomSheet<String>(
     context: context,
-    builder: (c) => AlertDialog(
-      title: Text(label),
-      content: TextField(controller: field, autofocus: true, textDirection: null, onSubmitted: (v) => Navigator.pop(c, v)),
-      actions: [
-        TextButton(onPressed: () => Navigator.pop(c), child: Text(t('cancel'))),
-        FilledButton(onPressed: () => Navigator.pop(c, field.text), child: Text(t('ok'))),
-      ],
+    isScrollControlled: true,
+    backgroundColor: Colors.white,
+    showDragHandle: true,
+    builder: (c) => Padding(
+      padding: EdgeInsets.fromLTRB(16, 0, 16, MediaQuery.of(c).viewInsets.bottom + 16),
+      child: Row(children: [
+        Expanded(
+          child: TextField(
+            controller: field,
+            autofocus: true,
+            onSubmitted: (v) => Navigator.pop(c, v),
+            decoration: InputDecoration(hintText: label, filled: true, fillColor: const Color(0xFFF4F4F4), border: OutlineInputBorder(borderRadius: BorderRadius.circular(22), borderSide: BorderSide.none)),
+          ),
+        ),
+        const SizedBox(width: 8),
+        IconButton.filled(style: IconButton.styleFrom(backgroundColor: _accent), onPressed: () => Navigator.pop(c, field.text), icon: const Icon(Icons.arrow_upward_rounded, color: Colors.white)),
+      ]),
     ),
   );
 }

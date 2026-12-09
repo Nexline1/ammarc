@@ -2,6 +2,7 @@
 import 'dart:typed_data';
 
 import 'package:ammarc/mic.dart';
+import 'package:ammarc/models.dart';
 import 'package:ammarc/raster.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -57,5 +58,14 @@ void main() {
     expect(String.fromCharCodes(out.sublist(0, 4)), 'RIFF');
     expect(String.fromCharCodes(out.sublist(8, 12)), 'WAVE');
     expect(out.length, 32044);
+  });
+
+  test('a brush stroke edits exactly the painted band, not the box around it', () async {
+    final scene = Scene(marks: [Mark(uid: 'b', type: 'pen', points: [[20, 50], [180, 50]], width: 20)]);
+    final m = (await regionMask(scene, 'marks', 200, 100))!;
+    expect(m[50 * 200 + 100], 1); // on the stroke
+    expect(m[45 * 200 + 100], 1); // inside its width
+    expect(m[80 * 200 + 100], 0); // well below it: untouched
+    expect(m[50 * 200 + 195], 0); // past its end: untouched
   });
 }

@@ -247,6 +247,16 @@ void paintMark(Canvas c, Mark m, double short, {bool selected = false}) {
   final glow = selected ? (Paint()..color = const Color(0xFFCF5A1E)..style = PaintingStyle.stroke..strokeWidth = sw * 4..strokeCap = StrokeCap.round..strokeJoin = StrokeJoin.round) : null;
   final stroke = Paint()..color = red..style = PaintingStyle.stroke..strokeWidth = sw..strokeCap = StrokeCap.round..strokeJoin = StrokeJoin.round;
   switch (m.type) {
+    case 'pen' when m.width != null:
+      // The brush: a translucent red area, exactly as wide as he painted it.
+      final path = Path()..moveTo(pts[0].dx, pts[0].dy);
+      for (final p in pts.skip(1)) {
+        path.lineTo(p.dx, p.dy);
+      }
+      if (pts.length == 1) path.lineTo(pts[0].dx + 0.1, pts[0].dy);
+      final paint = Paint()..color = red.withValues(alpha: 0.42)..style = PaintingStyle.stroke..strokeWidth = m.width!..strokeCap = StrokeCap.round..strokeJoin = StrokeJoin.round;
+      if (glow != null) c.drawPath(path, glow..strokeWidth = m.width! + sw * 4);
+      c.drawPath(path, paint);
     case 'pen':
       final path = Path()..moveTo(pts[0].dx, pts[0].dy);
       for (final p in pts.skip(1)) {
@@ -369,7 +379,15 @@ Future<Float32List?> regionMask(Scene scene, String region, int w, int h) async 
       c.restore();
     }
     for (final m in marks) {
-      if (m.type == 'pen') {
+      if (m.type == 'pen' && m.width != null) {
+        // A brush stroke: exactly what he painted, as thick as he painted it.
+        final path = Path()..moveTo(m.points[0][0], m.points[0][1]);
+        for (final p in m.points.skip(1)) {
+          path.lineTo(p[0], p[1]);
+        }
+        if (m.points.length == 1) path.lineTo(m.points[0][0] + 0.1, m.points[0][1]);
+        c.drawPath(path, Paint()..color = const Color(0xFFFFFFFF)..style = PaintingStyle.stroke..strokeWidth = m.width!..strokeJoin = StrokeJoin.round..strokeCap = StrokeCap.round);
+      } else if (m.type == 'pen') {
         final path = Path()..moveTo(m.points[0][0], m.points[0][1]);
         for (final p in m.points.skip(1)) {
           path.lineTo(p[0], p[1]);
