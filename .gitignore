@@ -8,3 +8,4 @@ evals/images/
 .env
 *.log
 .tmp-m/
+.tmp-*/
