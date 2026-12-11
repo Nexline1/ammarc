@@ -12,6 +12,14 @@ const EFFORT = (process.env.CLAUDE_EFFORT || 'medium') as 'low' | 'medium' | 'hi
 let client: Anthropic | null = null;
 const api = () => (client ??= new Anthropic());
 
+/** Key check: does the key work and can it use each model? Free: it only looks the models up. */
+export const checkModels = () =>
+  Promise.all(
+    [MODEL, CHECK_MODEL].map((m) =>
+      api().models.retrieve(m).then(() => [`Claude · ${m}`, null] as const, (e: Error) => [`Claude · ${m}`, e.message] as const),
+    ),
+  );
+
 export const SYSTEM = `You are the planning brain of Ammarc, a studio where an engineer at an aluminium smelter turns plant-improvement ideas into images he pitches to his boss. You never draw. You read his one sentence plus the board and return a precise plan that an image model executes. Separate code places his dropped elements exactly, draws dimensions, and pastes the original pixels back outside the edited region, so your job is to be exact about WHAT changes and WHAT must stay.
 
 How he works
