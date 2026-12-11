@@ -225,6 +225,8 @@ if (DEV) {
   const dist = path.resolve('dist');
   // The native Flutter app's web build (iPhone: Safari → Add to Home Screen). Built by mobile/tool/build-web.sh.
   app.use('/m', express.static(path.join(dist, 'm'), { maxAge: 0 })); // revalidate: Flutter's file names don't change between builds
+  // The main address opens the new app; the older desktop editor stays at /classic (temporary redirect, easy to undo).
+  app.get('/', (_req, res) => res.redirect(302, '/m/'));
   app.use(express.static(dist, { index: false, maxAge: '1h' }));
   app.get('/{*splat}', (_req, res) => res.sendFile(path.join(dist, 'index.html')));
 }
