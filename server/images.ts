@@ -11,6 +11,14 @@ const TRANSCRIBE_MODEL = process.env.TRANSCRIBE_MODEL || 'gpt-transcribe';
 let client: OpenAI | null = null;
 const api = () => (client ??= new OpenAI());
 
+/** Key check: does the key work and can it use each model? Free: it only looks the models up. */
+export const checkModels = () =>
+  Promise.all(
+    [EDIT_MODEL, FAST_MODEL, TRANSCRIBE_MODEL].map((m) =>
+      api().models.retrieve(m).then(() => [`OpenAI · ${m}`, null] as const, (e: Error) => [`OpenAI · ${m}`, e.message] as const),
+    ),
+  );
+
 const fromDataUrl = (d: string) => Buffer.from(d.slice(d.indexOf(',') + 1), 'base64');
 
 export async function* render(plan: Plan, prompt: string, image: string, mask: string | null, refs: string[], size: string): AsyncGenerator<RenderEvent> {

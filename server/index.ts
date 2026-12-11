@@ -196,6 +196,18 @@ app.post('/api/part', rate, json, async (req, res) => {
   res.json({ file, name });
 });
 
+// Key check, for a phone: sign in to the app, then open /api/keycheck. A tick or a cross per key and model, with the reason.
+app.get('/api/keycheck', rate, async (_req, res) => {
+  const rows = MOCK
+    ? [['Demo mode: one or both keys are missing in Render', 'ANTHROPIC_API_KEY and OPENAI_API_KEY must both be set'] as const]
+    : [...(await claude!.checkModels()), ...(await images!.checkModels())];
+  const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
+  res.type('html').send(`<!doctype html><meta name="viewport" content="width=device-width, initial-scale=1"><title>Ammarc key check</title>
+<body style="font:16px/1.5 system-ui;background:#F4EEDF;color:#16191D;padding:20px;max-width:560px;margin:auto"><h2>Ammarc key check</h2>
+${rows.map(([name, err]) => `<p style="padding:12px 14px;border-radius:12px;background:${err ? '#F9DCD5' : '#DDEFD9'}">${err ? '✗' : '✓'} <b>${esc(name)}</b>${err ? `<br><small>${esc(err)}</small>` : ''}</p>`).join('')}
+<p><small>✓ = the key works and can use that model. ✗ = see the reason; images and voice need OpenAI, planning needs Claude.</small></p>`);
+});
+
 app.post('/api/transcribe', rate, express.raw({ type: 'audio/*', limit: '15mb' }), async (req, res) => {
   const lang = String(req.query.lang || 'en');
   if (!Buffer.isBuffer(req.body) || !req.body.length) return res.status(400).json({ error: 'No audio' });
