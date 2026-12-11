@@ -1108,7 +1108,11 @@ class _StagePainter extends CustomPainter {
         final e = End(p.uid, port.id);
         final at = s.toScreen(s._shown(p) + port.pos.turn(p.turns));
         if (!s.a.isFree(e)) {
-          canvas.drawCircle(at, 3.5, Paint()..color = _ink);
+          if (port.type == PortType.pipeEnd) {
+            _weld(canvas, cam, s._shown(p) + port.pos.turn(p.turns), p.worldFacing(port), od(port.size) / 2 + 0.35);
+          } else if (focus.contains(p.uid)) {
+            canvas.drawCircle(at, 3.5, Paint()..color = _ink); // other joins: a small mark, only on what he is handling
+          }
           continue;
         }
         final inPair = c != null && (c.$1 == e || c.$2 == e);
@@ -1138,6 +1142,38 @@ class _StagePainter extends CustomPainter {
         ..style = PaintingStyle.stroke
         ..strokeWidth = 3);
     }
+  }
+
+  /// A weld bead round a welded pipe joint: only its front half (the back is behind the pipe), a dark
+  /// bead with a thin light ridge, so a welded joint reads as welded instead of as two parts touching.
+  void _weld(Canvas canvas, Camera cam, V3 c, V3 f, double r) {
+    final u = f.cross(f.y.abs() < 0.9 ? const V3(0, 1, 0) : const V3(1, 0, 0)).unit, v = f.cross(u);
+    const n = 24;
+    final bead = Path(), ridge = Path();
+    var open = false;
+    for (var i = 0; i <= n; i++) {
+      final t = 2 * math.pi * i / n;
+      final d = u * math.cos(t) + v * math.sin(t);
+      if (cam.toCam(d).z < -0.15) {
+        open = false;
+        continue;
+      }
+      final q = s.toScreen(c + d * r);
+      open ? bead.lineTo(q.dx, q.dy) : bead.moveTo(q.dx, q.dy);
+      open ? ridge.lineTo(q.dx, q.dy) : ridge.moveTo(q.dx, q.dy);
+      open = true;
+    }
+    final w = (s.scale * 1.1).clamp(1.6, 6.0);
+    canvas.drawPath(bead, Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeCap = StrokeCap.round
+      ..strokeWidth = w
+      ..color = const Color(0xFF5E5547));
+    canvas.drawPath(ridge, Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeCap = StrokeCap.round
+      ..strokeWidth = w * 0.35
+      ..color = const Color(0xFFB9B0A0));
   }
 
   /// The workshop floor: a ruled plane in true perspective, under the lowest part, that turns with the view.

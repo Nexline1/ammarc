@@ -69,6 +69,8 @@ String _noun(String partId) => const {
       'ball-valve': 'valve',
       'pipe-tee': 'tee',
       'blind-flange': 'blind flange',
+      'pipe-short': 'pipe',
+      'check-valve': 'valve',
       'steel-tank': 'tank nozzle',
       'duct-straight': 'duct',
       'duct-elbow': 'duct elbow',
@@ -261,7 +263,10 @@ String? _pairRule(Placed pa, Port a, Placed pb, Port b) {
       if (ta == PortType.hook) {
         String k(Placed p, Port port) => '${p.partId}.${port.id}';
         final s = {k(pa, a), k(pb, b)};
-        final ok = (s.contains('chain-hoist.top') && s.contains('beam-trolley.eye')) || (s.contains('chain-hoist.load') && s.any((x) => x.startsWith('steel-tank.lug')));
+        final lug = s.any((x) => x.startsWith('steel-tank.lug'));
+        final ok = (s.contains('chain-hoist.top') && s.contains('beam-trolley.eye')) ||
+            (s.contains('chain-hoist.load') && (lug || s.contains('wire-sling.top'))) ||
+            (s.contains('wire-sling.load') && lug);
         return ok ? null : reasonK;
       }
       return null;
@@ -277,6 +282,12 @@ const partMaterial = {
   'ball-valve': 'steel flanged ball valve with a yellow quarter-turn lever',
   'pipe-tee': 'galvanised steel equal tee',
   'blind-flange': 'steel blind flange (PN16), bolted',
+  'pipe-short': 'short galvanised steel pipe',
+  'check-valve': 'dark steel flanged swing check valve with a yellow flow arrow',
+  'duct-tee': 'galvanised sheet-steel duct tee',
+  'duct-fan': 'inline duct fan with a blue motor',
+  'stair-flight': 'galvanised steel stair flight with grating treads and yellow stringers',
+  'wire-sling': 'steel wire rope sling with a red shackle',
   'duct-straight': 'galvanised sheet-steel duct',
   'duct-elbow': 'galvanised sheet-steel duct elbow',
   'inspection-door': 'galvanised steel inspection door with a small glass window',

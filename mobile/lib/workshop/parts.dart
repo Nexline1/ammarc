@@ -359,6 +359,95 @@ final parts = <PartDef>[
     build: (dn) => Mesh(flangeDisc(0, 2.4, dn, galvanised)),
     ports: (dn) => [Port('face', PortType.flangeFace, dn, const V3(0, 0, 0), _nx)],
   ),
+  // 18 ── short pipe
+  PartDef(
+    id: 'pipe-short', en: 'Short pipe', ar: 'أنبوب قصير', family: Family.pipework, sizes: _dn,
+    label: (dn) => '$dn · 50 cm',
+    build: (dn) => Mesh(tube(const V3(-25, 0, 0), const V3(25, 0, 0), od(dn) / 2, galvanised)),
+    ports: (dn) => [Port('a', PortType.pipeEnd, dn, const V3(-25, 0, 0), _nx), Port('b', PortType.pipeEnd, dn, const V3(25, 0, 0), _px)],
+  ),
+  // 19 ── swing check valve (flow one way: the cap's arrow)
+  PartDef(
+    id: 'check-valve', en: 'Check valve', ar: 'محبس عدم رجوع', family: Family.pipework, sizes: _dn,
+    label: (dn) => '$dn · swing check · one way',
+    build: (dn) {
+      final f = valveF(dn) / 2, r = od(dn) / 2;
+      final body = tone(galvanised, -0.18);
+      final half = [...flangeDisc(f - 2.0, f, dn, body, bolts: false)];
+      return Mesh([
+        ..._mirrorFaces(half),
+        ...half,
+        ...cylinder(V3(-f + 2, 0, 0), V3(f - 2, 0, 0), r * 1.3, body, sides: 16),
+        ...box(V3(0, r * 1.35, 0), V3(f * 1.3, r * 0.9, r * 2.0), body), // the cover over the swinging disc
+        ...box(V3(0, r * 1.85, 0), V3(f * 0.9, 0.6, 1.2), safetyYellow), // flow arrow on the cover
+        ...box(V3(f * 0.45, r * 1.85, 0), V3(1.6, 0.6, 3.2), safetyYellow),
+      ]);
+    },
+    ports: (dn) => [Port('a', PortType.flangeFace, dn, V3(-valveF(dn) / 2, 0, 0), _nx), Port('b', PortType.flangeFace, dn, V3(valveF(dn) / 2, 0, 0), _px)],
+  ),
+  // 20 ── duct tee (branch off the side, +z)
+  PartDef(
+    id: 'duct-tee', en: 'Duct tee', ar: 'تي دكت', family: Family.ductwork, sizes: const ['600x600'],
+    label: (_) => '60 × 60 · side branch',
+    build: (_) => Mesh([
+      ...bar(const V3(0, 0, 0), const V3(114, 60, 60), aluminium, slice: 60),
+      ...box(const V3(0, 0, 44), const V3(60, 60, 28), aluminium),
+      ...box(const V3(-58.5, 0, 0), const V3(3, 66, 66), tone(aluminium, -0.06)),
+      ...box(const V3(58.5, 0, 0), const V3(3, 66, 66), tone(aluminium, -0.06)),
+      ...box(const V3(0, 0, 58.5), const V3(66, 66, 3), tone(aluminium, -0.06)),
+      Face([const V3(-60.01, -28, 28), const V3(-60.01, -28, -28), const V3(-60.01, 28, -28), const V3(-60.01, 28, 28)], ductInside, normal: _nx),
+      Face([const V3(60.01, -28, -28), const V3(60.01, -28, 28), const V3(60.01, 28, 28), const V3(60.01, 28, -28)], ductInside, normal: _px),
+      Face([const V3(-28, -28, 60.01), const V3(28, -28, 60.01), const V3(28, 28, 60.01), const V3(-28, 28, 60.01)], ductInside, normal: _pz),
+    ]),
+    ports: (_) => [
+      const Port('a', PortType.ductOpening, '600x600', V3(-60, 0, 0), _nx),
+      const Port('b', PortType.ductOpening, '600x600', V3(60, 0, 0), _px),
+      const Port('branch', PortType.ductOpening, '600x600', V3(0, 0, 60), _pz),
+    ],
+  ),
+  // 21 ── inline duct fan
+  PartDef(
+    id: 'duct-fan', en: 'Inline fan', ar: 'مروحة دكت', family: Family.ductwork, sizes: const ['600x600'],
+    label: (_) => '60 × 60 · 70 cm · 3 kW',
+    build: (_) => Mesh([
+      ...box(const V3(0, 0, 0), const V3(64, 68, 68), tone(galvanised, -0.05)), // casing
+      ...box(const V3(-33.5, 0, 0), const V3(3, 66, 66), tone(aluminium, -0.06)),
+      ...box(const V3(33.5, 0, 0), const V3(3, 66, 66), tone(aluminium, -0.06)),
+      ...cylinder(const V3(0, 34, 0), const V3(0, 56, 0), 13, const Color(0xFF2F6FA8), sides: 18), // motor
+      ...cylinder(const V3(0, 56, 0), const V3(0, 58, 0), 10, tone(galvanised, -0.2), sides: 18), // fan cowl
+      ...box(const V3(0, 34.5, 22), const V3(14, 1, 10), safetyYellow), // terminal box
+      Face([const V3(-35.01, -28, 28), const V3(-35.01, -28, -28), const V3(-35.01, 28, -28), const V3(-35.01, 28, 28)], ductInside, normal: _nx),
+      Face([const V3(35.01, -28, -28), const V3(35.01, -28, 28), const V3(35.01, 28, 28), const V3(35.01, 28, -28)], ductInside, normal: _px),
+    ]),
+    ports: (_) => [const Port('a', PortType.ductOpening, '600x600', V3(-35, 0, 0), _nx), const Port('b', PortType.ductOpening, '600x600', V3(35, 0, 0), _px)],
+  ),
+  // 22 ── stair flight (hangs off a platform edge like the ladder; walks down towards +z)
+  PartDef(
+    id: 'stair-flight', en: 'Stair flight', ar: 'درج', family: Family.platform, sizes: const ['80'],
+    label: (_) => '300 cm rise · 15 steps · 80 wide',
+    build: (_) => Mesh([
+      for (var i = 1; i <= 15; i++) ...[
+        ...box(V3(0, 301.5 - 20.0 * i, 20.0 * i - 10), const V3(80, 3, 22), galvanised, topLines: [
+          for (var k = 1; k < 8; k++) (V3(-40, 303.0 - 20.0 * i, 20.0 * i - 21 + k * 22 / 8), V3(40, 303.0 - 20.0 * i, 20.0 * i - 21 + k * 22 / 8)),
+        ]), // grating tread
+        for (final x in [-41.5, 41.5]) ...box(V3(x, 300 - 20.0 * i - 4, 20.0 * i - 10), const V3(3, 26, 22), safetyYellow), // stepped stringer
+      ],
+    ]),
+    ports: (_) => [const Port('top', PortType.ladderTop, '80', V3(0, 300, 0), _nz)],
+  ),
+  // 23 ── wire rope sling with shackle (hangs between a hoist and a load)
+  PartDef(
+    id: 'wire-sling', en: 'Wire sling', ar: 'سلنج سلك', family: Family.lifting, sizes: const ['1t'],
+    label: (_) => '1 t · 100 cm · with shackle',
+    build: (_) => Mesh([
+      ...ring(const V3(0, -5, 0), _pz, 4.5, 0.9, galvanised, segs: 14, sides: 5), // top eye
+      for (final x in [-0.9, 0.9]) ...tube(V3(x, -9, 0), V3(x, -88, 0), 0.8, tone(galvanised, -0.1), slice: 20, sides: 6), // the rope
+      ...cylinder(const V3(0, -88, 0), const V3(0, -92, 0), 2.2, tone(galvanised, -0.15), sides: 8), // ferrule
+      ...ring(const V3(0, -96, 0), _px, 3.6, 1.1, fireRed, segs: 14, sides: 5, from: -0.15 * math.pi, to: 1.15 * math.pi), // shackle bow
+      ...cylinder(const V3(-4.5, -96, 0), const V3(4.5, -96, 0), 0.9, galvanised, sides: 6), // pin
+    ]),
+    ports: (_) => [const Port('top', PortType.hook, '1t', V3(0, 0, 0), _py), const Port('load', PortType.hook, '1t', V3(0, -100, 0), _ny)],
+  ),
 ];
 
 final partsById = {for (final p in parts) p.id: p};
