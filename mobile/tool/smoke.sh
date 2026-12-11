@@ -8,7 +8,7 @@ mkdir -p smoke
 SERVER=${SERVER:-http://localhost:5180}
 dump() { adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1 && adb pull /sdcard/ui.xml smoke/ui.xml >/dev/null 2>&1; }
 has() { dump; grep -q "$1" smoke/ui.xml 2>/dev/null; }
-# Tap the centre of the first node whose text or content-desc contains $1.
+# Tap the centre of the first node whose text, content-desc or class contains $1.
 tap() {
   dump
   local xy
@@ -16,7 +16,7 @@ tap() {
 import re, sys
 xml = open('smoke/ui.xml', encoding='utf-8').read()
 for node in re.findall(r'<node [^>]*>', xml):
-    if sys.argv[1] in (re.search(r'text="([^"]*)"', node).group(1) + re.search(r'content-desc="([^"]*)"', node).group(1)):
+    if sys.argv[1] in (re.search(r'text="([^"]*)"', node).group(1) + re.search(r'content-desc="([^"]*)"', node).group(1) + re.search(r'class="([^"]*)"', node).group(1)):
         x0, y0, x1, y1 = map(int, re.search(r'bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', node).groups())
         print((x0 + x1) // 2, (y0 + y1) // 2); break
 EOF
@@ -38,7 +38,7 @@ adb exec-out screencap -p > smoke/home.png
 echo "PASS: the native start screen appeared"
 
 # --- Leave the app mid-picture, come back: the picture must be there ---
-tap "Message Ammarc" || fail "no message box"
+tap "EditText" || fail "no message box"  # the text field (Flutter gives it no label in the dump)
 sleep 1
 adb shell input text "draw%sa%ssteel%splatform"
 sleep 1
