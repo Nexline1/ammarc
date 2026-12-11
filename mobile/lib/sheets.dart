@@ -55,7 +55,7 @@ Future<void> showIdeas(BuildContext context) {
             selected: p.id == _s.project?.id,
             leading: ClipRRect(
               borderRadius: BorderRadius.circular(10),
-              child: SizedBox(width: 48, height: 48, child: p.thumb == null ? ColoredBox(color: paperDeep) : Image.network(Api.i.fileUrl(p.thumb!), headers: Api.i.cookie, fit: BoxFit.cover)),
+              child: SizedBox(width: 48, height: 48, child: p.thumb == null ? ColoredBox(color: paperDeep) : Image.network(Api.i.fileUrl(p.thumb!), headers: Api.i.imageHeaders, fit: BoxFit.cover)),
             ),
             title: Text(p.name, maxLines: 1, overflow: TextOverflow.ellipsis),
             subtitle: Text(_ago(p.updatedAt)),
@@ -171,7 +171,7 @@ Future<void> showVersions(BuildContext context) => _sheet(context, _s.t('version
             selected: v.id == p.current,
             selectedTileColor: copperTint,
             shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-            leading: ClipRRect(borderRadius: BorderRadius.circular(10), child: SizedBox(width: 56, height: 56, child: Image.network(Api.i.fileUrl(v.file), headers: Api.i.cookie, fit: BoxFit.cover))),
+            leading: ClipRRect(borderRadius: BorderRadius.circular(10), child: SizedBox(width: 56, height: 56, child: Image.network(Api.i.fileUrl(v.file), headers: Api.i.imageHeaders, fit: BoxFit.cover))),
             title: Text(v.note == 'photo' || v.note == 'blank' ? _s.t('original') : v.note, maxLines: 2, overflow: TextOverflow.ellipsis),
             subtitle: Text(_ago(v.at)),
             onTap: () {

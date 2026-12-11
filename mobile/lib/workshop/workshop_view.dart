@@ -779,6 +779,15 @@ class _WorkshopViewState extends State<WorkshopView> with TickerProviderStateMix
       child: Row(mainAxisSize: MainAxisSize.min, children: [
         b(Icons.undo_rounded, t('Undo', 'تراجع'), _undo.isEmpty ? null : () => _restore(_undo, _redo)),
         b(Icons.redo_rounded, t('Redo', 'إعادة'), _redo.isEmpty ? null : () => _restore(_redo, _undo)),
+        b(Icons.layers_clear_outlined, t('Clear the table', 'فضّي الطاولة'), a.parts.isEmpty || guide != null
+            ? null
+            : () {
+                _snapshot();
+                a.loadJson({'next': 1, 'parts': [], 'joins': []});
+                HapticFeedback.mediumImpact();
+                setState(() => selected = null);
+                _say(t('Table cleared. Undo brings it back.', 'فضّيت الطاولة. «تراجع» يرجّعها.'));
+              }),
         gap(),
         b(Icons.threesixty_rounded, t('Turn', 'لف'), () => _turnTo(nearestView.next == IsoView.top ? IsoView.frontRight : nearestView.next)),
         b(pitch == math.pi / 2 ? Icons.view_in_ar_rounded : Icons.grid_view_rounded, t('Top view', 'من فوق'), () => _turnTo(IsoView.top)),

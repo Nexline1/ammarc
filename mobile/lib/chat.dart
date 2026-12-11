@@ -424,7 +424,7 @@ class _Picture extends StatelessWidget {
             constraints: BoxConstraints(maxHeight: 420),
             color: bubble,
             foregroundDecoration: BoxDecoration(border: Border.all(color: line), borderRadius: BorderRadius.circular(18)), // a white sketch still has an edge
-            child: Image.network(Api.i.fileUrl(v.file), headers: Api.i.cookie, fit: BoxFit.contain, gaplessPlayback: true,
+            child: Image.network(Api.i.fileUrl(v.file), headers: Api.i.imageHeaders, fit: BoxFit.contain, gaplessPlayback: true,
                 loadingBuilder: (c, child, prog) => prog == null ? child : SizedBox(height: 220, child: Center(child: CircularProgressIndicator(strokeWidth: 2, color: muted)))),
           ),
         ),

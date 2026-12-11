@@ -39,6 +39,9 @@ class Api {
   String fileUrl(String file) => '$base/files/$file';
   String abs(String url) => url.startsWith('http') ? url : '$base$url';
   Map<String, String> get cookie => _cookie == null ? {} : {'Cookie': _cookie!};
+  /// For pictures: null on the web (the browser sends the cookie itself, and with no headers Flutter lets the
+  /// browser load and cache the picture), the cookie on Android.
+  Map<String, String>? get imageHeaders => _cookie == null ? null : cookie;
   Map<String, String> _headers({bool json = true}) => {if (json) 'Content-Type': 'application/json', ...cookie};
 
   dynamic _parse(int status, Uint8List bytes) {
