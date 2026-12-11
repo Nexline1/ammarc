@@ -135,14 +135,18 @@ class _WorkshopViewState extends State<WorkshopView> with TickerProviderStateMix
     loadDone().then((d) {
       if (mounted) setState(() => done = d);
     });
-    _loadDraft();
-    _autosave = Timer.periodic(const Duration(seconds: 2), (_) => _saveDraft());
+    // Saving starts only once the draft is in, or a quick open-and-close would save an empty table over it.
+    _loadDraft().whenComplete(() {
+      _loaded = true;
+      if (mounted) _autosave = Timer.periodic(const Duration(seconds: 2), (_) => _saveDraft());
+    });
   }
 
   // ---------- autosave: his build is never lost on close, a crash or a call ----------
   Timer? _autosave;
   final _strip = ScrollController();
   String _saved = '';
+  bool _loaded = false;
   String get _draftKey => widget.forPhoto ? 'workshop.draft.photo' : 'workshop.draft';
 
   Future<void> _loadDraft() async {
@@ -163,6 +167,8 @@ class _WorkshopViewState extends State<WorkshopView> with TickerProviderStateMix
   }
 
   Future<void> _saveDraft() async {
+    // A guided build is the lesson's table, not his: it never overwrites his own build.
+    if (!_loaded || guide != null) return;
     final raw = jsonEncode({'a': a.toJson(), 'yaw': yaw, 'pitch': pitch, 'scale': scale, 'px': pan.dx, 'py': pan.dy});
     if (raw == _saved) return;
     _saved = raw;
@@ -572,7 +578,9 @@ class _WorkshopViewState extends State<WorkshopView> with TickerProviderStateMix
         pos = pos + step.unit * (math.max(hi.z - lo.z, hi.x - lo.x) * 0.5 + 25);
       }
     }
-    final p = a.add(partId, pos);
+    // Every new part rests on the floor (a hoist hangs from its top hook, so it would sink through it).
+    final low = partById(partId).build(partById(partId).defaultSize).bounds.$1.y;
+    final p = a.add(partId, V3(pos.x, -low, pos.z));
     HapticFeedback.selectionClick();
     setState(() => selected = p.uid);
   }
@@ -1469,7 +1477,7 @@ extension on _WorkshopViewState {
     }
     final order = a.parts.values.toList()..sort((x, y) => _depth(x).compareTo(_depth(y)));
     for (final p in order) {
-      meshOf(p).paint(c, cam, origin: (cam.project(_shown(p)) - r.topLeft) * k, scale: k);
+      meshOf(p).paint(c, cam, origin: (cam.project(_shown(p)) - r.topLeft) * k, scale: k, shadow: paper); // on his photo the AI casts the real shadow; a drawn one would be cut at the edges
     }
     if (_explode.value > 0.02) drawJointLines(c, a, _shown, (v) => (cam.project(v) - r.topLeft) * k);
     final img = await rec.endRecording().toImage(w, h);

@@ -195,14 +195,17 @@ class Mesh {
       final lift = (drop / 120).clamp(0.0, 1.0); // higher up: a wider, fainter shadow
       final pad = math.max(hi.x - lo.x, hi.z - lo.z) * (0.06 + 0.2 * lift);
       final foot = [V3(lo.x - pad, y, lo.z - pad), V3(hi.x + pad, y, lo.z - pad), V3(hi.x + pad, y, hi.z + pad), V3(lo.x - pad, y, hi.z + pad)];
-      final pts = [for (final p in foot) s(p)];
-      final footPath = Path()..addPolygon(pts, true);
-      // Two layers, like a real object on a floor: a wide soft ambient shadow (a gradient: a big blur is
-      // slow on phones) and a tight contact shadow that fades as the part rises.
-      final mid = (pts[0] + pts[2]) / 2;
-      final reach = pts.map((p) => (p - mid).distance).reduce(math.max) * 1.25;
+      final footPath = Path()..addPolygon([for (final p in foot) s(p)], true);
+      // Two layers, like a real object on a floor: a soft ambient shadow in the part's own shape (three
+      // widening outlines, faint each: a big blur is slow on phones) and a tight contact shadow that
+      // fades as the part rises.
       final ambient = Color(darkMode ? 0x59000000 : 0x243A2A14); // neutral at night: a warm shadow glows on dark paper
-      canvas.drawCircle(mid, reach, Paint()..shader = ui.Gradient.radial(mid, reach, [ambient, ambient.withValues(alpha: 0)]));
+      final soft = Paint()..color = ambient.withValues(alpha: ambient.a * 0.2);
+      final spread = 1 + math.min(math.max(hi.x - lo.x, hi.z - lo.z) * 0.012, 3.0);
+      for (var k = 7; k >= 1; k--) {
+        final e = pad + spread * k;
+        canvas.drawPath(Path()..addPolygon([for (final p in [V3(lo.x - e, y, lo.z - e), V3(hi.x + e, y, lo.z - e), V3(hi.x + e, y, hi.z + e), V3(lo.x - e, y, hi.z + e)]) s(p)], true), soft);
+      }
       if (lift < 1) {
         canvas.drawPath(footPath, Paint()
           ..color = Color(darkMode ? 0x66000000 : 0x263A2A14).withValues(alpha: (darkMode ? 0.4 : 0.15) * (1 - lift))

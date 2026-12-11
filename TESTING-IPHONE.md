@@ -28,3 +28,10 @@ Tick each line; if one fails, screenshot it and say which number.
 
 **Start screen**
 11. Tap the new-idea button (top right). The four boxes under WORKSHOP are the same size.
+
+**Workshop**
+12. Open the Workshop, add two parts, close it, open it again. Both parts are still there.
+13. Pinch to zoom on one part: that part stays under your fingers while it grows.
+14. Double-tap empty floor: it zooms in on that spot. Double-tap again when close: it shows everything.
+15. Drag a pipe end to another pipe end until the ring turns green, let go. A dark weld ring shows at the joint.
+16. Tap the clear button (crossed layers) in the bottom bar: the table empties. Undo brings it all back.
