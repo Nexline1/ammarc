@@ -15,6 +15,7 @@ import 'sheets.dart';
 import 'state.dart';
 import 'turn.dart';
 import 'workshop/gallery.dart';
+import 'workshop/workshop_view.dart';
 
 // The brand's four inks (brand.dart): graphite text on warm paper, copper only where he acts.
 const ink = graphite;
@@ -34,6 +35,26 @@ Future<void> pickPhoto(ImageSource src) async {
   if (x == null) return;
   try {
     await newBase(await normalizePhoto(await x.readAsBytes()), 'photo');
+  } catch (e) {
+    _s.say('$e');
+  }
+}
+
+/// One door to the Workshop from anywhere in the chat. With a picture open, what he builds goes onto it
+/// (in the picture editor); without one, the assembly itself becomes the picture he talks about.
+Future<void> openWorkshop(BuildContext context) async {
+  final onPhoto = _s.project?.current != null;
+  final r = await Navigator.of(context).push<WorkshopResult>(MaterialPageRoute(
+    builder: (_) => WorkshopView(arabic: _s.lang == 'ar', forPhoto: onPhoto, recognise: onPhoto ? recogniseParts : null),
+  ));
+  if (r == null) return;
+  try {
+    if (onPhoto) {
+      await addWorkshop(r.png, r.prompt, r.sizeCm);
+      if (context.mounted) openEditor(context);
+    } else {
+      await newBase(r.png, 'workshop');
+    }
   } catch (e) {
     _s.say('$e');
   }
@@ -115,6 +136,7 @@ class _ChatHomeState extends State<ChatHome> {
             centerTitle: true,
             title: Text(p == null || msgs.isEmpty ? 'Ammarc' : p.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600, color: ink)),
             actions: [
+              IconButton(tooltip: t('workshop'), icon: const Icon(Icons.view_in_ar_rounded, color: ink, size: 24), onPressed: _s.busy == null ? () => openWorkshop(context) : null),
               IconButton(tooltip: t('newIdea'), icon: const Icon(Icons.edit_square, color: ink, size: 22), onPressed: _s.busy == null ? () => _s.open(_s.newProject()) : null),
             ],
           ),
@@ -144,6 +166,71 @@ class _ChatHomeState extends State<ChatHome> {
 }
 
 /// What a new idea opens on: a greeting and four ways to start.
+/// The Workshop is the main thing, so it gets the full-width dark card above the photo choices.
+class _WorkshopBanner extends StatelessWidget {
+  const _WorkshopBanner({required this.onTap});
+  final VoidCallback onTap;
+  @override
+  Widget build(BuildContext context) {
+    final t = _s.t;
+    return Material(
+      color: graphite,
+      borderRadius: BorderRadius.circular(18),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: onTap,
+        splashColor: copper.withValues(alpha: 0.18),
+        child: CustomPaint(
+          painter: _GridPainter(),
+          child: Padding(
+            padding: const EdgeInsetsDirectional.fromSTEB(16, 18, 14, 18),
+            child: Row(children: [
+              Container(
+                width: 52,
+                height: 52,
+                decoration: BoxDecoration(color: warmPaper, borderRadius: BorderRadius.circular(14)),
+                child: const Icon(Icons.view_in_ar_rounded, color: copper, size: 30),
+              ),
+              const SizedBox(width: 14),
+              Expanded(
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+                  Text(t('workshop').toUpperCase(), style: const TextStyle(fontFamily: 'Space Grotesk', fontSize: 17, fontWeight: FontWeight.w700, letterSpacing: 1.6, color: warmPaper)),
+                  const SizedBox(height: 4),
+                  Text(t('workshopCard'), style: TextStyle(fontSize: 13.5, height: 1.35, color: warmPaper.withValues(alpha: 0.72))),
+                ]),
+              ),
+              const SizedBox(width: 8),
+              Container(
+                width: 34,
+                height: 34,
+                decoration: const BoxDecoration(color: copper, shape: BoxShape.circle),
+                child: const Icon(Icons.arrow_forward_rounded, color: Colors.white, size: 20),
+              ),
+            ]),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Faint engineering-paper squares on the dark card, the Workshop's own floor.
+class _GridPainter extends CustomPainter {
+  @override
+  void paint(Canvas canvas, Size size) {
+    final p = Paint()..color = const Color(0x12F4EEDF)..strokeWidth = 1;
+    for (double x = 14; x < size.width; x += 14) {
+      canvas.drawLine(Offset(x, 0), Offset(x, size.height), p);
+    }
+    for (double y = 14; y < size.height; y += 14) {
+      canvas.drawLine(Offset(0, y), Offset(size.width, y), p);
+    }
+  }
+
+  @override
+  bool shouldRepaint(_GridPainter old) => false;
+}
+
 class _Welcome extends StatelessWidget {
   const _Welcome({required this.onSend});
   final void Function([String?]) onSend;
@@ -178,10 +265,12 @@ class _Welcome extends StatelessWidget {
               const SizedBox(height: 40),
               const _Mark(size: 44),
               const SizedBox(height: 16),
-              Text(t('hello'), textAlign: TextAlign.center, style: const TextStyle(fontSize: 26, fontWeight: FontWeight.w600, letterSpacing: -0.5, color: ink, height: 1.2)),
+              Text(t('hello${DateTime.now().weekday}'), textAlign: TextAlign.center, style: const TextStyle(fontSize: 26, fontWeight: FontWeight.w600, letterSpacing: -0.5, color: ink, height: 1.2)),
               const SizedBox(height: 8),
               Text(t('helloSub'), textAlign: TextAlign.center, style: const TextStyle(fontSize: 15, color: muted, height: 1.4)),
               const SizedBox(height: 32),
+              _WorkshopBanner(onTap: () => openWorkshop(context)),
+              const SizedBox(height: 10),
               Row(children: [
                 card(Icons.photo_camera_outlined, t('camera'), () => pickPhoto(ImageSource.camera)),
                 const SizedBox(width: 10),
@@ -193,6 +282,7 @@ class _Welcome extends StatelessWidget {
                 const SizedBox(width: 10),
                 card(Icons.grid_view_rounded, t('elements'), () => showElements(context, onAdded: () => openEditor(context))),
               ]),
+
               const SizedBox(height: 20),
             ]),
           ),
@@ -406,6 +496,7 @@ class _Composer extends StatelessWidget {
             (Icons.photo_camera_outlined, t('camera'), () => pickPhoto(ImageSource.camera)),
             (Icons.photo_outlined, t('gallery'), () => pickPhoto(ImageSource.gallery)),
             (Icons.grid_view_rounded, t('elements'), () => showElements(context, onAdded: () => openEditor(context))),
+            (Icons.view_in_ar_rounded, t('workshop'), () => openWorkshop(context)),
             if (hasPicture) (Icons.draw_outlined, t('markIt'), () => openEditor(context)),
           ])
             ListTile(
@@ -500,6 +591,14 @@ class _IdeasState extends State<_Ideas> {
               onTap: () {
                 Navigator.pop(context);
                 _s.open(_s.newProject());
+              },
+            ),
+            ListTile(
+              leading: const Icon(Icons.view_in_ar_rounded, color: ink, size: 22),
+              title: Text(t('workshop'), style: const TextStyle(fontWeight: FontWeight.w600, color: ink)),
+              onTap: () {
+                Navigator.pop(context);
+                openWorkshop(context);
               },
             ),
             Padding(padding: const EdgeInsets.fromLTRB(16, 12, 16, 6), child: Text(t('ideas'), style: const TextStyle(fontSize: 13, color: muted, fontWeight: FontWeight.w600))),

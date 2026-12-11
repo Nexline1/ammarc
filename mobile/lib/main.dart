@@ -30,7 +30,12 @@ class AmmarcApp extends StatelessWidget {
             debugShowCheckedModeBanner: false,
             theme: brandTheme(),
             builder: (context, child) => Directionality(textDirection: s.lang == 'ar' ? TextDirection.rtl : TextDirection.ltr, child: child!),
-            home: s.authed == null
+            // Splash, sign-in and the app cross-fade into each other instead of cutting.
+            home: AnimatedSwitcher(
+              duration: Duration(milliseconds: MediaQuery.maybeDisableAnimationsOf(context) == true ? 0 : 420),
+              switchInCurve: Curves.easeOutCubic,
+              switchOutCurve: Curves.easeInCubic,
+              child: KeyedSubtree(key: ValueKey(s.authed), child: s.authed == null
                 ? const _Splash()
                 : !s.authed!
                     ? const Login()
@@ -39,7 +44,8 @@ class AmmarcApp extends StatelessWidget {
                         ? PartsGallery(arabic: s.lang == 'ar')
                         : Uri.base.queryParameters.containsKey('workshop')
                             ? WorkshopView(arabic: s.lang == 'ar')
-                            : const ChatHome(),
+                            : const ChatHome()),
+            ),
           );
         },
       );
@@ -48,7 +54,21 @@ class AmmarcApp extends StatelessWidget {
 class _Splash extends StatelessWidget {
   const _Splash();
   @override
-  Widget build(BuildContext context) => const Scaffold(body: Center(child: Wordmark(size: 28)));
+  // Same mark, size and place as the web page's loading screen (tool/platforms.py), so the hand-over is invisible.
+  Widget build(BuildContext context) => Scaffold(
+        backgroundColor: warmPaper,
+        body: Center(
+          child: Container(
+            width: 112,
+            height: 112,
+            decoration: BoxDecoration(borderRadius: BorderRadius.circular(25), boxShadow: const [
+              BoxShadow(color: Color(0x1F3A2A14), blurRadius: 24, offset: Offset(0, 10)),
+              BoxShadow(color: Color(0x143A2A14), blurRadius: 3, offset: Offset(0, 1)),
+            ]),
+            child: const SnapMark(size: 112, tile: true),
+          ),
+        ),
+      );
 }
 
 class Login extends StatefulWidget {

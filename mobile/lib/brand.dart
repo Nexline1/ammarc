@@ -3,6 +3,7 @@
 // metadata and inactive; warm paper = the surface. No gradients, glow, chrome or shadows on the mark.
 import 'dart:math' as math;
 
+import 'package:flutter/cupertino.dart' show CupertinoPageTransitionsBuilder;
 import 'package:flutter/material.dart';
 
 // ---------- the four inks ----------
@@ -58,6 +59,14 @@ ThemeData brandTheme() => ThemeData(
       fontFamilyFallback: _arabicFallback,
       snackBarTheme: const SnackBarThemeData(backgroundColor: graphite),
       dividerColor: paperLine,
+      // One motion language for every page: iPhone keeps its native slide and swipe-back; Android fades forward.
+      pageTransitionsTheme: const PageTransitionsTheme(builders: {
+        TargetPlatform.android: FadeForwardsPageTransitionsBuilder(),
+        TargetPlatform.iOS: CupertinoPageTransitionsBuilder(),
+        TargetPlatform.macOS: CupertinoPageTransitionsBuilder(),
+        TargetPlatform.windows: FadeForwardsPageTransitionsBuilder(),
+        TargetPlatform.linux: FadeForwardsPageTransitionsBuilder(),
+      }),
     );
 
 // ---------- The Snap: brackets frame a copper loop around a solid isometric cube ----------

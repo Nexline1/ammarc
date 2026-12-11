@@ -14,6 +14,7 @@ import 'package:flutter/services.dart';
 import 'package:share_plus/share_plus.dart';
 
 import '../brand.dart' as brand;
+import '../chat.dart' show ChatHome;
 import 'assembly.dart';
 import 'builds.dart';
 import 'gallery.dart' show PartPainter;
@@ -542,7 +543,7 @@ class _WorkshopViewState extends State<WorkshopView> with TickerProviderStateMix
         padding: const EdgeInsetsDirectional.fromSTEB(4, 8, 12, 10),
         decoration: const BoxDecoration(color: brand.warmPaper, border: Border(bottom: BorderSide(color: brand.paperLine, width: 1.5))),
         child: Row(children: [
-          IconButton(tooltip: t('Close', 'إغلاق'), icon: const Icon(Icons.close_rounded, color: brand.graphite), onPressed: () => Navigator.maybePop(context)),
+          IconButton(tooltip: t('Close', 'إغلاق'), icon: const Icon(Icons.close_rounded, color: brand.graphite), onPressed: _close),
           const brand.SnapMark(size: 34),
           const SizedBox(width: 10),
           Expanded(
@@ -557,6 +558,14 @@ class _WorkshopViewState extends State<WorkshopView> with TickerProviderStateMix
               onPressed: a.parts.isEmpty ? null : _toPhoto,
               style: FilledButton.styleFrom(backgroundColor: brand.copper, foregroundColor: Colors.white, disabledBackgroundColor: brand.paperLine, shape: const StadiumBorder(), padding: const EdgeInsets.symmetric(horizontal: 18), minimumSize: const Size(0, 38)),
               child: Text(t('Put on photo', 'على الصورة'), style: brand.ui(14, weight: 600, color: a.parts.isEmpty ? brand.aluminiumGrey : Colors.white)),
+            )
+          else if (a.parts.isNotEmpty)
+            // Built something: one tap takes it to the chat as a picture he can talk about.
+            FilledButton.icon(
+              onPressed: _toChat,
+              style: FilledButton.styleFrom(backgroundColor: brand.copper, foregroundColor: Colors.white, shape: const StadiumBorder(), padding: const EdgeInsetsDirectional.fromSTEB(12, 0, 16, 0), minimumSize: const Size(0, 38)),
+              icon: const Icon(Icons.chat_bubble_outline_rounded, size: 18),
+              label: Text(t('To chat', 'للمحادثة'), style: brand.ui(14, weight: 600, color: Colors.white)),
             )
           else
             InkWell(
@@ -1123,8 +1132,24 @@ extension on _WorkshopViewState {
     if (mounted) Navigator.pop(context, WorkshopResult(png, a.describe(), [r.width, r.height]));
   }
 
+  /// Done on its own: the assembly on paper, back to the chat as his new picture.
+  Future<void> _toChat() async {
+    final (png, r) = await _renderPng(paper: true);
+    HapticFeedback.mediumImpact();
+    if (mounted) Navigator.pop(context, WorkshopResult(png, a.describe(), [r.width, r.height]));
+  }
+
+  /// Close goes back where he came from; opened straight by address, that is the chat.
+  void _close() {
+    if (Navigator.canPop(context)) {
+      Navigator.pop(context);
+    } else {
+      Navigator.pushReplacement(context, MaterialPageRoute(builder: (_) => const ChatHome()));
+    }
+  }
+
   /// The whole assembly as drawn now (exploded or not), on transparent; also its size in cm.
-  Future<(Uint8List, Rect)> _renderPng() async {
+  Future<(Uint8List, Rect)> _renderPng({bool paper = false}) async {
     final cam = this.cam;
     Rect? box;
     for (final p in a.parts.values) {
@@ -1134,9 +1159,14 @@ extension on _WorkshopViewState {
     }
     final r = box!; // cm, in the picture plane
     final k = math.min(3.0, 1600 / math.max(r.width, r.height)); // px per cm, at most 1600 px a side
-    final w = (r.width * k).ceil(), h = (r.height * k).ceil();
+    final m = paper ? (0.15 * math.max(r.width, r.height) * k).round() : 0; // margin of paper round it
+    final w = (r.width * k).ceil() + 2 * m, h = (r.height * k).ceil() + 2 * m;
     final rec = ui.PictureRecorder();
     final c = Canvas(rec);
+    if (paper) {
+      c.drawColor(brand.warmPaper, BlendMode.src);
+      c.translate(m.toDouble(), m.toDouble());
+    }
     final order = a.parts.values.toList()..sort((x, y) => _depth(x).compareTo(_depth(y)));
     for (final p in order) {
       meshOf(p).paint(c, cam, origin: (cam.project(_shown(p)) - r.topLeft) * k, scale: k);

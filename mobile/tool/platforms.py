@@ -36,18 +36,29 @@ if plist.exists():
     plist.write_bytes(plistlib.dumps(p))
     print('ios patched')
 
-# Web (the iPhone home-screen app): name it, and make Safari treat it as a full-screen app.
+# Web (the iPhone home-screen app): name, brand icons, and the logo loading screen. Done here, not by
+# flutter_launcher_icons, because Render's build can't run that tool and the iPhone got Flutter's logo.
 wm = root / 'web/manifest.json'
 if wm.exists():
+    import shutil
+    brand = root / 'web_brand'
+    for f in (brand / 'icons').iterdir():
+        shutil.copy(f, root / 'web/icons' / f.name)
+    shutil.copy(brand / 'favicon.png', root / 'web/favicon.png')
     m = json.loads(wm.read_text())
     m.update({'name': 'Ammarc', 'short_name': 'Ammarc', 'description': 'Say it. See it built.',
-              'background_color': '#F3F4F6', 'theme_color': '#F3F4F6', 'start_url': '.', 'display': 'standalone'})
+              'background_color': '#F4EEDF', 'theme_color': '#F4EEDF', 'start_url': '.', 'display': 'standalone'})
     wm.write_text(json.dumps(m, indent=2))
     idx = root / 'web/index.html'
-    h = idx.read_text()
+    h = idx.read_text(encoding='utf-8')
     h = re.sub(r'<title>.*?</title>', '<title>Ammarc</title>', h, flags=re.S)
+    h = re.sub(r'<meta name="description" content="[^"]*">', '<meta name="description" content="Say it. See it built.">', h)
     h = re.sub(r'<meta name="apple-mobile-web-app-title" content="[^"]*">', '<meta name="apple-mobile-web-app-title" content="Ammarc">', h)
-    if 'viewport' not in h:
-        h = h.replace('<head>', '<head>\n  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">', 1)
-    idx.write_text(h)
+    h = re.sub(r'<meta name="apple-mobile-web-app-status-bar-style" content="[^"]*">', '<meta name="apple-mobile-web-app-status-bar-style" content="default">', h)
+    h = re.sub(r'<link rel="apple-touch-icon" href="[^"]*">', '<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">', h)
+    if 'name="theme-color"' not in h:
+        h = h.replace('</head>', '  <meta name="theme-color" content="#F4EEDF">\n</head>', 1)
+    h = re.sub(r'\s*<!--splash-->.*?<!--/splash-->', '', h, flags=re.S)  # a cached web/ is re-patched cleanly
+    h = h.replace('<body>', '<body>\n' + (brand / 'splash.html').read_text(encoding='utf-8').strip(), 1)
+    idx.write_text(h, encoding='utf-8')
     print('web patched')

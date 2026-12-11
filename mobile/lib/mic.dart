@@ -3,6 +3,8 @@
 import 'dart:async';
 import 'dart:typed_data';
 
+import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:http/http.dart' as http;
 import 'package:record/record.dart';
 
 import 'api.dart';
@@ -14,20 +16,36 @@ class Mic {
   final _rec = AudioRecorder();
   StreamSubscription<Uint8List>? _sub;
   final _pcm = BytesBuilder(copy: false);
-  bool get on => _sub != null;
+  bool _web = false; // recording through the browser's own recorder (see below)
+  String _mime = 'audio/mp4';
+  bool get on => _sub != null || _web;
 
   Future<void> toggle(void Function(String text) onText) async {
     final s = AppState.i;
     if (on) {
-      await _rec.stop();
-      await _sub?.cancel();
-      _sub = null;
-      s.update();
-      final pcm = _pcm.takeBytes();
-      if (pcm.length < 16000) return; // under half a second: a mis-tap
+      Uint8List audio;
+      String mime;
+      if (_web) {
+        // The browser hands back a blob: link to the finished recording.
+        final url = await _rec.stop();
+        _web = false;
+        s.update();
+        audio = url == null ? Uint8List(0) : (await http.get(Uri.parse(url))).bodyBytes;
+        mime = _mime;
+        if (audio.length < 2000) return s.say(s.t('micEmpty'));
+      } else {
+        await _rec.stop();
+        await _sub?.cancel();
+        _sub = null;
+        s.update();
+        final pcm = _pcm.takeBytes();
+        if (pcm.length < 16000) return s.say(s.t('micEmpty')); // under half a second, or no sound came in
+        audio = wav(pcm, 16000);
+        mime = 'audio/wav';
+      }
       s.update(() => s.busy = '…');
       try {
-        onText(await Api.i.transcribe(wav(pcm, 16000), 'audio/wav', s.lang));
+        onText(await Api.i.transcribe(audio, mime, s.lang));
       } catch (e) {
         s.say('$e');
       } finally {
@@ -37,9 +55,18 @@ class Mic {
     }
     if (!await _rec.hasPermission()) return s.say(s.t('micDenied'));
     try {
-      final stream = await _rec.startStream(const RecordConfig(encoder: AudioEncoder.pcm16bits, sampleRate: 16000, numChannels: 1));
-      _pcm.clear();
-      _sub = stream.listen(_pcm.add);
+      if (kIsWeb) {
+        // iPhone Safari gives raw-audio streams nothing when they start after the permission prompt, so the
+        // web app records with MediaRecorder instead: WebM/Opus in Chrome, MP4/AAC in Safari.
+        final opus = await _rec.isEncoderSupported(AudioEncoder.opus);
+        _mime = opus ? 'audio/webm' : 'audio/mp4';
+        await _rec.start(RecordConfig(encoder: opus ? AudioEncoder.opus : AudioEncoder.aacLc, numChannels: 1), path: '');
+        _web = true;
+      } else {
+        final stream = await _rec.startStream(const RecordConfig(encoder: AudioEncoder.pcm16bits, sampleRate: 16000, numChannels: 1));
+        _pcm.clear();
+        _sub = stream.listen(_pcm.add);
+      }
       s.update();
     } catch (_) {
       s.say(s.t('micDenied'));

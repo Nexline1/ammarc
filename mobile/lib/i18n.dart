@@ -2,7 +2,8 @@
 const _en = {
   'brush': 'Paint', 'hintBrush': 'Paint over the spot, then say what goes there.', 'hintSelected': 'Drag to move · corners to size · knob to turn',
   'holdBefore': 'Hold to see before', 'size': 'Size', 'duplicate': 'Copy', 'front': 'To front', 'describe': 'Describe the change…',
-  'hello': 'What are we building today, Ammar?', 'helloSub': 'Show me the spot, then say what you want there.',
+  // One opening line per weekday (1 = Monday), the same seven every week.
+  'hello1': "What's taking shape in your head today?", 'hello2': 'Which corner of the plant needs a better idea?', 'hello3': "Got a fix in mind? Let's sketch it.", 'hello4': 'If it were easy, what would you build?', 'hello5': 'Anything worth rethinking this week?', 'hello6': 'What caught your eye today?', 'hello7': 'New week, new design. Where do we start?', 'helloSub': 'Show me the spot, then say what you want there.',
   'blankShort': 'Start from a sketch', 'markIt': 'Mark', 'edit': 'Edit', 'onPicture': '{n} marked on the picture',
   'add': 'Add', 'message': 'Message Ammarc', 'markTitle': 'Mark the spot', 'done': 'Done',
   'tagline': 'Say it. See it built.',
@@ -10,7 +11,7 @@ const _en = {
   'untitled': 'Untitled idea', 'newIdea': 'New idea', 'ideas': 'Ideas', 'demo': 'Demo',
   'dropTitle': 'Start with a photo of the spot', 'dropSub': 'Take one now or pick one from your photos.',
   'camera': 'Take a photo', 'gallery': 'Choose a photo', 'blank': 'Or start on a blank board',
-  'elements': 'Elements', 'workshop': 'Workshop', 'shareExploded': 'Exploded assembly', 'fitPersp': 'Perspective', 'fitHint': 'Drag the 4 corners onto the floor or wall', 'workshopName': 'Workshop assembly', 'versions': 'Versions', 'chat': 'Chat', 'export': 'Share', 'assistant': 'Assistant',
+  'elements': 'Elements', 'workshop': 'Workshop', 'workshopCard': 'Snap real parts together, then put them on a photo', 'shareExploded': 'Exploded assembly', 'fitPersp': 'Perspective', 'fitHint': 'Drag the 4 corners onto the floor or wall', 'workshopName': 'Workshop assembly', 'versions': 'Versions', 'chat': 'Chat', 'export': 'Share', 'assistant': 'Assistant',
   'search': 'Search elements', 'nothing': 'Nothing found.',
   'select': 'Select', 'pen': 'Circle', 'point': 'Point', 'arrow': 'Arrow', 'text': 'Note', 'eraser': 'Erase',
   'hintSelect': 'Drag to move. Pinch to zoom.', 'hintPen': 'Circle the spot you mean.', 'hintPoint': 'Tap the exact spot.',
@@ -33,13 +34,13 @@ const _en = {
   'title': 'Title', 'hazard': 'Hazard', 'consequence': 'Consequence', 'solution': 'Solution', 'sharePitch': 'Share pitch + picture',
   'email': 'Email to supervisor', 'copy': 'Copy', 'copied': 'Copied.', 'shareText': 'Share',
   'noVersions': 'No versions yet.', 'original': 'Original', 'language': 'العربية', 'signOut': 'Sign out',
-  'micDenied': 'Microphone not available.', 'emptyChat': 'Mark a spot, then say what you want there.',
+  'micDenied': 'Microphone not available.', 'micEmpty': "I didn't hear anything. Hold the mic a little longer and speak.", 'emptyChat': 'Mark a spot, then say what you want there.',
 };
 
 const _ar = {
   'brush': 'تلوين', 'hintBrush': 'لوّن على المكان، وقول شنو تبي فيه.', 'hintSelected': 'اسحب للتحريك · الزوايا للحجم · المقبض للف',
   'holdBefore': 'اضغط مطوّل لتشوف قبل', 'size': 'الحجم', 'duplicate': 'نسخ', 'front': 'للأمام', 'describe': 'وصف التغيير…',
-  'hello': 'شنو نبني اليوم يا عمّار؟', 'helloSub': 'وريني المكان، وبعدين قول شنو تبي فيه.',
+  'hello1': 'شنو الفكرة اللي تتشكّل ببالك اليوم؟', 'hello2': 'أي زاوية في المصنع تحتاج فكرة أحسن؟', 'hello3': 'عندك تصليح ببالك؟ خلنا نرسمه.', 'hello4': 'لو كان الشي سهل، شنو بتبني؟', 'hello5': 'في شي يستاهل نعيد التفكير فيه هالأسبوع؟', 'hello6': 'شنو لفت نظرك اليوم؟', 'hello7': 'أسبوع جديد، تصميم جديد. من وين نبدأ؟', 'helloSub': 'وريني المكان، وبعدين قول شنو تبي فيه.',
   'blankShort': 'ابدأ برسمة فاضية', 'markIt': 'علّم', 'edit': 'تعديل', 'onPicture': '{n} معلّمة على الصورة',
   'add': 'إضافة', 'message': 'اكتب لـ Ammarc', 'markTitle': 'علّم المكان', 'done': 'تم',
   'tagline': 'قلها… وشوفها مبنية.',
@@ -47,7 +48,7 @@ const _ar = {
   'untitled': 'فكرة جديدة', 'newIdea': 'فكرة جديدة', 'ideas': 'الأفكار', 'demo': 'تجريبي',
   'dropTitle': 'ابدأ بصورة المكان', 'dropSub': 'صوّر الحين أو اختار من صورك.',
   'camera': 'صوّر', 'gallery': 'اختر من الصور', 'blank': 'أو ابدأ بلوحة فاضية',
-  'elements': 'العناصر', 'workshop': 'الورشة', 'shareExploded': 'التركيبة مفككة', 'fitPersp': 'منظور', 'fitHint': 'اسحب الزوايا الأربع على الأرضية أو الجدار', 'workshopName': 'تركيبة الورشة', 'versions': 'النسخ', 'chat': 'المحادثة', 'export': 'مشاركة', 'assistant': 'المساعد',
+  'elements': 'العناصر', 'workshop': 'الورشة', 'workshopCard': 'ركّب قطع حقيقية، وبعدين حطها على صورة', 'shareExploded': 'التركيبة مفككة', 'fitPersp': 'منظور', 'fitHint': 'اسحب الزوايا الأربع على الأرضية أو الجدار', 'workshopName': 'تركيبة الورشة', 'versions': 'النسخ', 'chat': 'المحادثة', 'export': 'مشاركة', 'assistant': 'المساعد',
   'search': 'دوّر عنصر', 'nothing': 'ما في شي.',
   'select': 'تحديد', 'pen': 'دائرة', 'point': 'نقطة', 'arrow': 'سهم', 'text': 'ملاحظة', 'eraser': 'مسح',
   'hintSelect': 'اسحب عشان تحرك. قرّب بإصبعين.', 'hintPen': 'دوّر على المكان اللي تقصده.', 'hintPoint': 'اضغط على المكان بالضبط.',
@@ -70,7 +71,7 @@ const _ar = {
   'title': 'العنوان', 'hazard': 'الخطر', 'consequence': 'النتيجة', 'solution': 'الحل', 'sharePitch': 'شارك العرض والصورة',
   'email': 'إيميل للمسؤول', 'copy': 'نسخ', 'copied': 'انتسخ.', 'shareText': 'مشاركة',
   'noVersions': 'ما في نسخ للحين.', 'original': 'الأصل', 'language': 'English', 'signOut': 'خروج',
-  'micDenied': 'المايك مو متوفر.', 'emptyChat': 'علّم مكان، وبعدين قول شنو تبي فيه.',
+  'micDenied': 'المايك مو متوفر.', 'micEmpty': 'ما سمعت شي. اضغط المايك وتكلم شوي أطول.', 'emptyChat': 'علّم مكان، وبعدين قول شنو تبي فيه.',
 };
 
 String tr(String lang, String key) => (lang == 'ar' ? _ar : _en)[key] ?? _en[key] ?? key;
