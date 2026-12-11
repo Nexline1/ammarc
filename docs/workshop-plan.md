@@ -123,7 +123,7 @@ Position (x, y, z) in cm from the part's origin; facing is the direction the por
 |---|---|---|---|---|
 | lug1 | hook | 1 t | (−70, 120, 0) | +y |
 | lug2 | hook | 1 t | (+70, 120, 0) | +y |
-| nozzle | flange-face | DN100 | (+100, 60, 0) | +x |
+| nozzle | flange-face | DN100 | (+112, 60, 0) | +x (face of a 12 cm nozzle on the end wall) |
 
 ## 2. Port types and compatibility
 
@@ -311,6 +311,69 @@ Each build reveals one step at a time. A step ticks itself when its join exists,
   - a) Under the load, to guide it
   - b) On the platform, behind the handrail ✓
   - c) On the ladder
+
+## 5. Look and feel (from the reference video, 2026-12-11)
+
+The Workshop follows the "Learn Arduino" reference video, made for Ammar's field and for a phone first.
+
+**Scene**
+- Warm engineering paper: cream `#F4EEDF`, a faint 2 cm grid `#E6DCC6`, and thin circuit-line ornaments at the edges.
+- Parts are chunky isometric illustrations: flat tones in fixed bands, with a **bold dark outline around each part** (`#2B2A28`, 2 px) and thin edges on the creases inside it.
+- Turning the view rotates the whole scene together. Ports show as small rings: green when a join is possible, red when it's refused.
+
+**Phone layout** (desktop shows the same pieces side by side)
+- **Top:** title, progress (for example "Builds 2/5"), and undo, redo and zoom.
+- **Middle:** the scene, full screen. Large ‹ › arrows on the sides switch between builds.
+- **Bottom:** a swipeable strip of build cards (thumbnail, number, title, tick). Above it, the parts shelf while building.
+- **Tap a part:** an inspector card with size chips (DN50 / DN100 / DN150), a length or height slider, Rotate, Copy, Delete and Zoom to it.
+- **Pull-up sheet with tabs:**
+  - **Overview:** what it is and three hints.
+  - **Ports:** each connection, its type and size.
+  - **Specs:** sizes, material and standard.
+  - **Safety:** the rule that matters, such as top rail 110 cm or "1 t is the limit".
+
+**Things that run** (this replaces the video's code box; no code for him)
+- **Valve:** open or close it with a slider, and flow arrows move through the line.
+- **Hoist:** a load slider raises the hook, with a live "kg of 1000 kg" readout that turns red above the limit.
+- **Inspection door:** open and close it.
+- **Live measurement tags while dragging:** hook height above the tank, a part's clearance to its neighbour, platform height. Like the video's "22 cm" tag, they follow the drag.
+
+**Cables**
+- Soft curved cables, drawn as Bézier curves, for the things that really are flexible: the hoist's power cable and pendant, an air hose and an earthing cable.
+- Pipes and ducts stay rigid and snap.
+
+**Feel** (Apple fluid-interface rules)
+- A part follows the finger 1:1 from where it was grabbed.
+- Snapping settles on a critically damped spring of about 0.3 s, with a haptic tick on the same frame.
+- A refusal keeps the part where it is, with a small red shake and the reason.
+- Turning follows the finger and settles on the nearest of the 4 views, using the swipe's momentum.
+- Nothing ever locks input.
+
+## 6. Alba equipment for phase 2 (assumed, not confirmed by Ammar)
+
+Ammar can't photograph the plant, so the library grows from what a large aluminium smelter is known to run. Each item below becomes a part in the same way: primitives, materials, ports.
+
+- **Potlines:**
+  - pot (reduction cell) shell section
+  - anode assembly (rod, yoke, carbon block)
+  - aluminium and copper busbar sections
+  - crust breaker
+  - tapping ladle
+  - pot-tending-machine hoist
+- **Fume treatment:** duct runs, dampers, bag-filter unit, exhaust fan, stack section.
+- **Alumina handling:** silo, hopper, pneumatic conveying pipe, airslide.
+- **Casthouse:** holding furnace, launder, casting pit, ingot mould, saw.
+- **Carbon plant:** anode baking furnace section, rodding-shop station.
+- **Utilities:** cooling-water pump, heat exchanger, air receiver, transformer and rectifier cabinets.
+- **Everywhere:**
+  - overhead crane and monorail
+  - stairs
+  - cage ladder
+  - fire hydrant and extinguisher
+  - eyewash station
+  - barrier and signs
+
+The main output no longer needs a photo: Ammar builds the scene on paper, then the AI turns it into a realistic picture. Placing an assembly on a photo (Step 6) stays as an option.
 
 ## Not in this plan
 

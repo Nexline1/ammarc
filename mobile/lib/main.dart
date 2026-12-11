@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 
 import 'state.dart';
 import 'chat.dart';
+import 'workshop/gallery.dart';
 
 
 void main() {
@@ -33,7 +34,14 @@ class AmmarcApp extends StatelessWidget {
               splashFactory: InkSparkle.splashFactory,
             ),
             builder: (context, child) => Directionality(textDirection: s.lang == 'ar' ? TextDirection.rtl : TextDirection.ltr, child: child!),
-            home: s.authed == null ? const _Splash() : (s.authed! ? const ChatHome() : const Login()),
+            home: s.authed == null
+                ? const _Splash()
+                : !s.authed!
+                    ? const Login()
+                    // Check pages for the Workshop, reachable by address on the web build (/m/?gallery).
+                    : Uri.base.queryParameters.containsKey('gallery')
+                        ? PartsGallery(arabic: s.lang == 'ar')
+                        : const ChatHome(),
           );
         },
       );

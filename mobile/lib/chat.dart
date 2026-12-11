@@ -13,6 +13,7 @@ import 'raster.dart' hide ink;
 import 'sheets.dart';
 import 'state.dart';
 import 'turn.dart';
+import 'workshop/gallery.dart';
 
 // A calm, almost colourless palette: the pictures are the colour.
 const ink = Color(0xFF0D0D0D);
@@ -525,6 +526,11 @@ class _IdeasState extends State<_Ideas> {
             ),
             const Divider(height: 1, color: line),
             ListTile(
+              // Long-press the mark: the Workshop parts gallery (a check page while the Workshop is built).
+              onLongPress: () {
+                Navigator.pop(context);
+                navKey.currentState?.push(MaterialPageRoute(builder: (_) => PartsGallery(arabic: _s.lang == 'ar')));
+              },
               leading: const _Mark(size: 30),
               title: const Text('Ammar', style: TextStyle(fontWeight: FontWeight.w600, color: ink)),
               subtitle: _s.demo ? Text(t('demo'), style: const TextStyle(color: muted)) : null,
