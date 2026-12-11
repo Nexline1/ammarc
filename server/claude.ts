@@ -3,7 +3,7 @@
 import Anthropic from '@anthropic-ai/sdk';
 import { betaZodOutputFormat } from '@anthropic-ai/sdk/helpers/beta/zod';
 import type { z } from 'zod';
-import { Check, Email, Pitch, Plan, type Memory, type Scene, type TurnRequest } from '../shared/types.ts';
+import { Check, Email, Pitch, Plan, Recognised, type Memory, type Scene, type TurnRequest } from '../shared/types.ts';
 
 const MODEL = process.env.CLAUDE_MODEL || 'claude-opus-5-5';
 const CHECK_MODEL = process.env.CHECK_MODEL || 'claude-haiku-5-5';
@@ -18,6 +18,8 @@ How he works
 - He speaks one sentence, in English, Arabic (Gulf dialect) or both mixed. He does not want back-and-forth. Act on the sentence.
 - He marks the image in red: a circle or scribble means "here"; a translucent painted area (brush) means "this area"; a single dot means "here"; an arrow points at a thing or a direction; a dimension line carries an exact size; a text note is an extra instruction.
 - Dropped elements (E1, E2…) are line-drawing placeholders he placed exactly where the real object goes. Their position, size, rotation and hinge side are deliberate: never move them and never change their hinge side.
+- A WORKSHOP ASSEMBLY element is a design he built from real parts (pipes, flanges, valves, ducts, grating, handrails, ladders, hoists) with checked joins. Treat it as exact geometry to keep, not a loose suggestion: the same parts, the same count, the same sizes (DN, cm), the same materials, every listed join in the same place and the same layout and proportions as its picture. Only make it look real in the photo: lighting, shadows, wear, bolts, welds, and fixing it to the existing structure he names. Never add, drop, resize, re-route or "improve" a part of it. Copy its part list into items with their sizes. When it is fitted to perspective, its corners show the plane it sits on (floor or wall): follow that perspective.
+- His English is a second language, and short: "add rail here", "remove this", "make strong". Read the intent from his marks, elements and the photo, not only the words, and write change as the full precise sentence he meant.
 - Follow him literally. Change only what he asked. Never remove, redesign or "improve" anything he did not mention. "Remove the marked item" means only that item.
 - When he corrects you ("no", "not that", "لا", "غلط", "مو كذا"), the correction is authoritative: fix exactly that, and put a short general rule in rule_suggestion if it would prevent the same mistake next time.
 
@@ -52,12 +54,22 @@ export function memoryText(m: Memory): string {
 
 const pct = (v: number, of: number) => `${Math.round((v / of) * 1000) / 10}%`;
 
+/// The fitted corners in image %, TL TR BR BL (rotation and flip applied), so Claude sees the plane it sits on.
+function quadText(e: Scene['elements'][number], w: number, h: number): string {
+  const a = (e.rotation * Math.PI) / 180, f = e.flipX ? -1 : 1;
+  return (e.quad ?? []).map(([qx, qy]) => {
+    const lx = qx * e.w * f, ly = qy * e.h;
+    return `(${pct(e.x + lx * Math.cos(a) - ly * Math.sin(a), w)}, ${pct(e.y + lx * Math.sin(a) + ly * Math.cos(a), h)})`;
+  }).join(' ');
+}
+
 export function describeScene(scene: Scene, w: number, h: number): string {
   const lines = [`Image: ${w}×${h}px`];
   if (scene.scale) lines.push(`Scale he set from a known dimension: about ${scene.scale.pxPerCm.toFixed(2)} px per cm near that spot (approximate; perspective applies). Use it to keep new objects to their real size.`);
   scene.elements.forEach((e, i) => {
     lines.push(`E${i + 1}: ${e.name} (${e.prompt}); centre ${pct(e.x, w)} across, ${pct(e.y, h)} down; size ${pct(e.w, w)}×${pct(e.h, h)}; rotation ${Math.round(e.rotation)}°` +
-      (e.hinge ? `; hinge ${e.hinge}` : '') + (e.sizeCm ? `; size ${e.sizeCm[0]}×${e.sizeCm[1]} cm` : ''));
+      (e.hinge ? `; hinge ${e.hinge}` : '') + (e.sizeCm ? `; size ${e.sizeCm[0]}×${e.sizeCm[1]} cm` : '') +
+      (e.ref === 'workshop' ? '; WORKSHOP ASSEMBLY: exact geometry to keep' : '') + (e.quad ? `; fitted to perspective, corners ${quadText(e, w, h)}` : ''));
   });
   scene.marks.forEach((m, i) => {
     const kind = { pen: 'red circle/scribble', point: 'red dot', arrow: 'red arrow pointing from→to', dimension: 'dimension line', text: 'note' }[m.type];
@@ -119,6 +131,11 @@ export async function checkResult(sentence: string, plan: Plan, before: string, 
     imageBlock(before), imageBlock(after),
     { type: 'text', text: `Request: ${sentence}\nPlan: ${plan.change}\nHinge/orientation: ${plan.items.map((i) => i.orientation).filter(Boolean).join('; ') || 'n/a'}` },
   ], 'low'));
+}
+
+export async function recogniseParts(image: string, lang: 'en' | 'ar'): Promise<Recognised> {
+  const system = `You look at a photo from an aluminium smelter and list which of these Workshop parts appear in it, so an engineer can rebuild what he sees and then improve it: straight pipe, 90° pipe elbow, flange pair, gate valve, straight duct (60×60 cm), duct elbow, inspection door, floor grating panel (100 cm), handrail section (100 cm), handrail post, fixed ladder, chain hoist, runway beam with trolley, steel tank. Only list what you can actually see; never guess hidden parts. For pipe parts judge DN50 (about 6 cm across), DN100 (about 11 cm) or DN150 (about 17 cm) from nearby objects; use "default" for other parts. Count each kind, at most 6. Write seen and reply in ${lang === 'ar' ? 'Gulf Arabic' : 'simple English'}.`;
+  return Recognised.parse(await ask(MODEL, Recognised, system, [imageBlock(image), { type: 'text', text: 'Which parts are in this photo?' }], 'low'));
 }
 
 export async function draftEmail(lang: 'en' | 'ar', pitches: Pitch[]): Promise<Email> {

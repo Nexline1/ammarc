@@ -22,7 +22,7 @@ class BoardView extends StatefulWidget {
   State<BoardView> createState() => _BoardViewState();
 }
 
-enum _Drag { none, view, move, resize, rotate, pinch, draw }
+enum _Drag { none, view, move, resize, corner, rotate, pinch, draw }
 
 class _BoardViewState extends State<BoardView> {
   final s = AppState.i;
@@ -36,6 +36,7 @@ class _BoardViewState extends State<BoardView> {
   int fitSeen = 0;
 
   _Drag drag = _Drag.none;
+  int corner = 0; // the perspective corner being dragged
   Mark? draft;
   double startScale = 1;
   Offset startFocalWorld = Offset.zero, grab = Offset.zero, startLocal = Offset.zero;
@@ -144,7 +145,8 @@ class _BoardViewState extends State<BoardView> {
   (List<Offset>, Offset) handles(SceneElement e) {
     final a = e.rotation * math.pi / 180;
     Offset at(double lx, double ly) => screen(Offset(e.x + lx * math.cos(a) - ly * math.sin(a), e.y + lx * math.sin(a) + ly * math.cos(a)));
-    final corners = [at(-e.w / 2, -e.h / 2), at(e.w / 2, -e.h / 2), at(e.w / 2, e.h / 2), at(-e.w / 2, e.h / 2)];
+    final f = e.flipX ? -1.0 : 1.0;
+    final corners = [for (final q in elementQuad(e)) at(q.dx * f, q.dy)];
     final knob = at(0, -e.h / 2 - 34 / scale);
     return (corners, knob);
   }
@@ -225,7 +227,16 @@ class _BoardViewState extends State<BoardView> {
       }
       if (corners.any((c) => (c - startLocal).distance < 28)) {
         s.edit((_) {});
-        drag = _Drag.resize;
+        drag = sel.quad != null ? _Drag.corner : _Drag.resize;
+        // Fitted to perspective: each corner moves on its own, onto the floor or wall line.
+        var best = double.infinity;
+        for (var i = 0; i < 4; i++) {
+          final dd = (corners[i] - startLocal).distance;
+          if (dd < best) {
+            best = dd;
+            corner = i;
+          }
+        }
         return;
       }
     }
@@ -284,6 +295,13 @@ class _BoardViewState extends State<BoardView> {
         final c = screen(Offset(e.x, e.y));
         final f = (d.localFocalPoint - c).distance / math.max(1, (startLocal - c).distance);
         s.update(() => _sizeTo(e, f));
+      case _Drag.corner:
+        if (e == null || e.quad == null) return;
+        final a = -e.rotation * math.pi / 180, dv = w - Offset(e.x, e.y);
+        var lx = dv.dx * math.cos(a) - dv.dy * math.sin(a);
+        final ly = dv.dx * math.sin(a) + dv.dy * math.cos(a);
+        if (e.flipX) lx = -lx;
+        s.update(() => e.quad![corner] = [lx / e.w, ly / e.h]);
       case _Drag.rotate:
         if (e == null) return;
         final c = screen(Offset(e.x, e.y));

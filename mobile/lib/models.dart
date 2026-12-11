@@ -6,20 +6,23 @@ typedef Pt = List<double>; // [x, y] in base-image pixels
 List<Pt> _pts(List l) => [for (final p in l) [(p[0] as num).toDouble(), (p[1] as num).toDouble()]];
 
 class SceneElement {
-  SceneElement({required this.uid, required this.kind, required this.ref, required this.name, required this.prompt, required this.x, required this.y, required this.w, required this.h, this.rotation = 0, this.flipX = false, this.hinge, this.sizeCm, required this.url});
+  SceneElement({required this.uid, required this.kind, required this.ref, required this.name, required this.prompt, required this.x, required this.y, required this.w, required this.h, this.rotation = 0, this.flipX = false, this.hinge, this.sizeCm, this.quad, required this.url});
   final String uid, kind, ref, name, prompt, url;
   double x, y, w, h, rotation;
   bool flipX;
   String? hinge;
   List<double>? sizeCm;
+  // Fitted to perspective: the picture's four corners (TL, TR, BR, BL) in the element's own box, -0.5…0.5.
+  List<Pt>? quad;
 
   factory SceneElement.fromJson(Json j) => SceneElement(
         uid: j['uid'], kind: j['kind'], ref: j['ref'], name: j['name'], prompt: j['prompt'], url: j['url'],
         x: (j['x'] as num).toDouble(), y: (j['y'] as num).toDouble(), w: (j['w'] as num).toDouble(), h: (j['h'] as num).toDouble(),
         rotation: (j['rotation'] as num).toDouble(), flipX: j['flipX'] as bool, hinge: j['hinge'],
         sizeCm: j['sizeCm'] == null ? null : [for (final v in j['sizeCm']) (v as num).toDouble()],
+        quad: j['quad'] == null ? null : _pts(j['quad']),
       );
-  Json toJson() => {'uid': uid, 'kind': kind, 'ref': ref, 'name': name, 'prompt': prompt, 'x': x, 'y': y, 'w': w, 'h': h, 'rotation': rotation, 'flipX': flipX, 'hinge': hinge, 'sizeCm': sizeCm, 'url': url};
+  Json toJson() => {'uid': uid, 'kind': kind, 'ref': ref, 'name': name, 'prompt': prompt, 'x': x, 'y': y, 'w': w, 'h': h, 'rotation': rotation, 'flipX': flipX, 'hinge': hinge, 'sizeCm': sizeCm, if (quad != null) 'quad': quad, 'url': url};
 }
 
 class Mark {

@@ -190,6 +190,38 @@ Future<void> _check(String sentence, Map<String, dynamic> plan, ui.Image before,
   } catch (_) {/* best effort: never block him on the check */}
 }
 
+/// Recognise: which Workshop parts are in the current picture.
+Future<Map<String, dynamic>> recogniseParts() async {
+  final base = await currentBase();
+  final s = math.min(1.0, 1024 / math.max(base.width, base.height));
+  final img = await dataUrl(await scaled(base, (base.width * s).round(), (base.height * s).round()));
+  return (await Api.i.post('/api/recognise', {'image': img, 'lang': _s.lang})) as Map<String, dynamic>;
+}
+
+/// Put a Workshop assembly on the photo as one element: its picture, plus every part and join in words.
+Future<void> addWorkshop(Uint8List png, String description, List<double> sizeCm) async {
+  if (_s.busy != null) return _s.say(_s.t('waitBusy'));
+  if (_s.project?.current == null) await newBase(await blankBoard('1:1'), 'blank');
+  final base = await currentBase();
+  final w = base.width.toDouble(), h = base.height.toDouble(), short = math.min(w, h);
+  final file = await Api.i.upload(png);
+  final aspect = sizeCm[0] / sizeCm[1];
+  final px = _s.project!.scene.pxPerCm;
+  var ew = px != null ? (sizeCm[0] * px).clamp(short * 0.05, w * 0.95) : short * 0.5;
+  var eh = ew / aspect;
+  if (eh > h * 0.9) (ew, eh) = (h * 0.9 * aspect, h * 0.9);
+  final e = SceneElement(
+    uid: uid(), kind: 'part', ref: 'workshop', name: _s.t('workshopName'),
+    prompt: 'Workshop assembly, exact geometry to keep. $description',
+    url: '/files/$file', x: w / 2, y: h / 2, w: ew, h: eh, sizeCm: [sizeCm[0].roundToDouble(), sizeCm[1].roundToDouble()],
+  );
+  _s.edit((p) => p.scene.elements.add(e));
+  _s.update(() {
+    _s.selected = e.uid;
+    _s.tool = Tool.select;
+  });
+}
+
 /// Drop a catalog element onto the board, true to scale when he set one.
 Future<void> addCatalog(CatalogItem item) async {
   if (_s.busy != null) return _s.say(_s.t('waitBusy'));

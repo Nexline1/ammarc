@@ -24,6 +24,17 @@ dev_dependencies:
 
 flutter:
   uses-material-design: true
+  # Brand type (Ammarc_Brand_Guidelines.pdf): variable fonts, weights set through the 'wght' axis.
+  fonts:
+    - family: Space Grotesk
+      fonts:
+        - asset: assets/fonts/SpaceGrotesk.ttf
+    - family: Inter
+      fonts:
+        - asset: assets/fonts/Inter.ttf
+    - family: JetBrains Mono
+      fonts:
+        - asset: assets/fonts/JetBrainsMono.ttf
 
 flutter_launcher_icons:
   android: true
@@ -34,6 +45,6 @@ flutter_launcher_icons:
     background_color: "#F3F4F6"
     theme_color: "#F3F4F6"
   image_path: assets/icon.png
-  adaptive_icon_background: "#16191D"
+  adaptive_icon_background: "#F4EEDF"
   adaptive_icon_foreground: assets/icon-fg.png
   remove_alpha_ios: true

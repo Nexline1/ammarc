@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Council: Workshop renderer</title>
+<style>
+:root{--ink:#16191d;--muted:#5b636e;--line:#e5e7eb;--bg:#fff;--soft:#f6f7f9;--ok:#1f7a4d;--warn:#b04716}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+main{max-width:760px;margin:0 auto;padding:32px 16px 48px}
+h1{font-size:26px;letter-spacing:-.02em;line-height:1.2;margin:0 0 6px}
+.q{color:var(--muted);margin:0 0 24px}
+.verdict{border:1px solid var(--line);border-radius:14px;padding:18px 20px;background:var(--soft)}
+.verdict h2{font-size:15px;text-transform:uppercase;letter-spacing:.06em;color:var(--muted);margin:16px 0 6px}
+.verdict h2:first-child{margin-top:0}
+.grid{display:grid;grid-template-columns:repeat(5,1fr);gap:8px;margin:24px 0}
+.cell{border:1px solid var(--line);border-radius:10px;padding:10px;text-align:center;font-size:13px}
+.cell b{display:block;font-size:20px;color:var(--ok)}
+.cell.star{border-color:var(--ok)}
+.cell.blind{border-color:var(--warn)}
+details{border:1px solid var(--line);border-radius:10px;padding:10px 14px;margin:8px 0}
+summary{cursor:pointer;font-weight:600}
+footer{color:var(--muted);font-size:13px;margin-top:28px}
+@media(max-width:560px){.grid{grid-template-columns:repeat(2,1fr)}}
+</style></head><body><main>
+<h1>Council: how to build the Workshop's 3D-look renderer</h1>
+<p class="q">The question: with Flutter Canvas only, should Ammarc use (a) a tiny real 3D pipeline, (b) hand-drawn isometric routines, or (c) 3D data with each primitive drawn whole?</p>
+
+<div class="verdict">
+<h2>Where the council agrees</h2>
+<p>All five chose <b>(a)</b>. Hand drawing can't compose. Sorting whole primitives breaks on exactly Ammar's equipment: a pipe through a flange, rungs between stiles, a trolley on a beam. The pipeline should:</p>
+<ul><li>sort per part, then per face</li><li>turn in exact quarter turns</li><li>outline only creases and silhouettes</li><li>shade in fixed bands</li><li>keep ports in the same space as the geometry</li></ul>
+<h2>Where it clashes</h2>
+<p><b>Scope:</b> the Expansionist wants a platform (bill of materials, clearance checks); the Executor and Outsider want the dumbest working version. <b>Drawing:</b> drawVertices or drawPath, to be settled by measuring.</p>
+<h2>Blind spots caught in review</h2>
+<ul><li>No sort fixes parts that pass through each other, so keep a per-part draw-order override.</li><li>"Messy" needs visible acceptance gates.</li><li>Prove the approach on the worst parts first.</li><li>The PNG and shadow must composite cleanly on a photo.</li></ul>
+<h2>Recommendation</h2>
+<p>Build (a) small:</p>
+<ul><li>faces with normals, integer quarter turns</li><li>long members sliced every 30–50 cm</li><li>no edges on facets; 5 tone bands from one light</li><li>a blurred footprint shadow</li><li>a port-ring overlay to check the ports</li></ul>
+<p>Accept it only when there are no cracks, no wireframe look, no part drawn through another in any of the 5 views, and turning looks stable.</p>
+<h2>Do this first</h2>
+<p>Draw the ladder and the gate valve in all 5 views and look at them before trusting the rest.</p>
+</div>
+
+<div class="grid">
+<div class="cell star">Contrarian<b>(a)</b>Strongest (5/5)</div>
+<div class="cell">First principles<b>(a)</b></div>
+<div class="cell blind">Expansionist<b>(a)</b>Blind spot (5/5)</div>
+<div class="cell">Outsider<b>(a)</b></div>
+<div class="cell">Executor<b>(a)</b></div>
+</div>
+
+<details><summary>Contrarian</summary><p>(c) is the trap: one sort key per primitive is wrong for pipe-through-flange, rails through posts and trolleys, and it pops when turning. (b) is dead. Choose (a), with four fixes on day one:</p><ol><li>Subdivide long faces.</li><li>Keep the face count down and cache per angle.</li><li>Outline only silhouettes and creases.</li><li>Use integer rotations so ports meet exactly.</li></ol><p>Then test all 14 parts in all 5 views.</p></details>
+<details><summary>First principles</summary><p>The real question is the single source of truth for a part's shape. Every later step needs correct 3D. Choose (a), about 150 lines, sorted per part and then per face.</p></details>
+<details><summary>Expansionist</summary><p>(a): one geometry feeds turning, the top view, explode, snapping and PNG export, plus bounding boxes, a bill of materials and clearance checks.</p></details>
+<details><summary>Outsider</summary><p>(a), made dumber than you think. Slice long parts every 30–50 cm. "Three-tone" means fixed bands. Add a port-ring debug overlay.</p></details>
+<details><summary>Executor</summary><p>(a), as a Monday plan: a Face type, primitives that return faces, rotate then project, cull/sort/fill, a blurred shadow, and PNG via PictureRecorder. Test the ladder against the tank first.</p></details>
+<details><summary>Peer review highlights</summary><p>All five reviewers rated the Contrarian strongest and the Expansionist the biggest blind spot. Everyone missed:</p><ul><li>a fallback for interpenetrating parts</li><li>acceptance gates for "messy"</li><li>a prove-it-first build order</li><li>iPhone Safari memory and PNG compositing</li><li>hit-testing and explode-view sorting later</li></ul></details>
+
+<footer>Council of 5 advisors and 5 anonymous peer reviewers · 2026-12-10 · Step 3 of the Workshop build guide · full transcript: council-workshop-renderer-transcript.md</footer>
+</main></body></html>

@@ -1,6 +1,6 @@
 // Demo mode (no API keys): a rule-based stand-in for Claude and an echo renderer.
 // It exercises the full flow; it says nothing about real image quality.
-import type { Check, Email, Pitch, Plan, RenderEvent, TurnRequest } from '../shared/types.ts';
+import type { Check, Email, Pitch, Plan, Recognised, RenderEvent, TurnRequest } from '../shared/types.ts';
 
 const AR = /[؀-ۿ]/;
 const has = (s: string, re: RegExp) => re.test(s.toLowerCase());
@@ -83,6 +83,17 @@ export const mockEmail = (lang: 'en' | 'ar', pitches: Pitch[]): Email => {
 };
 
 export const mockTranscribe = (lang: string) => (lang === 'ar' ? 'حط باب حديد هنا' : 'put a metal door here');
+
+export function mockRecognise(lang: 'en' | 'ar'): Recognised {
+  return {
+    parts: [
+      { part: 'pipe-straight', size: 'DN100', count: 2, seen: lang === 'ar' ? 'الخط العلوي' : 'the top line' },
+      { part: 'flange-pair', size: 'DN100', count: 1, seen: lang === 'ar' ? 'وسط الخط' : 'middle of the line' },
+      { part: 'gate-valve', size: 'DN100', count: 1, seen: lang === 'ar' ? 'يمين الخط' : 'right of the line' },
+    ],
+    reply: lang === 'ar' ? 'وضع تجريبي: هذي قطع مثال.' : 'Demo mode: these are example parts.',
+  };
+}
 
 export function mockPartSvg(name: string): string {
   const safe = name.replace(/[<>&"']/g, '').slice(0, 28);

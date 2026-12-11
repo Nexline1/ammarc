@@ -45,6 +45,15 @@ describe('describeScene', () => {
     expect(d).toContain('M1: dimension line');
     expect(d).toContain('"90 cm"');
   });
+  it('marks a Workshop assembly as exact geometry and gives its fitted corners', () => {
+    const el = { ...scene.elements[0], ref: 'workshop', kind: 'part' as const, rotation: 0, flipX: false, x: 500, y: 400, w: 200, h: 100,
+      quad: [[-0.5, -0.5], [0.5, -0.5], [0.5, 0.5], [-0.5, 0.5]] as [number, number][] };
+    const d = describeScene({ ...scene, elements: [el] }, 1000, 800);
+    expect(d).toContain('WORKSHOP ASSEMBLY: exact geometry to keep');
+    expect(d).toContain('corners (40%, 43.8%) (60%, 43.8%) (60%, 56.3%) (40%, 56.3%)');
+    const p = compilePrompt({ ...plan, items: [{ ...plan.items[0], tag: 'E1' }] }, { ...scene, elements: [el] });
+    expect(p).toContain('it is exact geometry');
+  });
 });
 
 describe('schemas at the trust boundary', () => {

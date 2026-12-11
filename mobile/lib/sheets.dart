@@ -8,10 +8,12 @@ import 'package:flutter_svg/flutter_svg.dart';
 import 'package:share_plus/share_plus.dart';
 
 import 'api.dart';
+import 'brand.dart' show warmPaper;
 import 'models.dart';
 import 'raster.dart';
 import 'state.dart';
 import 'turn.dart';
+import 'workshop/workshop_view.dart' show lastExploded;
 
 AppState get _s => AppState.i;
 
@@ -20,7 +22,7 @@ Future<void> _sheet(BuildContext context, String title, Widget Function(BuildCon
       isScrollControlled: true,
       showDragHandle: true,
       useSafeArea: true,
-      backgroundColor: Colors.white,
+      backgroundColor: warmPaper,
       builder: (c) => ListenableBuilder(
         listenable: _s,
         builder: (c, _) => Directionality(
@@ -375,6 +377,14 @@ class _ShareState extends State<_Share> {
     final t = _s.t;
     return ListView(padding: const EdgeInsets.fromLTRB(16, 0, 16, 24), children: [
       FilledButton.icon(onPressed: () => _sharePicture().catchError((Object e) => _s.say('$e')), icon: const Icon(Icons.image_outlined), label: Text(t('shareImage'))),
+      if (lastExploded != null) ...[
+        const SizedBox(height: 8),
+        OutlinedButton.icon(
+          onPressed: () => SharePlus.instance.share(ShareParams(files: [XFile.fromData(lastExploded!, mimeType: 'image/png', name: 'assembly-exploded.png')], fileNameOverrides: ['assembly-exploded.png'])),
+          icon: const Icon(Icons.open_in_full_rounded),
+          label: Text(t('shareExploded')),
+        ),
+      ],
       const SizedBox(height: 22),
       Row(children: [
         Expanded(child: Text(t('pitch'), style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w800, color: ink))),
