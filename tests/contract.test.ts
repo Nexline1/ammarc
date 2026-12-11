@@ -11,7 +11,7 @@ const plan: Plan = {
   action: 'edit', region: 'elements', expand_pct: 0, change: 'Replace the placeholder with a real steel inspection door.',
   items: [{ tag: 'E1', what: 'hinged steel inspection door', material: 'steel', size_cm: '90 × 60 cm', position: 'as placed', orientation: 'hinge on the left' }],
   preserve: ['yellow handrail on the left', 'gas hose under the burner ramp'], style: 'photo',
-  assumptions: [], reply: 'Adding the door.', rule_suggestion: '', part_name: '',
+  assumptions: [], reply: 'Adding the door.', rule_suggestion: '', part_name: '', remove_boxes: [],
 };
 const scene: Scene = {
   elements: [{ uid: 'a', kind: 'catalog', ref: 'inspection-door', name: 'Inspection door', prompt: 'hinged steel inspection door', x: 500, y: 400, w: 200, h: 150, rotation: 0, flipX: false, hinge: 'left', sizeCm: [90, 60], url: '/elements/inspection-door.svg' }],

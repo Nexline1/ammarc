@@ -50,3 +50,16 @@ it('a wiped disk gets every picture and project back', async () => {
   expect(fs.readFileSync((await fresh.restoreFile(name))!)).toEqual(png);
   expect(await fresh.restoreFile('missing-file.png')).toBeNull();
 });
+
+it('learns a rule from a correction once, and keeps his own rules', async () => {
+  vi.resetModules();
+  const store = await import('../server/store.ts');
+  const before = store.getMemory().rules.length;
+  await store.learnRule('Keep the handrail yellow.');
+  expect(store.learnRule('keep the handrail  YELLOW')).toBeNull(); // same rule, other spelling
+  expect(store.getMemory().rules).toHaveLength(before + 1);
+  for (let i = 0; i < 45; i++) await store.learnRule(`Learned rule number ${i}`);
+  const rules = store.getMemory().rules;
+  expect(rules.filter((r) => r.id.startsWith('L'))).toHaveLength(40);
+  expect(rules.filter((r) => !r.id.startsWith('L'))).toHaveLength(before); // seeded rules all still there
+});

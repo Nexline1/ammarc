@@ -40,8 +40,11 @@ Future<ui.Image> currentBase() async {
   return loadImage(Api.i.fileUrl(v.file));
 }
 
+/// The check found a problem and the fix is already running: no second automatic fix on top of that one.
+bool _autoFixing = false;
+
 /// [shown] is what his bubble says when the sentence sent is longer (a tap like "Make it real").
-Future<void> runTurn(String sentence, {String? shown}) async {
+Future<void> runTurn(String sentence, {String? shown, bool autoFix = false}) async {
   sentence = sentence.trim();
   if (sentence.isEmpty || _s.busy != null) return;
   _s.project ??= _s.newProject();
@@ -59,6 +62,7 @@ Future<void> runTurn(String sentence, {String? shown}) async {
   });
   _s.addMessage('user', shown ?? sentence);
   if (RegExp(r'^(Untitled idea|New idea|فكرة جديدة)$').hasMatch(_s.project!.name)) _s.edit((p) => p.name = (shown ?? sentence).substring(0, math.min(48, (shown ?? sentence).length)), undoable: false);
+  _autoFixing = autoFix;
   try {
     if (_s.project!.current == null) await newBase(await blankBoard('1:1'), 'blank', announce: false);
     final project = _s.project!;
@@ -79,7 +83,10 @@ Future<void> runTurn(String sentence, {String? shown}) async {
     final plan = res['plan'] as Map<String, dynamic>;
     final assumptions = [for (final a in plan['assumptions'] as List) Chip2(a['alt'] as String, a['alt'] as String)];
     final rule = plan['rule_suggestion'] as String? ?? '';
-    reply((plan['reply'] as String?)?.isNotEmpty == true ? plan['reply'] as String : '…', chips: assumptions.isEmpty ? null : assumptions, rule: rule.isEmpty ? null : rule);
+    // A correction is learned on the server straight away (res['learned']); he only hears that it was.
+    final learned = res['learned'] == true;
+    reply((plan['reply'] as String?)?.isNotEmpty == true ? plan['reply'] as String : '…', chips: assumptions.isEmpty ? null : assumptions, rule: rule.isEmpty || learned ? null : rule);
+    if (learned) _s.say(_s.t('ruleLearned'));
 
     switch (plan['action']) {
       case 'reply':
@@ -116,7 +123,7 @@ Future<void> _render(String sentence, Map<String, dynamic> plan, String lang, Sc
   Masks? masks;
   String? mask;
   if (plan['action'] == 'edit' && plan['region'] != 'whole') {
-    final region = await regionMask(scene, plan['region'] as String, w, h);
+    final region = await regionMask(scene, plan['region'] as String, w, h, boxes: _boxes(plan));
     if (region == null) {
       // An edit with nothing marked would regenerate the whole picture: ask for the spot instead.
       reply(_s.t('tapWhere'));
@@ -145,22 +152,21 @@ Future<void> _render(String sentence, Map<String, dynamic> plan, String lang, Sc
   final job = Api.i.newJobId();
   final pending = {'job': job, 'project': _s.project!.id, 'sentence': sentence, 'plan': plan, 'scene': scene.toJson(), 'parent': parent, 'lang': lang};
   await (await SharedPreferences.getInstance()).setString(_pendingKey, jsonEncode(pending));
-  var showing = false;
+  // Preview frames are shown as they arrive: blending each one back into the photo cost seconds on a phone, per
+  // frame, and was one cause of the lag. Only the final picture is blended in.
   final res = await Api.i.job('render', {'plan': plan, 'scene': scene.toJson(), 'image': await dataUrl(await scaled(composite, W, H)), 'mask': mask, 'refs': refs, 'size': '${W}x$H'}, id: job,
-      onPartial: (b64) async {
-    if (showing || !here()) return; // drop a frame rather than queue them up on a slow phone
-    showing = true;
-    try {
-      final shot = await png(await _pasted(b64, w, h, basePx, masks));
-      if (_s.busy != null) _s.update(() => _s.preview = shot);
-    } finally {
-      showing = false;
-    }
+      onPartial: (b64) {
+    if (here() && _s.busy != null) _s.update(() => _s.preview = base64Decode(b64));
   }) as Map;
   await _finish(pending, await _pasted(res['b64'] as String, w, h, basePx, masks), base, here, reply);
 }
 
 const _pendingKey = 'pendingRender';
+
+List<List<double>> _boxes(Map<String, dynamic> plan) => [
+      for (final b in (plan['remove_boxes'] as List? ?? const []))
+        [for (final k in ['x0', 'y0', 'x1', 'y1']) ((b as Map)[k] as num).toDouble().clamp(0.0, 100.0)]
+    ];
 
 Future<ui.Image> _pasted(String b64, int w, int h, Uint8List basePx, Masks? masks) async {
   final result = await scaled(await decode(base64Decode(b64)), w, h);
@@ -194,7 +200,7 @@ Future<void> resumeRender() async {
     final w = base.width, h = base.height;
     Masks? masks;
     if (plan['action'] == 'edit' && plan['region'] != 'whole') {
-      final region = await regionMask(scene, plan['region'] as String, w, h);
+      final region = await regionMask(scene, plan['region'] as String, w, h, boxes: _boxes(plan));
       final short = math.min(w, h);
       final expand = ((math.min(25.0, math.max(0.0, (plan['expand_pct'] as num).toDouble())) / 100) * short).round();
       if (region != null) masks = buildMasks(region, w, h, expand, math.max(4, (short * 0.012).round()));
@@ -255,7 +261,20 @@ Future<void> _finish(Map<String, dynamic> pending, ui.Image last, ui.Image base,
 Future<void> _check(String sentence, Map<String, dynamic> plan, ui.Image before, ui.Image after, String lang, void Function(String, {List<Chip2>? chips, String? rule, String? fix}) reply) async {
   try {
     final c = await Api.i.post('/api/check', {'sentence': sentence, 'plan': plan, 'before': await forClaude(before), 'after': await forClaude(after), 'lang': lang}) as Map;
-    if (c['ok'] != true && (c['issue'] as String? ?? '').isNotEmpty) reply(c['issue'] as String, fix: (c['fix'] as String?)?.isEmpty == true ? null : c['fix'] as String?);
+    if (c['ok'] == true || (c['issue'] as String? ?? '').isEmpty) return;
+    final fix = (c['fix'] as String?) ?? '';
+    // A visible mistake is fixed once without asking him: he shouldn't have to spot it and ask again.
+    // The fixed picture isn't checked a second time; if it's still off, the issue shows with a Fix it button.
+    if (fix.isNotEmpty && !_autoFixing) {
+      for (var i = 0; i < 100 && _s.busy != null; i++) {
+        await Future.delayed(const Duration(milliseconds: 100)); // the turn that made the picture is still closing
+      }
+      if (_s.busy == null) {
+        await runTurn(fix, shown: _s.t('fixingIt'), autoFix: true);
+        return;
+      }
+    }
+    reply(c['issue'] as String, fix: fix.isEmpty ? null : fix);
   } catch (_) {/* best effort: never block him on the check */}
 }
 

@@ -135,6 +135,17 @@ const MEMORY = path.join(DATA_DIR, 'memory.json');
 export const getMemory = (): Memory => readJson<Memory>(MEMORY, SEED);
 export const putMemory = (m: Memory) => writeJson(MEMORY, Memory.parse(m));
 
+/** Learning: a rule drawn from one of his corrections joins his rules at once (the planner reads them on every turn).
+ *  Duplicates are skipped; past 40 learned rules the oldest learned one goes, his own seeded rules always stay. */
+export function learnRule(text: string) {
+  const t = text.trim().slice(0, 300), m = getMemory();
+  const norm = (s: string) => s.toLowerCase().replace(/[^\p{L}\p{N} ]/gu, '').replace(/\s+/g, ' ').trim();
+  if (!t || m.rules.some((r) => norm(r.text) === norm(t))) return null;
+  const learned = m.rules.filter((r) => r.id.startsWith('L'));
+  const drop = learned.length >= 40 ? learned[0].id : null;
+  return putMemory({ ...m, rules: [...m.rules.filter((r) => r.id !== drop), { id: `L${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`, text: t }] });
+}
+
 // ---------- My parts (shared across projects) ----------
 const PARTS = path.join(DATA_DIR, 'parts.json');
 export type Part = { file: string; name: string };

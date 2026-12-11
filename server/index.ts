@@ -156,7 +156,9 @@ const JOB_RUNNERS = {
     spend('claude');
     return async () => {
       const plan = claude ? await claude.planTurn(turn, store.getMemory()) : mock.mockPlan(turn);
-      return { plan, prompt: compilePrompt(plan, turn.scene) };
+      const saving = plan.rule_suggestion ? store.learnRule(plan.rule_suggestion) : null; // null: nothing new to learn
+      const learned = saving ? await saving.then(() => true, () => false) : false;
+      return { plan, prompt: compilePrompt(plan, turn.scene), learned };
     };
   },
   render: (b: unknown, job: Job) => {

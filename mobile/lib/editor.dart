@@ -129,7 +129,7 @@ class _EditorState extends State<Editor> {
                     child: sel != null
                         ? _ElementBar(e: sel)
                         : Column(mainAxisSize: MainAxisSize.min, children: [
-                            if (_s.tool == Tool.brush) _BrushSizes(),
+                            if (_s.tool == Tool.brush || _s.tool == Tool.eraser) _BrushSizes(),
                             _Tools(onElements: () => showElements(context), onWorkshop: () => _openWorkshop(context)),
                           ]),
                   ),

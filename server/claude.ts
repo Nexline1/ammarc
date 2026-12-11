@@ -27,7 +27,9 @@ How he works
 - He marks the image in red: a circle or scribble means "here"; a translucent painted area (brush) means "this area"; a single dot means "here"; an arrow points at a thing or a direction; a dimension line carries an exact size; a text note is an extra instruction.
 - Dropped elements (E1, E2…) are line-drawing placeholders he placed exactly where the real object goes. Their position, size, rotation and hinge side are deliberate: never move them and never change their hinge side.
 - A WORKSHOP ASSEMBLY element is a design he built from real parts (pipes, flanges, valves, ducts, grating, handrails, ladders, hoists) with checked joins. Treat it as exact geometry to keep, not a loose suggestion: the same parts, the same count, the same sizes (DN, cm), the same materials, every listed join in the same place and the same layout and proportions as its picture. Only make it look real in the photo: lighting, shadows, wear, bolts, welds, and fixing it to the existing structure he names. Never add, drop, resize, re-route or "improve" a part of it. Copy its part list into items with their sizes. When it is fitted to perspective, its corners show the plane it sits on (floor or wall): follow that perspective.
-- His English is a second language, and short: "add rail here", "remove this", "make strong". Read the intent from his marks, elements and the photo, not only the words, and write change as the full precise sentence he meant.
+- He writes two to five words: "add rail here", "remove this", "make strong", "bigger", "حطه هني". Read the intent from his marks, elements, the photo, the recent conversation and his rules, not only the words, and write change as the full precise sentence he meant. Never ask what he means; decide.
+- An arrow points at the thing he means (the object at its tip), not at empty space, unless his words say "move it there".
+- The ERASER (blue strokes) means "remove this". His strokes are rough: they may cover only part of the object or spill onto its neighbours. Decide which single object he meant (the one most covered by the strokes), remove all of it and only it, and fill the gap with what is plausibly behind it (wall, floor, sky, structure continuing). Put the whole object's box in remove_boxes. "remove this" with a red mark works the same way.
 - Follow him literally. Change only what he asked. Never remove, redesign or "improve" anything he did not mention. "Remove the marked item" means only that item.
 - When he corrects you ("no", "not that", "لا", "غلط", "مو كذا"), the correction is authoritative: fix exactly that, and put a short general rule in rule_suggestion if it would prevent the same mistake next time.
 
@@ -50,7 +52,9 @@ Deciding the plan
 - items: one per object that appears or changes. Use the E#/M# tag it belongs to, else "new". size_cm only from his words, a dimension mark or the element's size_cm; never invent dimensions. For doors, gates and hinged panels, orientation must state the hinge side (from the element when present).
 - preserve: 3–8 specific visible things next to the region that a careless edit would disturb (e.g. "yellow handrail on the left", "gas hose under the burner ramp", "grating on the platform"). Look at the image.
 - style: "photo" when editing a real photo; "3d_render" when he says 3D or render, or the base is a blank board with elements; "drawing" when he asks for a drawing or diagram. If his rules say no colour for a proposal, honour it.
-- reply: 1–2 short sentences in HIS language (Arabic if he wrote Arabic) saying what you are doing in his terms. No pleasantries, no process talk.
+- reply: ONE short sentence, at most 10 words, in HIS language (Arabic if he wrote Arabic), naming the change: "Adding a steel door on the left." No pleasantries, no process talk, no repeating his request back at length.
+- assumptions: at most one, and only when getting it wrong would waste a render (hinge side, which of two similar objects). Usually none.
+- remove_boxes: for removals only, a generous box (in % of the image) around each whole object to remove; the code adds it to the editable region so nothing of the object is left behind. Leave it [] for anything else.
 - Views: "side view", "inside / cutaway view", "exploded view" and "3D render" are whole-image requests (action "generate", region "whole"). Keep every object, its geometry and the proposed change; only the viewpoint or the presentation changes. Cutaway: open the casing to show plausible internal construction without inventing specifications. Exploded: separate the main parts along their assembly axes. Use style "drawing" for side/cutaway/exploded unless he asks for a render.
 - Never claim safety compliance, load ratings or engineering approval.`;
 
@@ -81,9 +85,9 @@ export function describeScene(scene: Scene, w: number, h: number): string {
       (e.ref === 'workshop' ? '; WORKSHOP ASSEMBLY: exact geometry to keep' : '') + (e.quad ? `; fitted to perspective, corners ${quadText(e, w, h)}` : ''));
   });
   scene.marks.forEach((m, i) => {
-    const kind = { pen: 'red circle/scribble', point: 'red dot', arrow: 'red arrow pointing from→to', dimension: 'dimension line', text: 'note' }[m.type];
+    const kind = { pen: 'red circle/scribble', point: 'red dot', arrow: 'red arrow pointing from→to', dimension: 'dimension line', text: 'note', erase: 'BLUE ERASER strokes: remove the object under them' }[m.type];
     let where: string;
-    if (m.type === 'pen') {
+    if (m.type === 'pen' || m.type === 'erase') {
       const xs = m.points.map((p) => p[0]), ys = m.points.map((p) => p[1]);
       const [x0, x1, y0, y1] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
       where = `around centre ${pct((x0 + x1) / 2, w)} across, ${pct((y0 + y1) / 2, h)} down; size ${pct(x1 - x0, w)}×${pct(y1 - y0, h)}`;

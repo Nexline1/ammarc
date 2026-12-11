@@ -29,7 +29,7 @@ export type SceneElement = z.infer<typeof SceneElement>;
 const Pt = z.tuple([z.number(), z.number()]);
 export const Mark = z.object({
   uid: z.string(),
-  type: z.enum(['pen', 'point', 'arrow', 'dimension', 'text']),
+  type: z.enum(['pen', 'point', 'arrow', 'dimension', 'text', 'erase']), // erase: eraser strokes over what he wants gone
   points: z.array(Pt), // pen: path; point: [p]; arrow/dimension: [from, to]; text: [anchor]
   text: z.string().optional(), // dimension value ("90 cm") or note text
   width: z.number().positive().optional(), // pen only: a brush stroke this thick (image px) paints an area, instead of a circle around it
@@ -66,6 +66,9 @@ export const Plan = z.object({
   reply: z.string().describe('1–2 short sentences to him, in his language'),
   rule_suggestion: z.string().describe('a reusable rule when he corrected a previous result, else ""'),
   part_name: z.string().describe('for make_part: the part to create, else ""'),
+  remove_boxes: z.array(z.object({ x0: z.number(), y0: z.number(), x1: z.number(), y1: z.number() }))
+    .default([]) // the 1.5.0 Android app sends plans without it
+    .describe('for each object he wants removed: a box around the WHOLE object in % of the image (0–100), including the parts his strokes missed; [] when nothing is removed'),
 });
 export type Plan = z.infer<typeof Plan>;
 

@@ -259,7 +259,9 @@ class _Welcome extends StatelessWidget {
                 child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                   Icon(i, size: 22, color: ink),
                   SizedBox(height: 10),
-                  Text(label, style: TextStyle(fontSize: 14, height: 1.3, color: ink, fontWeight: FontWeight.w500)),
+                  // Every card keeps room for two lines, so a label that wraps on a narrow phone or with large text
+                  // ("Choose a photo") no longer makes its card taller than its neighbour's.
+                  Text('$label\n', maxLines: 2, overflow: TextOverflow.clip, style: TextStyle(fontSize: 14, height: 1.3, color: ink, fontWeight: FontWeight.w500)),
                 ]),
               ),
             ),

@@ -177,7 +177,9 @@ class _BoardViewState extends State<BoardView> {
       final hit = hitMark(w)?.uid ?? hitElement(w)?.uid;
       if (hit != null) {
         HapticFeedback.lightImpact();
-        s.removeItem(hit);
+        s.removeItem(hit); // a tap on one of his marks takes the mark away
+      } else {
+        _addMark('erase', [[w.dx, w.dy]], width: short * brushShare[s.brushSize]); // a tap on the photo: remove what's there
       }
       return;
     }
@@ -254,13 +256,14 @@ class _BoardViewState extends State<BoardView> {
       case Tool.brush:
       case Tool.pen:
       case Tool.arrow:
+      case Tool.eraser: // scrubbing over the photo: what's under it should go
         if (s.selected != null) _select(null);
         drag = _Drag.draw;
         draft = Mark(
           uid: 'draft',
-          type: s.tool == Tool.arrow ? 'arrow' : 'pen',
+          type: s.tool == Tool.arrow ? 'arrow' : s.tool == Tool.eraser ? 'erase' : 'pen',
           points: [[w.dx, w.dy], if (s.tool == Tool.arrow) [w.dx, w.dy]],
-          width: s.tool == Tool.brush ? short * brushShare[s.brushSize] : null,
+          width: s.tool == Tool.brush || s.tool == Tool.eraser ? short * brushShare[s.brushSize] : null,
         );
       default:
         drag = _Drag.view;
@@ -319,7 +322,7 @@ class _BoardViewState extends State<BoardView> {
         final m = draft;
         if (m == null) return;
         setState(() {
-          if (m.type == 'pen') {
+          if (m.type == 'pen' || m.type == 'erase') {
             final last = m.points.last;
             if ((Offset(last[0], last[1]) - w).distance > 2 / scale) m.points.add([w.dx, w.dy]);
           } else {
@@ -355,7 +358,7 @@ class _BoardViewState extends State<BoardView> {
     if (drag == _Drag.draw && m != null) {
       final a = Offset(m.points.first[0], m.points.first[1]), b = Offset(m.points.last[0], m.points.last[1]);
       if (m.width != null) {
-        _addMark('pen', m.points, width: m.width);
+        _addMark(m.type, m.points, width: m.width);
       } else if (m.type == 'pen' && m.points.length > 2) {
         _addMark('pen', m.points);
       } else if (m.type == 'arrow' && (a - b).distance > short * 0.02) {
