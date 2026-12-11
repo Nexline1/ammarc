@@ -1,0 +1,52 @@
+// Render's free disk is wiped on every restart: everything must come back from the Supabase backup.
+import fs from 'node:fs';
+import http from 'node:http';
+import os from 'node:os';
+import path from 'node:path';
+import { afterAll, beforeAll, expect, it, vi } from 'vitest';
+
+const bucket = new Map<string, Buffer>(); // a tiny stand-in for Supabase Storage's three endpoints
+const fake = http.createServer((req, res) => {
+  const chunks: Buffer[] = [];
+  req.on('data', (c) => chunks.push(c)).on('end', () => {
+    const url = decodeURIComponent(req.url!);
+    if (req.headers.authorization !== 'Bearer k') return res.writeHead(401).end();
+    if (url.startsWith('/storage/v1/object/list/ammarc')) {
+      const { prefix } = JSON.parse(Buffer.concat(chunks).toString());
+      const pre = prefix ? `${prefix}/` : '';
+      const names = [...bucket.keys()].filter((k) => k.startsWith(pre) && !k.slice(pre.length).includes('/')).map((k) => ({ name: k.slice(pre.length) }));
+      return res.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify(names));
+    }
+    const key = url.replace('/storage/v1/object/ammarc/', '');
+    if (req.method === 'POST') return (bucket.set(key, Buffer.concat(chunks)), res.writeHead(200).end('{}'));
+    const b = bucket.get(key);
+    return b ? res.writeHead(200).end(b) : res.writeHead(404).end();
+  });
+});
+
+let dir: string;
+beforeAll(async () => {
+  await new Promise<void>((ok) => fake.listen(0, ok));
+  dir = fs.mkdtempSync(path.join(os.tmpdir(), 'armature-backup-'));
+  Object.assign(process.env, { DATA_DIR: dir, SUPABASE_URL: `http://127.0.0.1:${(fake.address() as { port: number }).port}`, SUPABASE_SERVICE_KEY: 'k' });
+});
+afterAll(() => fake.close());
+
+it('a wiped disk gets every picture and project back', async () => {
+  vi.resetModules();
+  const store = await import('../server/store.ts');
+  const png = Buffer.from('fake-png-bytes');
+  const name = await store.saveFile(png, 'png');
+  const project = { id: 'proj-0001', name: 'Door', updatedAt: 1, versions: [{ id: 'v1abcdef', file: name, note: 'photo', parent: null, at: 1 }], current: 'v1abcdef', messages: [], scene: { elements: [], marks: [] } };
+  await store.putProject(project as never);
+  expect(bucket.has(`files/${name}`) && bucket.has('projects/proj-0001.json')).toBe(true);
+
+  fs.rmSync(dir, { recursive: true, force: true }); // the restart
+  vi.resetModules();
+  const fresh = await import('../server/store.ts');
+  expect(fresh.getProject('proj-0001')).toBeNull();
+  expect(await fresh.restore()).toBe(1);
+  expect(fresh.getProject('proj-0001')?.versions[0].file).toBe(name);
+  expect(fs.readFileSync((await fresh.restoreFile(name))!)).toEqual(png);
+  expect(await fresh.restoreFile('missing-file.png')).toBeNull();
+});

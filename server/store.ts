@@ -12,20 +12,78 @@ for (const d of [FILES, PROJECTS]) fs.mkdirSync(d, { recursive: true });
 const ID = /^[a-z0-9-]{8,64}(\.(png|jpg|svg|webp))?$/;
 export const safeId = (id: string) => ID.test(id);
 
-export function saveFile(buf: Buffer, ext: 'png' | 'jpg' | 'svg' | 'webp'): string {
+// ---------- Backup: Supabase Storage (free) ----------
+// Render's free plan wipes the disk on every restart, sleep and deploy. The disk stays the working copy; every write
+// is also kept in a private Supabase bucket, project data comes back from it at boot and pictures on first request.
+const SB = process.env.SUPABASE_URL?.replace(/\/$/, '');
+const SB_KEY = process.env.SUPABASE_SERVICE_KEY;
+const BUCKET = process.env.SUPABASE_BUCKET || 'ammarc';
+export const backedUp = !!(SB && SB_KEY);
+const sb = (p: string, init: RequestInit = {}) =>
+  fetch(`${SB}/storage/v1/${p}`, { ...init, headers: { Authorization: `Bearer ${SB_KEY}`, apikey: SB_KEY!, ...init.headers } });
+const MIME: Record<string, string> = { png: 'image/png', jpg: 'image/jpeg', webp: 'image/webp', svg: 'image/svg+xml', json: 'application/json' };
+
+async function backup(rel: string, buf: Buffer) {
+  if (!backedUp) return;
+  for (let i = 0; ; i++) {
+    const r = await sb(`object/${BUCKET}/${rel}`, {
+      method: 'POST', body: new Uint8Array(buf),
+      headers: { 'x-upsert': 'true', 'Content-Type': MIME[rel.split('.').pop()!] ?? 'application/octet-stream' },
+    }).catch((e: Error) => ({ ok: false, status: 0, text: async () => e.message }) as Response);
+    if (r.ok) return;
+    if (i === 3) throw new Error(`Backup of ${rel} failed: ${r.status} ${await r.text()}`);
+    await new Promise((ok) => setTimeout(ok, 500 * 2 ** i));
+  }
+}
+async function fetchBackup(rel: string): Promise<Buffer | null> {
+  if (!backedUp) return null;
+  const r = await sb(`object/${BUCKET}/${rel}`).catch(() => null);
+  return r?.ok ? Buffer.from(await r.arrayBuffer()) : null;
+}
+
+/** At boot: bring projects, memory, parts and usage back from the backup. Pictures come back lazily (restoreFile). */
+export async function restore() {
+  if (!backedUp) return 0;
+  let n = 0;
+  for (const prefix of ['', 'projects']) { // Supabase lists one folder at a time, named without a slash
+    const r = await sb(`object/list/${BUCKET}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ prefix, limit: 10000 }) });
+    if (!r.ok) throw new Error(`Backup list failed: ${r.status} ${await r.text()}`);
+    for (const o of (await r.json()) as { name: string }[]) {
+      if (!o.name.endsWith('.json')) continue;
+      const rel = prefix ? `${prefix}/${o.name}` : o.name, buf = await fetchBackup(rel);
+      if (buf) (fs.writeFileSync(path.join(DATA_DIR, rel), buf), n++);
+    }
+  }
+  return n;
+}
+
+/** Supabase pauses a free project after 7 quiet days: one tiny request a day keeps it awake. */
+export const ping = () => backedUp && sb(`object/list/${BUCKET}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ prefix: '', limit: 1 }) }).catch(() => null);
+
+export async function saveFile(buf: Buffer, ext: 'png' | 'jpg' | 'svg' | 'webp'): Promise<string> {
   const name = `${randomUUID()}.${ext}`;
   fs.writeFileSync(path.join(FILES, name), buf);
+  await backup(`files/${name}`, buf); // answered only once it's safe: a picture in the chat must never vanish
   return name;
 }
 export const filePath = (name: string) => (safeId(name) ? path.join(FILES, name) : null);
+/** The local copy of a picture, fetched back from the backup if this disk was wiped. */
+export async function restoreFile(name: string) {
+  const p = filePath(name);
+  if (!p || fs.existsSync(p)) return p;
+  const buf = await fetchBackup(`files/${name}`);
+  if (buf) fs.writeFileSync(p, buf);
+  return buf ? p : null;
+}
 
 const readJson = <T>(file: string, fallback: T): T => {
   try { return JSON.parse(fs.readFileSync(file, 'utf8')) as T; } catch { return fallback; }
 };
 const writeJson = (file: string, data: unknown) => {
-  const tmp = `${file}.tmp`;
-  fs.writeFileSync(tmp, JSON.stringify(data));
+  const tmp = `${file}.tmp`, buf = Buffer.from(JSON.stringify(data));
+  fs.writeFileSync(tmp, buf);
   fs.renameSync(tmp, file); // atomic swap, so a crash never leaves half a project
+  return backup(path.relative(DATA_DIR, file).replaceAll('\\', '/'), buf);
 };
 
 export function listProjects() {
@@ -38,7 +96,7 @@ export function listProjects() {
 export const getProject = (id: string) => (safeId(id) ? readJson<Project | null>(path.join(PROJECTS, `${id}.json`), null) : null);
 export function putProject(p: Project) {
   if (!safeId(p.id)) throw new Error('bad id');
-  writeJson(path.join(PROJECTS, `${p.id}.json`), Project.parse(p));
+  return writeJson(path.join(PROJECTS, `${p.id}.json`), Project.parse(p));
 }
 
 // ---------- Memory: seeded from his ChatGPT profile ----------
@@ -83,7 +141,7 @@ export type Part = { file: string; name: string };
 export const getParts = (): Part[] => readJson<Part[]>(PARTS, []);
 export function addPart(p: Part) {
   if (!safeId(p.file)) throw new Error('bad file');
-  writeJson(PARTS, [{ file: p.file, name: p.name.slice(0, 60) }, ...getParts().filter((x) => x.file !== p.file)].slice(0, 300));
+  return writeJson(PARTS, [{ file: p.file, name: p.name.slice(0, 60) }, ...getParts().filter((x) => x.file !== p.file)].slice(0, 300));
 }
 export const removePart = (file: string) => writeJson(PARTS, getParts().filter((x) => x.file !== file));
 
@@ -96,6 +154,6 @@ export function takeSlot(kind: 'images' | 'claude', cap: number, now = new Date(
   const u: Usage = saved.day === day ? { day, images: saved.images ?? 0, claude: saved.claude ?? 0 } : { day, images: 0, claude: 0 };
   if (u[kind] >= cap) return false;
   u[kind]++;
-  writeJson(USAGE, u);
+  writeJson(USAGE, u).catch((e: Error) => console.error(e.message)); // the count is best effort
   return true;
 }

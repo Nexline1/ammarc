@@ -87,18 +87,18 @@ const json = express.json({ limit: '60mb' });
 const body = <T extends z.ZodType>(schema: T, req: Request): z.infer<T> => schema.parse(req.body);
 
 // ---------- Files ----------
-app.get('/files/:name', (req, res) => {
-  const p = store.filePath(req.params.name);
+app.get('/files/:name', async (req, res) => {
+  const p = await store.restoreFile(req.params.name);
   if (!p) return res.status(404).end();
   res.setHeader('Cache-Control', 'private, max-age=31536000, immutable');
   res.setHeader('Content-Security-Policy', "default-src 'none'; style-src 'unsafe-inline'"); // an SVG opened directly can't run anything
   // dotfiles: 'allow' because DATA_DIR may sit in a dot-folder; the name itself is already validated by safeId.
   res.sendFile(p, { dotfiles: 'allow' }, (err) => err && !res.headersSent && res.status(404).end());
 });
-app.post('/api/files', json, (req, res) => {
+app.post('/api/files', json, async (req, res) => {
   const { dataUrl } = body(z.object({ dataUrl: z.string().regex(/^data:image\/(png|jpeg|webp);base64,/) }), req);
   const ext = dataUrl.startsWith('data:image/png') ? 'png' : dataUrl.startsWith('data:image/webp') ? 'webp' : 'jpg';
-  res.json({ file: store.saveFile(Buffer.from(dataUrl.slice(dataUrl.indexOf(',') + 1), 'base64'), ext) });
+  res.json({ file: await store.saveFile(Buffer.from(dataUrl.slice(dataUrl.indexOf(',') + 1), 'base64'), ext) });
 });
 
 // ---------- Projects + memory ----------
@@ -107,15 +107,15 @@ app.get('/api/projects/:id', (req, res) => {
   const p = store.getProject(req.params.id);
   return p ? res.json(p) : res.status(404).json({ error: 'Not found' });
 });
-app.put('/api/projects/:id', json, (req, res) => {
+app.put('/api/projects/:id', json, async (req, res) => {
   const p = body(Project, req);
   if (p.id !== req.params.id) return res.status(400).json({ error: 'id mismatch' });
-  store.putProject(p);
+  await store.putProject(p);
   res.json({ ok: true });
 });
 app.get('/api/memory', (_req, res) => res.json(store.getMemory()));
-app.put('/api/memory', json, (req, res) => {
-  store.putMemory(body(Memory, req));
+app.put('/api/memory', json, async (req, res) => {
+  await store.putMemory(body(Memory, req));
   res.json({ ok: true });
 });
 
@@ -179,20 +179,20 @@ app.post('/api/recognise', rate, json, async (req, res) => {
 app.get('/api/catalog', (_req, res) => res.json({ categories: CATEGORIES, items: ITEMS }));
 
 app.get('/api/parts',(_req, res) => res.json(store.getParts()));
-app.post('/api/parts', json, (req, res) => {
-  store.addPart(body(z.object({ file: z.string(), name: z.string().min(1).max(60) }), req));
+app.post('/api/parts', json, async (req, res) => {
+  await store.addPart(body(z.object({ file: z.string(), name: z.string().min(1).max(60) }), req));
   res.json({ ok: true });
 });
-app.delete('/api/parts/:file', (req, res) => {
-  store.removePart(req.params.file);
+app.delete('/api/parts/:file', async (req, res) => {
+  await store.removePart(req.params.file);
   res.json({ ok: true });
 });
 app.post('/api/part', rate, json, async (req, res) => {
   const { plan } = body(z.object({ plan: Plan }), req);
   spend('images');
   const name = (plan.part_name || plan.items[0]?.what || 'Part').slice(0, 60);
-  const file = images ? store.saveFile(await images.makePart(plan), 'png') : store.saveFile(Buffer.from(mock.mockPartSvg(name)), 'svg');
-  store.addPart({ file, name });
+  const file = images ? await store.saveFile(await images.makePart(plan), 'png') : await store.saveFile(Buffer.from(mock.mockPartSvg(name)), 'svg');
+  await store.addPart({ file, name });
   res.json({ file, name });
 });
 
@@ -236,6 +236,12 @@ app.use((err: Error, _req: Request, res: Response, _next: NextFunction) => {
   if (status === 500) console.error(err.message);
   if (!res.headersSent) res.status(status).json({ error: status === 400 ? 'Invalid request' : err.message });
 });
+
+if (store.backedUp) {
+  console.log(`Backup: restored ${await store.restore()} project files from Supabase`);
+  setInterval(store.ping, 24 * 3600 * 1000).unref();
+}
+else if (process.env.RENDER) console.error('No SUPABASE_URL / SUPABASE_SERVICE_KEY: pictures and projects are lost on every restart.');
 
 app.listen(PORT, HOST, () => {
   console.log(`${BRAND.name} on http://localhost:${PORT}${MOCK ? '  (demo mode: no API keys)' : ''}`);
