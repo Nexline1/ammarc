@@ -8,6 +8,7 @@ import 'dart:math' as math;
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
+import 'package:flutter/gestures.dart' show PointerSignalEvent, PointerScrollEvent, PointerScaleEvent;
 import 'package:flutter/material.dart';
 import 'package:flutter/physics.dart';
 import 'package:flutter/services.dart';
@@ -66,28 +67,45 @@ class _WorkshopViewState extends State<WorkshopView> with TickerProviderStateMix
   (End, End, Verdict)? candidate;
 
   // Springs. All start from the value on screen now, so they can be interrupted and re-aimed.
-  late final AnimationController _yawAnim = AnimationController.unbounded(vsync: this)..addListener(() => setState(() => yaw = _yawAnim.value));
+  // Smoothness: per-frame changes (a drag, a pinch, a spring) repaint only the stage through [_tick]. The screen
+  // around it (strip, inspector, header) is rebuilt only when something it shows changes, like the view's name.
+  final _tick = ValueNotifier<int>(0);
+  IsoView? _shownView;
+  void _ping() {
+    if (nearestView != _shownView) {
+      _shownView = nearestView;
+      setState(() {});
+    } else {
+      _tick.value++;
+    }
+  }
+
+  late final AnimationController _yawAnim = AnimationController.unbounded(vsync: this)..addListener(() {
+      yaw = _yawAnim.value;
+      _ping();
+    });
   // Exploded view: 0 = together, 1 = every join slid apart. A critically damped spring, about 400 ms.
-  late final AnimationController _explode = AnimationController.unbounded(vsync: this)..addListener(() => setState(() {}));
+  late final AnimationController _explode = AnimationController.unbounded(vsync: this)..addListener(_ping);
   bool exploded = false;
   bool looking = false; // Recognise is reading his photo
   int libTab = 0, inspTab = 0; // bottom strip: parts | builds; inspector: overview | specs | ports
   Map<String, V3> _explodeOff = {};
   late final AnimationController _settle = AnimationController(vsync: this)..addListener(_onSettle);
   Map<String, V3> _settleFrom = {};
-  late final AnimationController _flash = AnimationController(vsync: this, duration: Duration(milliseconds: 420))..addListener(() => setState(() {}));
+  late final AnimationController _flash = AnimationController(vsync: this, duration: Duration(milliseconds: 420))..addListener(_ping);
   V3? _flashAt;
-  late final AnimationController _shake = AnimationController(vsync: this, duration: Duration(milliseconds: 320))..addListener(() => setState(() {}));
+  late final AnimationController _shake = AnimationController(vsync: this, duration: Duration(milliseconds: 320))..addListener(_ping);
   String? _shakeUid;
   // Zoom buttons and "fit": scale and pan glide together to the target on one critically damped spring.
   late final AnimationController _view = AnimationController(vsync: this)..addListener(_onView);
   double _viewS0 = 1, _viewS1 = 1;
   Offset _viewP0 = Offset.zero, _viewP1 = Offset.zero;
-  void _onView() => setState(() {
-        final k = _view.value;
-        scale = _viewS0 + (_viewS1 - _viewS0) * k;
-        pan = Offset.lerp(_viewP0, _viewP1, k)!;
-      });
+  void _onView() {
+    final k = _view.value;
+    scale = _viewS0 + (_viewS1 - _viewS0) * k;
+    pan = Offset.lerp(_viewP0, _viewP1, k)!;
+    _ping();
+  }
 
   // Guided builds (plan §4): the open build, how far he is, and what he has run into.
   Build? guide;
@@ -364,15 +382,21 @@ class _WorkshopViewState extends State<WorkshopView> with TickerProviderStateMix
         final c = _findCandidate(dragUid!);
         // A faint tick when a good match comes into reach.
         if (c != null && c.$3.ok && (candidate == null || c.$2 != candidate!.$2)) HapticFeedback.selectionClick();
-        setState(() => candidate = c);
+        candidate = c;
+        _ping();
       case _Gesture.turn:
         // The scene turns with the finger: a quarter turn per ~170 px.
-        setState(() => yaw = startYaw - (d.localFocalPoint.dx - startLocal.dx) / 170 * (math.pi / 2));
+        yaw = startYaw - (d.localFocalPoint.dx - startLocal.dx) / 170 * (math.pi / 2);
+        _ping();
       case _Gesture.zoom:
-        setState(() {
-          scale = (startScale * d.scale).clamp(0.25, 6.0);
-          pan = startPan + (d.localFocalPoint - startLocal);
-        });
+        // Zoom about the fingers: the point that was under them when the pinch began stays under them
+        // (it used to drift towards the middle of the screen), and two fingers moving together pan.
+        final ns = (startScale * d.scale).clamp(0.25, 6.0);
+        final base = Offset(stage.width / 2, stage.height * 0.46);
+        final under = (startLocal - base - startPan) / startScale;
+        scale = ns;
+        pan = d.localFocalPoint - base - under * ns;
+        _ping();
       case _Gesture.none:
         break;
     }
@@ -427,7 +451,24 @@ class _WorkshopViewState extends State<WorkshopView> with TickerProviderStateMix
 
   void _onSettle() {
     if (_settle.isCompleted) _settleFrom = {};
-    setState(() {});
+    _ping();
+  }
+
+  /// Mouse wheel and trackpad pinch (a laptop): zoom about the pointer, like the pinch.
+  void _wheel(PointerSignalEvent e) {
+    final f = switch (e) {
+      PointerScrollEvent(:final scrollDelta) => math.exp(-scrollDelta.dy / 500),
+      PointerScaleEvent(:final scale) => scale,
+      _ => 1.0,
+    };
+    if (f == 1.0) return;
+    _view.stop();
+    final ns = (scale * f).clamp(0.25, 6.0);
+    final base = Offset(stage.width / 2, stage.height * 0.46);
+    final under = (e.localPosition - base - pan) / scale;
+    scale = ns;
+    pan = e.localPosition - base - under * ns;
+    _ping();
   }
 
   /// Critically damped spring (no bounce) whose "response" is [seconds], like Apple's damping 1.0.
@@ -538,6 +579,7 @@ class _WorkshopViewState extends State<WorkshopView> with TickerProviderStateMix
                     Positioned.fill(
                       child: Listener(
                         onPointerDown: (e) => downLocal = e.localPosition,
+                        onPointerSignal: _wheel,
                         child: GestureDetector(
                           behavior: HitTestBehavior.opaque,
                           onTapUp: _tap,
@@ -545,7 +587,11 @@ class _WorkshopViewState extends State<WorkshopView> with TickerProviderStateMix
                           onScaleStart: _start,
                           onScaleUpdate: _update,
                           onScaleEnd: _end,
-                          child: CustomPaint(painter: _StagePainter(this)),
+                          // The paper is its own layer, drawn once; the stage repaints on [_tick] without a rebuild.
+                          child: Stack(fit: StackFit.expand, children: [
+                            RepaintBoundary(child: CustomPaint(painter: _PaperPainter(brand.darkMode))),
+                            RepaintBoundary(child: CustomPaint(isComplex: true, willChange: true, painter: _StagePainter(this))),
+                          ]),
                         ),
                       ),
                     ),
@@ -910,12 +956,16 @@ class _WorkshopViewState extends State<WorkshopView> with TickerProviderStateMix
   }
 }
 
-class _StagePainter extends CustomPainter {
-  _StagePainter(this.s);
-  final _WorkshopViewState s;
+class _PaperPainter extends CustomPainter {
+  _PaperPainter(this.dark);
+  final bool dark;
 
   @override
   void paint(Canvas canvas, Size size) {
+    // A soft light falls on the middle of the sheet, so the paper has depth instead of a flat fill.
+    final r = Offset.zero & size;
+    canvas.drawRect(r, Paint()
+      ..shader = RadialGradient(center: Alignment(0, -0.15), radius: 0.95, colors: [brand.paperRaised, brand.warmPaper, brand.paperDeep], stops: [0, 0.6, 1]).createShader(r));
     // Drafting paper (the reference look): a fine 12 px grid, a stronger line every 5 squares, a ruled frame,
     // and a small title block with the view and what one big square measures.
     final minor = Paint()
@@ -947,6 +997,22 @@ class _StagePainter extends CustomPainter {
       canvas.drawLine(Offset(frame.left, y), Offset(frame.left + l, y), ink);
       canvas.drawLine(Offset(frame.right, y), Offset(frame.right - l, y), ink);
     }
+  }
+
+  @override
+  bool shouldRepaint(_PaperPainter old) => old.dark != dark;
+}
+
+class _StagePainter extends CustomPainter {
+  _StagePainter(this.s) : super(repaint: s._tick);
+  final _WorkshopViewState s;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    const inset = 10.0;
+    final frame = Rect.fromLTRB(inset, inset, size.width - inset, size.height - inset);
+    canvas.clipRect(Offset.zero & size); // a CustomPaint is not clipped: the floor would spill over the header
+    _floor(canvas);
     final view = s.pitch == math.pi / 2 ? (s.ar ? 'من فوق' : 'TOP') : (s.ar ? s.nearestView.labelAr : s.nearestView.label.toUpperCase());
     final cm = (60 / s.scale).round();
     final tp = TextPainter(
@@ -1009,6 +1075,59 @@ class _StagePainter extends CustomPainter {
         ..color = portOk.withValues(alpha: (1 - k) * 0.9)
         ..style = PaintingStyle.stroke
         ..strokeWidth = 3);
+    }
+  }
+
+  /// The workshop floor: a ruled plane in true perspective, under the lowest part, that turns with the view.
+  /// Lines every 50 cm (every metre stronger) fade out towards the edge, under a soft pool of light, so the
+  /// parts stand on something instead of floating on paper.
+  void _floor(Canvas canvas) {
+    var lo = const V3(-150, 0, -150), hi = const V3(150, 0, 150);
+    var floorY = 0.0, first = true;
+    for (final p in s.a.parts.values) {
+      final (plo, phi) = s.meshOf(p).bounds;
+      final o = s._shown(p);
+      final a = o + plo, b = o + phi;
+      if (first) {
+        lo = a;
+        hi = b;
+        floorY = a.y;
+        first = false;
+      } else {
+        lo = V3(math.min(lo.x, a.x), 0, math.min(lo.z, a.z));
+        hi = V3(math.max(hi.x, b.x), 0, math.max(hi.z, b.z));
+        floorY = math.min(floorY, a.y);
+      }
+    }
+    final half = (math.max(hi.x - lo.x, hi.z - lo.z) / 2 + 200).clamp(300.0, 1500.0);
+    final step = math.max(50.0, (half / 10 / 50).ceil() * 50.0); // at most ~10 lines each side, whatever the size
+    final cx = ((lo.x + hi.x) / 2 / step).round() * step, cz = ((lo.z + hi.z) / 2 / step).round() * step;
+    final n = (half / step).ceil();
+    final r = n * step;
+    V3 at(double x, double z) => V3(cx + x, floorY, cz + z);
+    final corners = [for (final c in [(-r, -r), (r, -r), (r, r), (-r, r)]) s.toScreen(at(c.$1, c.$2))];
+    final centre = s.toScreen(at(0, 0));
+    // Fade out well inside the floor's edges, so it melts into the paper with no visible border.
+    final reach = corners.map((c) => (c - centre).distance).reduce(math.max) * 0.62;
+    final floorTone = brand.darkMode ? Color(0xFF0E1013) : Color(0xFFE6DCC6);
+    canvas.drawPath(Path()..addPolygon(corners, true), Paint()
+      ..shader = ui.Gradient.radial(centre, reach, [floorTone, floorTone.withValues(alpha: 0)], [0.35, 1]));
+    final line = Paint()..strokeWidth = 1;
+    final ink = brand.darkMode ? Color(0xFFF1EBDD) : Color(0xFF6B5E48);
+    for (var i = -n; i <= n; i++) {
+      final k = i * step;
+      final fade = 1 - (i.abs() / n);
+      final strong = i % 2 == 0;
+      line.strokeWidth = strong ? 1.1 : 0.7;
+      // Each line in six pieces, each fading with its own distance from the middle (cheap enough per frame).
+      for (var j = 0; j < 6; j++) {
+        final t0 = -r + j * r / 3, t1 = t0 + r / 3;
+        final fj = 1 - math.max(t0.abs(), t1.abs()) / r * 0.999;
+        if (fj <= 0.01) continue;
+        final p = line..color = ink.withValues(alpha: (strong ? 0.20 : 0.10) * fade * math.sqrt(fj));
+        canvas.drawLine(s.toScreen(at(k, t0)), s.toScreen(at(k, t1)), p);
+        canvas.drawLine(s.toScreen(at(t0, k)), s.toScreen(at(t1, k)), p);
+      }
     }
   }
 

@@ -102,18 +102,21 @@ class Camera {
 const paper = Color(0xFFF4EEDF), paperGrid = Color(0xFFE6DCC6), outlineInk = Color(0xFF16191D);
 
 /// Lighter or darker version of a colour (HSL lightness), for the three tones and the edge.
-Color tone(Color c, double delta) {
-  final h = HSLColor.fromColor(c);
-  return h.withLightness((h.lightness + delta).clamp(0.0, 0.93)).toColor(); // never burns out to paper white
-}
+// Remembered: every face asks for its tone every frame, and the same few (colour, band) pairs come back.
+final _tones = <(int, int), Color>{};
+Color tone(Color c, double delta) => _tones[(c.toARGB32(), (delta * 1000).round())] ??= () {
+      final h = HSLColor.fromColor(c);
+      return h.withLightness((h.lightness + delta).clamp(0.0, 0.93)).toColor(); // never burns out to paper white
+    }();
 
 /// Brightness bands: flat faces land on top/front/side tones; round faces get a few clean bands, not gradients.
 double shadeOf(V3 camNormal) {
   final d = camNormal.dot(Camera.light); // −1..1
   final t = ((d + 1) / 2).clamp(0.0, 1.0); // 0 dark .. 1 light
-  // Six clean bands, the top one a specular highlight, so painted steel and galvanising read as metal.
-  const bands = [-0.24, -0.13, -0.04, 0.05, 0.13, 0.27];
-  return bands[(t * 6).floor().clamp(0, 5)];
+  // Smooth light from dark to lit, plus a tight specular kick near the light, so round steel reads as metal.
+  // Rounded to 0.01 so [tone] can remember every colour it makes.
+  final spec = t > 0.86 ? (t - 0.86) / 0.14 * 0.12 : 0.0;
+  return ((-0.24 + t * 0.39 + spec) * 100).round() / 100;
 }
 
 /// A part, ready to draw: its faces, and (optionally) a shadow footprint on the floor.
@@ -121,7 +124,8 @@ class Mesh {
   Mesh(this.faces);
   final List<Face> faces;
 
-  (V3, V3) get bounds {
+  late final (V3, V3) bounds = _bounds(); // faces never change after building: work it out once
+  (V3, V3) _bounds() {
     var lo = const V3(double.infinity, double.infinity, double.infinity), hi = const V3(-double.infinity, -double.infinity, -double.infinity);
     for (final f in faces) {
       for (final p in f.pts) {

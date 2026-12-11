@@ -59,6 +59,7 @@ double flangeOd(String dn) => const {'DN50': 16.5, 'DN100': 22.0, 'DN150': 28.5}
 double flangeLen(String dn) => const {'DN50': 9.0, 'DN100': 11.0, 'DN150': 12.0}[dn]!;
 double valveF(String dn) => const {'DN50': 15.0, 'DN100': 19.0, 'DN150': 21.0}[dn]!;
 double valveH(String dn) => const {'DN50': 32.0, 'DN100': 45.0, 'DN150': 58.0}[dn]!;
+double teeC(String dn) => const {'DN50': 6.4, 'DN100': 10.5, 'DN150': 14.3}[dn]!; // ASME B16.9 centre to end
 double wheelD(String dn) => const {'DN50': 16.0, 'DN100': 25.0, 'DN150': 32.0}[dn]!;
 int boltCount(String dn) => dn == 'DN50' ? 4 : 8;
 
@@ -314,6 +315,49 @@ final parts = <PartDef>[
       const Port('lug2', PortType.hook, '1t', V3(70, 120, 0), _py),
       const Port('nozzle', PortType.flangeFace, 'DN100', V3(112, 60, 0), _px),
     ],
+  ),
+  // 15 ── equal tee (the branch leaves sideways, +z)
+  PartDef(
+    id: 'pipe-tee', en: 'Pipe tee', ar: 'تي أنبوب', family: Family.pipework, sizes: _dn,
+    label: (dn) => '$dn · equal tee',
+    build: (dn) {
+      final c = teeC(dn), r = od(dn) / 2;
+      return Mesh([
+        ...cylinder(V3(-c, 0, 0), V3(c, 0, 0), r, galvanised, sides: 16),
+        ...cylinder(V3(0, 0, r * 0.6), V3(0, 0, c), r, galvanised, sides: 16, caps: false),
+        ...cylinder(V3(0, 0, c - 0.01), V3(0, 0, c), r, galvanised, sides: 16).skip(17),
+      ]);
+    },
+    ports: (dn) => [
+      Port('a', PortType.pipeEnd, dn, V3(-teeC(dn), 0, 0), _nx),
+      Port('b', PortType.pipeEnd, dn, V3(teeC(dn), 0, 0), _px),
+      Port('branch', PortType.pipeEnd, dn, V3(0, 0, teeC(dn)), _pz),
+    ],
+  ),
+  // 16 ── ball valve (quarter-turn lever)
+  PartDef(
+    id: 'ball-valve', en: 'Ball valve', ar: 'محبس كروي', family: Family.pipework, sizes: _dn,
+    label: (dn) => '$dn · quarter-turn lever',
+    build: (dn) {
+      final f = valveF(dn) / 2, r = od(dn) / 2;
+      final half = [...flangeDisc(f - 2.0, f, dn, galvanised, bolts: false)];
+      return Mesh([
+        ..._mirrorFaces(half),
+        ...half,
+        ...cylinder(V3(-f + 2, 0, 0), V3(f - 2, 0, 0), r * 1.15, galvanised, sides: 16),
+        ...cylinder(V3(-r * 0.9, 0, 0), V3(r * 0.9, 0, 0), r * 1.6, tone(galvanised, -0.04), sides: 18), // the ball housing
+        ...cylinder(V3(0, r * 1.5, 0), V3(0, r * 2.4, 0), 1.3, copper, sides: 8), // stem
+        ...box(V3(f * 0.9, r * 2.5, 0), V3(f * 2.6, 1.2, 3.2), safetyYellow), // lever, along the pipe = open
+      ]);
+    },
+    ports: (dn) => [Port('a', PortType.flangeFace, dn, V3(-valveF(dn) / 2, 0, 0), _nx), Port('b', PortType.flangeFace, dn, V3(valveF(dn) / 2, 0, 0), _px)],
+  ),
+  // 17 ── blind flange (closes a line)
+  PartDef(
+    id: 'blind-flange', en: 'Blind flange', ar: 'فلنجة عمياء', family: Family.pipework, sizes: _dn,
+    label: (dn) => '$dn · PN16 · closes the line',
+    build: (dn) => Mesh(flangeDisc(0, 2.4, dn, galvanised)),
+    ports: (dn) => [Port('face', PortType.flangeFace, dn, const V3(0, 0, 0), _nx)],
   ),
 ];
 
