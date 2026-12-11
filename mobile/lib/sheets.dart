@@ -8,6 +8,7 @@ import 'package:flutter_svg/flutter_svg.dart';
 import 'package:share_plus/share_plus.dart';
 
 import 'api.dart';
+import 'brand.dart' show warmPaper;
 import 'models.dart';
 import 'raster.dart';
 import 'state.dart';
@@ -20,7 +21,7 @@ Future<void> _sheet(BuildContext context, String title, Widget Function(BuildCon
       isScrollControlled: true,
       showDragHandle: true,
       useSafeArea: true,
-      backgroundColor: Colors.white,
+      backgroundColor: warmPaper,
       builder: (c) => ListenableBuilder(
         listenable: _s,
         builder: (c, _) => Directionality(

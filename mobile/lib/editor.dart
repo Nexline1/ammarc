@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import 'board.dart';
+import 'brand.dart';
 import 'chat.dart' show ink, muted, line, bubble;
 import 'mic.dart';
 import 'models.dart';
@@ -78,8 +79,8 @@ class _EditorState extends State<Editor> {
           backgroundColor: const Color(0xFFF4F4F4),
           resizeToAvoidBottomInset: true,
           appBar: AppBar(
-            backgroundColor: Colors.white,
-            surfaceTintColor: Colors.white,
+            backgroundColor: warmPaper,
+            surfaceTintColor: warmPaper,
             scrolledUnderElevation: 0,
             leading: IconButton(tooltip: t('close'), icon: const Icon(Icons.close_rounded, color: ink), onPressed: _done),
             actions: [
@@ -90,7 +91,7 @@ class _EditorState extends State<Editor> {
                 padding: const EdgeInsetsDirectional.only(end: 10, start: 4),
                 child: FilledButton(
                   onPressed: _done,
-                  style: FilledButton.styleFrom(backgroundColor: ink, foregroundColor: Colors.white, shape: const StadiumBorder(), padding: const EdgeInsets.symmetric(horizontal: 18), minimumSize: const Size(0, 36)),
+                  style: FilledButton.styleFrom(backgroundColor: copper, foregroundColor: Colors.white, shape: const StadiumBorder(), padding: const EdgeInsets.symmetric(horizontal: 18), minimumSize: const Size(0, 36)),
                   child: Text(t('done')),
                 ),
               ),
@@ -118,7 +119,7 @@ class _EditorState extends State<Editor> {
                 ]),
               ),
               Container(
-                decoration: const BoxDecoration(color: Colors.white, border: Border(top: BorderSide(color: line))),
+                decoration: const BoxDecoration(color: warmPaper, border: Border(top: BorderSide(color: line))),
                 padding: const EdgeInsets.fromLTRB(8, 6, 8, 0),
                 child: Column(mainAxisSize: MainAxisSize.min, children: [
                   AnimatedSize(
@@ -345,7 +346,7 @@ class _Prompt extends StatelessWidget {
             child: IconButton.filled(
               tooltip: t('send'),
               onPressed: busy ? null : () => onSend(),
-              style: IconButton.styleFrom(backgroundColor: ink, foregroundColor: Colors.white, disabledBackgroundColor: line, minimumSize: const Size(38, 38)),
+              style: IconButton.styleFrom(backgroundColor: copper, foregroundColor: Colors.white, disabledBackgroundColor: line, minimumSize: const Size(38, 38)),
               icon: const Icon(Icons.arrow_upward_rounded, size: 22),
             ),
           ),

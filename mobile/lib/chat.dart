@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 
 import 'api.dart';
+import 'brand.dart';
 import 'editor.dart';
 import 'mic.dart';
 import 'models.dart';
@@ -15,12 +16,12 @@ import 'state.dart';
 import 'turn.dart';
 import 'workshop/gallery.dart';
 
-// A calm, almost colourless palette: the pictures are the colour.
-const ink = Color(0xFF0D0D0D);
-const muted = Color(0xFF6B6B6B);
-const line = Color(0xFFE5E5E5);
-const bubble = Color(0xFFF4F4F4);
-const accent = Color(0xFFCF5A1E); // the logo only
+// The brand's four inks (brand.dart): graphite text on warm paper, copper only where he acts.
+const ink = graphite;
+const muted = graphiteSoft;
+const line = paperLine;
+const bubble = paperDeep;
+const accent = copper;
 
 AppState get _s => AppState.i;
 final navKey = GlobalKey<NavigatorState>();
@@ -104,11 +105,11 @@ class _ChatHomeState extends State<ChatHome> {
           });
         }
         return Scaffold(
-          backgroundColor: Colors.white,
+          backgroundColor: warmPaper,
           drawer: const _Ideas(),
           appBar: AppBar(
-            backgroundColor: Colors.white,
-            surfaceTintColor: Colors.white,
+            backgroundColor: warmPaper,
+            surfaceTintColor: warmPaper,
             scrolledUnderElevation: 0,
             leading: Builder(builder: (c) => IconButton(tooltip: t('ideas'), icon: const Icon(Icons.menu_rounded, color: ink), onPressed: () => Scaffold.of(c).openDrawer())),
             centerTitle: true,
@@ -151,7 +152,7 @@ class _Welcome extends StatelessWidget {
     final t = _s.t;
     Widget card(IconData i, String label, VoidCallback on) => Expanded(
           child: Material(
-            color: Colors.white,
+            color: warmPaper,
             shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16), side: const BorderSide(color: line)),
             child: InkWell(
               borderRadius: BorderRadius.circular(16),
@@ -205,12 +206,7 @@ class _Mark extends StatelessWidget {
   const _Mark({this.size = 28});
   final double size;
   @override
-  Widget build(BuildContext context) => Container(
-        width: size, height: size,
-        decoration: BoxDecoration(color: ink, borderRadius: BorderRadius.circular(size * 0.28)),
-        alignment: Alignment.center,
-        child: Text('A', style: TextStyle(color: const Color(0xFFE8743A), fontWeight: FontWeight.w800, fontSize: size * 0.55, height: 1)),
-      );
+  Widget build(BuildContext context) => SnapMark(size: size * 1.25);
 }
 
 /// One message. His: a grey bubble on the right. Ammarc's: plain text on the left, like ChatGPT.
@@ -402,7 +398,7 @@ class _Composer extends StatelessWidget {
     final hasPicture = _s.project?.current != null;
     showModalBottomSheet<void>(
       context: context,
-      backgroundColor: Colors.white,
+      backgroundColor: warmPaper,
       showDragHandle: true,
       builder: (c) => SafeArea(
         child: Column(mainAxisSize: MainAxisSize.min, children: [
@@ -465,7 +461,7 @@ class _Composer extends StatelessWidget {
             child: IconButton.filled(
               tooltip: t('send'),
               onPressed: busy ? null : () => onSend(),
-              style: IconButton.styleFrom(backgroundColor: ink, foregroundColor: Colors.white, disabledBackgroundColor: line, minimumSize: const Size(38, 38)),
+              style: IconButton.styleFrom(backgroundColor: copper, foregroundColor: Colors.white, disabledBackgroundColor: line, minimumSize: const Size(38, 38)),
               icon: const Icon(Icons.arrow_upward_rounded, size: 22),
             ),
           ),

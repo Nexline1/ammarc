@@ -98,7 +98,7 @@ class Camera {
 }
 
 /// The reference look: warm engineering paper and dark ink outlines.
-const paper = Color(0xFFF4EEDF), paperGrid = Color(0xFFE6DCC6), outlineInk = Color(0xFF2B2A28);
+const paper = Color(0xFFF4EEDF), paperGrid = Color(0xFFE6DCC6), outlineInk = Color(0xFF16191D);
 
 /// Lighter or darker version of a colour (HSL lightness), for the three tones and the edge.
 Color tone(Color c, double delta) {

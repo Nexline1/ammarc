@@ -10,7 +10,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter/physics.dart';
 import 'package:flutter/services.dart';
 
+import '../brand.dart' as brand;
 import 'assembly.dart';
+import 'builds.dart';
 import 'gallery.dart' show PartPainter;
 import 'iso.dart';
 import 'parts.dart';
@@ -57,11 +59,83 @@ class _WorkshopViewState extends State<WorkshopView> with TickerProviderStateMix
   late final AnimationController _shake = AnimationController(vsync: this, duration: const Duration(milliseconds: 320))..addListener(() => setState(() {}));
   String? _shakeUid;
 
+  // Guided builds (plan §4): the open build, how far he is, and what he has run into.
+  Build? guide;
+  int stepAt = 0; // the step on the card
+  bool asking = false; // the check question is showing
+  int? picked; // his answer
+  bool finished = false;
+  Set<int> done = {};
+  final refusals = <String>{};
+  bool _wasDone = false;
+
   String? pill;
   bool pillBad = false;
   int _pillSeq = 0;
 
   bool get ar => widget.arabic;
+
+  @override
+  void initState() {
+    super.initState();
+    loadDone().then((d) {
+      if (mounted) setState(() => done = d);
+    });
+  }
+
+  Progress get progress => Progress(a, refusals);
+  bool get stepDone => guide != null && !asking && guide!.steps[stepAt].done(progress);
+
+  void _set(VoidCallback f) => setState(f);
+
+  void startBuild(Build b) {
+    _snapshot();
+    a.loadJson({'next': 1, 'parts': [], 'joins': []});
+    refusals.clear();
+    HapticFeedback.selectionClick();
+    setState(() {
+      guide = b;
+      stepAt = 0;
+      asking = false;
+      picked = null;
+      finished = false;
+      selected = null;
+      _wasDone = false;
+    });
+  }
+
+  void nextStep() {
+    HapticFeedback.selectionClick();
+    setState(() {
+      if (stepAt < guide!.steps.length - 1) {
+        stepAt++;
+      } else {
+        asking = true;
+      }
+      _wasDone = false;
+    });
+  }
+
+  Future<void> answer(int i) async {
+    final right = i == guide!.check.answer;
+    right ? HapticFeedback.mediumImpact() : HapticFeedback.heavyImpact();
+    setState(() {
+      picked = i;
+      finished = right;
+    });
+    if (right) {
+      await markDone(guide!.n);
+      final d = await loadDone();
+      if (mounted) setState(() => done = d);
+    }
+  }
+
+  /// One quiet tick the moment a step becomes true, so he feels the app noticed.
+  void _noticeStep() {
+    final now = stepDone;
+    if (now && !_wasDone) HapticFeedback.lightImpact();
+    _wasDone = now;
+  }
   String t(String en, String arText) => ar ? arText : en;
   Camera get cam => Camera.angles(yaw, pitch);
   Offset get centre => Offset(stage.width / 2, stage.height * 0.46) + pan;
@@ -255,6 +329,7 @@ class _WorkshopViewState extends State<WorkshopView> with TickerProviderStateMix
             _shakeUid = mover.uid;
             _shake.forward(from: 0);
             HapticFeedback.heavyImpact();
+            refusals.add(verdict.reason!);
             _say(verdict.reason!, bad: true);
           }
         }
@@ -361,6 +436,7 @@ class _WorkshopViewState extends State<WorkshopView> with TickerProviderStateMix
 
   @override
   Widget build(BuildContext context) {
+    if (guide != null) _noticeStep();
     final sel = selected == null ? null : a.parts[selected];
     return Directionality(
       textDirection: ar ? TextDirection.rtl : TextDirection.ltr,
@@ -373,6 +449,11 @@ class _WorkshopViewState extends State<WorkshopView> with TickerProviderStateMix
           leading: IconButton(tooltip: t('Close', 'إغلاق'), icon: const Icon(Icons.close_rounded, color: _ink), onPressed: () => Navigator.maybePop(context)),
           title: Text(t('Workshop', 'الورشة'), style: const TextStyle(fontWeight: FontWeight.w700, color: _ink)),
           actions: [
+            TextButton.icon(
+              onPressed: _showBuilds,
+              icon: const Icon(Icons.flag_outlined, color: _ink, size: 20),
+              label: Text('${done.length}/5', style: brand.mono(13, weight: 600)),
+            ),
             IconButton(tooltip: t('Undo', 'تراجع'), onPressed: _undo.isEmpty ? null : () => _restore(_undo, _redo), icon: const Icon(Icons.undo_rounded, color: _ink)),
             IconButton(tooltip: t('Redo', 'إعادة'), onPressed: _redo.isEmpty ? null : () => _restore(_redo, _undo), icon: const Icon(Icons.redo_rounded, color: _ink)),
             IconButton(
@@ -407,7 +488,7 @@ class _WorkshopViewState extends State<WorkshopView> with TickerProviderStateMix
                     ),
                     ),
                   ),
-                  if (a.parts.isEmpty)
+                  if (a.parts.isEmpty && guide == null)
                     Center(
                       child: Padding(
                         padding: const EdgeInsets.all(32),
@@ -415,9 +496,10 @@ class _WorkshopViewState extends State<WorkshopView> with TickerProviderStateMix
                             textAlign: TextAlign.center, style: TextStyle(color: _ink.withValues(alpha: 0.55), fontSize: 15, height: 1.5)),
                       ),
                     ),
+                  if (guide != null) Positioned(top: 8, left: 10, right: 10, child: _card()),
                   if (pill != null)
                     Positioned(
-                      top: 10, left: 16, right: 16,
+                      top: guide != null ? null : 10, bottom: guide != null ? 34 : null, left: 16, right: 16,
                       child: Center(
                         child: Container(
                           padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
@@ -455,7 +537,7 @@ class _WorkshopViewState extends State<WorkshopView> with TickerProviderStateMix
           scrollDirection: Axis.horizontal,
           padding: const EdgeInsets.fromLTRB(10, 10, 10, 10),
           children: [
-            for (final p in parts)
+            for (final p in guide == null ? parts : [for (final (id, _) in guide!.parts) partById(id)])
               Draggable<String>(
                 data: p.id,
                 feedback: SizedBox(width: 90, height: 90, child: CustomPaint(painter: PartPainter(p.build(p.defaultSize), IsoView.frontRight))),
@@ -577,7 +659,7 @@ class _StagePainter extends CustomPainter {
       if (p.uid == s.selected) {
         final b = s.meshOf(p).projectedBounds(cam);
         final r = Rect.fromLTRB(origin.dx + b.left * s.scale, origin.dy + b.top * s.scale, origin.dx + b.right * s.scale, origin.dy + b.bottom * s.scale).inflate(8);
-        _dashed(canvas, RRect.fromRectAndRadius(r, const Radius.circular(10)), _ink.withValues(alpha: 0.55));
+        _dashed(canvas, RRect.fromRectAndRadius(r, const Radius.circular(10)), const Color(0xFFE8743A)); // copper: the selection
       }
     }
 
@@ -638,4 +720,174 @@ class _StagePainter extends CustomPainter {
 
   @override
   bool shouldRepaint(covariant CustomPainter old) => true;
+}
+
+
+extension on _WorkshopViewState {
+  void _showBuilds() {
+    HapticFeedback.selectionClick();
+    showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: brand.warmPaper,
+      showDragHandle: true,
+      isScrollControlled: true,
+      builder: (c) => Directionality(
+        textDirection: ar ? TextDirection.rtl : TextDirection.ltr,
+        child: SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+            child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+              Text(t('Guided builds', 'تمارين التركيب'), style: brand.display(22)),
+              const SizedBox(height: 4),
+              Text(t('Five builds from the plant. Each step checks itself.', 'خمس تركيبات من المصنع. كل خطوة تتأكد من نفسها.'), style: brand.ui(14, color: brand.graphiteSoft)),
+              const SizedBox(height: 12),
+              for (final b in builds)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 8),
+                  child: Material(
+                    color: guide?.n == b.n ? brand.paperDeep : brand.warmPaper,
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16), side: const BorderSide(color: brand.paperLine, width: 1.5)),
+                    child: InkWell(
+                      borderRadius: BorderRadius.circular(16),
+                      onTap: () {
+                        Navigator.pop(c);
+                        startBuild(b);
+                      },
+                      child: Padding(
+                        padding: const EdgeInsets.all(12),
+                        child: Row(children: [
+                          Container(
+                            width: 34, height: 34, alignment: Alignment.center,
+                            decoration: BoxDecoration(shape: BoxShape.circle, color: done.contains(b.n) ? brand.copper : brand.paperDeep, border: Border.all(color: done.contains(b.n) ? brand.copper : brand.paperLine, width: 1.5)),
+                            child: done.contains(b.n) ? const Icon(Icons.check_rounded, color: Colors.white, size: 20) : Text('${b.n}', style: brand.mono(14, weight: 700)),
+                          ),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                              Text(ar ? b.ar : b.en, style: brand.ui(15, weight: 600)),
+                              const SizedBox(height: 2),
+                              Text(ar ? b.teachesAr : b.teachesEn, style: brand.ui(12.5, color: brand.graphiteSoft, height: 1.35)),
+                            ]),
+                          ),
+                          Icon(ar ? Icons.chevron_left_rounded : Icons.chevron_right_rounded, color: brand.aluminiumGrey),
+                        ]),
+                      ),
+                    ),
+                  ),
+                ),
+            ]),
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// The card above the stage: one step at a time, then the check question, then the tick.
+  Widget _card() {
+    final b = guide!;
+    final total = b.steps.length;
+    Widget body;
+    if (!asking) {
+      final ok = stepDone;
+      body = Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+        Row(children: [
+          for (var i = 0; i < total; i++)
+            Container(
+              width: 18, height: 4, margin: const EdgeInsetsDirectional.only(end: 4),
+              decoration: BoxDecoration(borderRadius: BorderRadius.circular(2), color: i < stepAt || (i == stepAt && ok) ? brand.copper : brand.paperLine),
+            ),
+          const Spacer(),
+          Text(t('Step ${stepAt + 1} of $total', 'خطوة ${stepAt + 1} من $total'), style: brand.mono(11.5, color: brand.graphiteSoft)),
+        ]),
+        const SizedBox(height: 10),
+        Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          AnimatedSwitcher(
+            duration: const Duration(milliseconds: 220),
+            child: Icon(ok ? Icons.check_circle_rounded : Icons.radio_button_unchecked_rounded, key: ValueKey(ok), color: ok ? brand.copper : brand.aluminiumGrey, size: 22),
+          ),
+          const SizedBox(width: 10),
+          Expanded(child: Text(ar ? b.steps[stepAt].ar : b.steps[stepAt].en, style: brand.ui(15.5, weight: 500, height: 1.4))),
+        ]),
+        const SizedBox(height: 10),
+        Align(
+          alignment: AlignmentDirectional.centerEnd,
+          child: FilledButton(
+            onPressed: ok ? nextStep : null,
+            style: FilledButton.styleFrom(backgroundColor: brand.copper, disabledBackgroundColor: brand.paperLine, foregroundColor: Colors.white, disabledForegroundColor: brand.aluminiumGrey, shape: const StadiumBorder(), minimumSize: const Size(96, 40)),
+            child: Text(stepAt == total - 1 ? t('Check', 'تحقق') : t('Next', 'التالي'), style: brand.ui(14.5, weight: 600, color: ok ? Colors.white : brand.aluminiumGrey)),
+          ),
+        ),
+      ]);
+    } else {
+      final q = b.check;
+      final choices = ar ? q.choicesAr : q.choicesEn;
+      body = Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [
+        Text(finished ? t('Build done', 'خلصت التركيبة') : t('Quick check', 'سؤال سريع'), style: brand.mono(11.5, color: brand.graphiteSoft)),
+        const SizedBox(height: 6),
+        Text(ar ? q.ar : q.en, style: brand.display(17, weight: 650)),
+        const SizedBox(height: 10),
+        for (var i = 0; i < choices.length; i++)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 6),
+            child: OutlinedButton(
+              onPressed: finished ? null : () => answer(i),
+              style: OutlinedButton.styleFrom(
+                alignment: AlignmentDirectional.centerStart,
+                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                side: BorderSide(color: picked == i ? (i == q.answer ? brand.copper : portBad) : brand.paperLine, width: picked == i ? 2 : 1.5),
+                backgroundColor: picked == i && i == q.answer ? brand.copper.withValues(alpha: 0.12) : brand.warmPaper,
+                foregroundColor: brand.graphite,
+              ),
+              child: Row(children: [
+                Text(String.fromCharCode(65 + i), style: brand.mono(13, weight: 700, color: brand.graphiteSoft)),
+                const SizedBox(width: 10),
+                Expanded(child: Text(choices[i], style: brand.ui(14.5, weight: 500))),
+                if (picked == i) Icon(i == q.answer ? Icons.check_rounded : Icons.close_rounded, size: 18, color: i == q.answer ? brand.copper : portBad),
+              ]),
+            ),
+          ),
+        if (picked != null && !finished) Text(t('Not quite. Have another look.', 'مو بالضبط. حاول مرة ثانية.'), style: brand.ui(13.5, color: portBad, weight: 500)),
+        if (finished) ...[
+          Text(ar ? q.whyAr : q.whyEn, style: brand.ui(13.5, color: brand.graphiteSoft)),
+          const SizedBox(height: 4),
+          Text(ar ? b.resultAr : b.resultEn, style: brand.ui(13.5, weight: 500)),
+          const SizedBox(height: 8),
+          Row(children: [
+            TextButton(onPressed: () => _set(() => guide = null), child: Text(t('Close', 'إغلاق'), style: brand.ui(14, weight: 600, color: brand.graphite))),
+            const Spacer(),
+            if (b.n < builds.length)
+              FilledButton(
+                onPressed: () => startBuild(builds[b.n]),
+                style: FilledButton.styleFrom(backgroundColor: brand.copper, shape: const StadiumBorder()),
+                child: Text(t('Build ${b.n + 1}', 'التركيبة ${b.n + 1}'), style: brand.ui(14.5, weight: 600, color: Colors.white)),
+              ),
+          ]),
+        ],
+      ]);
+    }
+    return Container(
+      padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
+      decoration: BoxDecoration(color: brand.warmPaper, borderRadius: BorderRadius.circular(18), border: Border.all(color: brand.paperLine, width: 1.5)),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [
+        Row(children: [
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+            decoration: BoxDecoration(color: brand.graphite, borderRadius: BorderRadius.circular(8)),
+            child: Text(t('BUILD ${b.n}', 'تركيبة ${b.n}'), style: brand.mono(11, weight: 700, color: brand.warmPaper)),
+          ),
+          const SizedBox(width: 8),
+          Expanded(child: Text(ar ? b.ar : b.en, maxLines: 1, overflow: TextOverflow.ellipsis, style: brand.ui(13.5, weight: 600))),
+          InkResponse(onTap: () => _set(() => guide = null), radius: 18, child: const Icon(Icons.close_rounded, size: 20, color: brand.graphiteSoft)),
+        ]),
+        const SizedBox(height: 10),
+        AnimatedSwitcher(
+          duration: const Duration(milliseconds: 240),
+          switchInCurve: Curves.easeOutCubic,
+          transitionBuilder: (child, anim) => FadeTransition(opacity: anim, child: SlideTransition(position: Tween(begin: const Offset(0.06, 0), end: Offset.zero).animate(anim), child: child)),
+          child: KeyedSubtree(key: ValueKey('$stepAt/$asking/$finished'), child: body),
+        ),
+      ]),
+    );
+  }
 }

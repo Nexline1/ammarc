@@ -320,4 +320,4 @@ final parts = <PartDef>[
 PartDef partById(String id) => parts.firstWhere((p) => p.id == id);
 
 /// Ports drawn as rings for checking and for snapping: colour by state.
-const portIdle = Color(0xFF2B7FD8), portOk = Color(0xFF1FA85A), portBad = Color(0xFFD63B2F);
+const portIdle = Color(0xFF16191D), portOk = Color(0xFF1FA85A), portBad = Color(0xFFD63B2F);
