@@ -77,22 +77,22 @@ class _EditorState extends State<Editor> {
         final hasBefore = _s.project?.version?.parent != null;
         final busy = _s.busy != null;
         return Scaffold(
-          backgroundColor: const Color(0xFFF4F4F4),
+          backgroundColor: paperDeep,
           resizeToAvoidBottomInset: true,
           appBar: AppBar(
             backgroundColor: warmPaper,
             surfaceTintColor: warmPaper,
             scrolledUnderElevation: 0,
-            leading: IconButton(tooltip: t('close'), icon: const Icon(Icons.close_rounded, color: ink), onPressed: _done),
+            leading: IconButton(tooltip: t('close'), icon: Icon(Icons.close_rounded, color: ink), onPressed: _done),
             actions: [
-              IconButton(tooltip: t('undo'), onPressed: _s.canUndo ? _s.undo : null, icon: const Icon(Icons.undo_rounded)),
-              IconButton(tooltip: t('redo'), onPressed: _s.canRedo ? _s.redo : null, icon: const Icon(Icons.redo_rounded)),
+              IconButton(tooltip: t('undo'), onPressed: _s.canUndo ? _s.undo : null, icon: Icon(Icons.undo_rounded)),
+              IconButton(tooltip: t('redo'), onPressed: _s.canRedo ? _s.redo : null, icon: Icon(Icons.redo_rounded)),
               if (hasBefore) _HoldToCompare(label: t('holdBefore')),
               Padding(
-                padding: const EdgeInsetsDirectional.only(end: 10, start: 4),
+                padding: EdgeInsetsDirectional.only(end: 10, start: 4),
                 child: FilledButton(
                   onPressed: _done,
-                  style: FilledButton.styleFrom(backgroundColor: copper, foregroundColor: Colors.white, shape: const StadiumBorder(), padding: const EdgeInsets.symmetric(horizontal: 18), minimumSize: const Size(0, 36)),
+                  style: FilledButton.styleFrom(backgroundColor: copper, foregroundColor: Colors.white, shape: StadiumBorder(), padding: EdgeInsets.symmetric(horizontal: 18), minimumSize: Size(0, 36)),
                   child: Text(t('done')),
                 ),
               ),
@@ -103,12 +103,12 @@ class _EditorState extends State<Editor> {
             child: Column(children: [
               Expanded(
                 child: Stack(children: [
-                  const Positioned.fill(child: BoardView()),
+                  Positioned.fill(child: BoardView()),
                   Positioned(
                     top: 12, left: 16, right: 16,
                     child: Center(
                       child: AnimatedSwitcher(
-                        duration: const Duration(milliseconds: 180),
+                        duration: Duration(milliseconds: 180),
                         child: _Pill(
                           key: ValueKey('${_s.busy}${_s.peek}${_s.hint}${_s.tool}${sel != null}'),
                           busy: busy,
@@ -120,16 +120,16 @@ class _EditorState extends State<Editor> {
                 ]),
               ),
               Container(
-                decoration: const BoxDecoration(color: warmPaper, border: Border(top: BorderSide(color: line))),
-                padding: const EdgeInsets.fromLTRB(8, 6, 8, 0),
+                decoration: BoxDecoration(color: warmPaper, border: Border(top: BorderSide(color: line))),
+                padding: EdgeInsets.fromLTRB(8, 6, 8, 0),
                 child: Column(mainAxisSize: MainAxisSize.min, children: [
                   AnimatedSize(
-                    duration: const Duration(milliseconds: 180),
+                    duration: Duration(milliseconds: 180),
                     curve: Curves.easeOutCubic,
                     child: sel != null
                         ? _ElementBar(e: sel)
                         : Column(mainAxisSize: MainAxisSize.min, children: [
-                            if (_s.tool == Tool.brush) const _BrushSizes(),
+                            if (_s.tool == Tool.brush) _BrushSizes(),
                             _Tools(onElements: () => showElements(context), onWorkshop: () => _openWorkshop(context)),
                           ]),
                   ),
@@ -165,11 +165,11 @@ class _Pill extends StatelessWidget {
   final bool busy;
   @override
   Widget build(BuildContext context) => Container(
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+        padding: EdgeInsets.symmetric(horizontal: 14, vertical: 8),
         decoration: BoxDecoration(color: ink.withValues(alpha: 0.8), borderRadius: BorderRadius.circular(20)),
         child: Row(mainAxisSize: MainAxisSize.min, children: [
-          if (busy) ...[const SizedBox(width: 13, height: 13, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white)), const SizedBox(width: 9)],
-          Flexible(child: Text(text, textAlign: TextAlign.center, style: const TextStyle(color: Colors.white, fontSize: 14))),
+          if (busy) ...[SizedBox(width: 13, height: 13, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white)), SizedBox(width: 9)],
+          Flexible(child: Text(text, textAlign: TextAlign.center, style: TextStyle(color: Colors.white, fontSize: 14))),
         ]),
       );
 }
@@ -188,7 +188,7 @@ class _HoldToCompare extends StatelessWidget {
           },
           onPointerUp: (_) => _s.update(() => _s.peek = false),
           onPointerCancel: (_) => _s.update(() => _s.peek = false),
-          child: Padding(padding: const EdgeInsets.all(8), child: Icon(_s.peek ? Icons.visibility_rounded : Icons.visibility_outlined, color: ink)),
+          child: Padding(padding: EdgeInsets.all(8), child: Icon(_s.peek ? Icons.visibility_rounded : Icons.visibility_outlined, color: ink)),
         ),
       );
 }
@@ -214,12 +214,12 @@ class _Tools extends StatelessWidget {
               tap();
             },
             child: AnimatedContainer(
-              duration: const Duration(milliseconds: 160),
-              padding: const EdgeInsets.symmetric(vertical: 7),
+              duration: Duration(milliseconds: 160),
+              padding: EdgeInsets.symmetric(vertical: 7),
               decoration: BoxDecoration(color: on ? bubble : Colors.transparent, borderRadius: BorderRadius.circular(14)),
               child: Column(mainAxisSize: MainAxisSize.min, children: [
                 Icon(i, size: 23, color: on ? ink : muted),
-                const SizedBox(height: 3),
+                SizedBox(height: 3),
                 FittedBox(fit: BoxFit.scaleDown, child: Text(label, maxLines: 1, style: TextStyle(fontSize: 11.5, fontWeight: on ? FontWeight.w600 : FontWeight.w500, color: on ? ink : muted))),
               ]),
             ),
@@ -231,7 +231,7 @@ class _Tools extends StatelessWidget {
               _s.tool = e.key;
               _s.selected = null;
             })),
-      Container(width: 1, height: 34, color: line, margin: const EdgeInsets.symmetric(horizontal: 3)),
+      Container(width: 1, height: 34, color: line, margin: EdgeInsets.symmetric(horizontal: 3)),
       item(Icons.add_box_outlined, _s.t('elements'), false, onElements),
       item(Icons.view_in_ar_rounded, _s.t('workshop'), false, onWorkshop),
     ]);
@@ -242,10 +242,10 @@ class _BrushSizes extends StatelessWidget {
   const _BrushSizes();
   @override
   Widget build(BuildContext context) => Padding(
-        padding: const EdgeInsets.only(bottom: 4),
+        padding: EdgeInsets.only(bottom: 4),
         child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-          Text(_s.t('size'), style: const TextStyle(fontSize: 13, color: muted)),
-          const SizedBox(width: 10),
+          Text(_s.t('size'), style: TextStyle(fontSize: 13, color: muted)),
+          SizedBox(width: 10),
           for (var i = 0; i < 3; i++)
             InkResponse(
               radius: 22,
@@ -260,7 +260,7 @@ class _BrushSizes extends StatelessWidget {
                   width: [10.0, 16.0, 24.0][i], height: [10.0, 16.0, 24.0][i],
                   decoration: BoxDecoration(
                     shape: BoxShape.circle,
-                    color: const Color(0xFFE5262E).withValues(alpha: _s.brushSize == i ? 0.85 : 0.3),
+                    color: Color(0xFFE5262E).withValues(alpha: _s.brushSize == i ? 0.85 : 0.3),
                     border: _s.brushSize == i ? Border.all(color: ink, width: 2) : null,
                   ),
                 ),
@@ -285,11 +285,11 @@ class _ElementBar extends StatelessWidget {
               on();
             },
             child: Padding(
-              padding: const EdgeInsets.symmetric(vertical: 7),
+              padding: EdgeInsets.symmetric(vertical: 7),
               child: Column(mainAxisSize: MainAxisSize.min, children: [
                 Icon(i, size: 23, color: ink),
-                const SizedBox(height: 3),
-                Text(label, maxLines: 1, style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w500, color: ink)),
+                SizedBox(height: 3),
+                Text(label, maxLines: 1, style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w500, color: ink)),
               ]),
             ),
           ),
@@ -329,8 +329,8 @@ class _Prompt extends StatelessWidget {
     final t = _s.t;
     final typing = input.text.trim().isNotEmpty;
     return Container(
-      margin: const EdgeInsets.fromLTRB(4, 6, 4, 8),
-      padding: const EdgeInsetsDirectional.fromSTEB(16, 2, 4, 2),
+      margin: EdgeInsets.fromLTRB(4, 6, 4, 8),
+      padding: EdgeInsetsDirectional.fromSTEB(16, 2, 4, 2),
       decoration: BoxDecoration(color: bubble, borderRadius: BorderRadius.circular(26)),
       child: Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
         Expanded(
@@ -341,24 +341,24 @@ class _Prompt extends StatelessWidget {
             maxLines: 4,
             textInputAction: TextInputAction.send,
             onSubmitted: (_) => onSend(),
-            style: const TextStyle(fontSize: 16, color: ink),
-            decoration: InputDecoration(hintText: Mic.i.on ? t('listening') : t('describe'), hintStyle: const TextStyle(color: muted), border: InputBorder.none, contentPadding: const EdgeInsets.symmetric(vertical: 12)),
+            style: TextStyle(fontSize: 16, color: ink),
+            decoration: InputDecoration(hintText: Mic.i.on ? t('listening') : t('describe'), hintStyle: TextStyle(color: muted), border: InputBorder.none, contentPadding: EdgeInsets.symmetric(vertical: 12)),
           ),
         ),
         if (!typing)
           IconButton(
             tooltip: t('say'),
             onPressed: busy && !Mic.i.on ? null : () => Mic.i.toggle((text) => onSend(text)),
-            icon: Icon(Mic.i.on ? Icons.stop_circle_rounded : Icons.mic_none_rounded, color: Mic.i.on ? const Color(0xFFE5262E) : ink, size: 26),
+            icon: Icon(Mic.i.on ? Icons.stop_circle_rounded : Icons.mic_none_rounded, color: Mic.i.on ? Color(0xFFE5262E) : ink, size: 26),
           )
         else
           Padding(
-            padding: const EdgeInsets.all(4),
+            padding: EdgeInsets.all(4),
             child: IconButton.filled(
               tooltip: t('send'),
               onPressed: busy ? null : () => onSend(),
-              style: IconButton.styleFrom(backgroundColor: copper, foregroundColor: Colors.white, disabledBackgroundColor: line, minimumSize: const Size(38, 38)),
-              icon: const Icon(Icons.arrow_upward_rounded, size: 22),
+              style: IconButton.styleFrom(backgroundColor: copper, foregroundColor: Colors.white, disabledBackgroundColor: line, minimumSize: Size(38, 38)),
+              icon: Icon(Icons.arrow_upward_rounded, size: 22),
             ),
           ),
       ]),

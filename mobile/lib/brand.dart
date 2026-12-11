@@ -3,18 +3,30 @@
 // metadata and inactive; warm paper = the surface. No gradients, glow, chrome or shadows on the mark.
 import 'dart:math' as math;
 
+import 'package:flutter/cupertino.dart' show CupertinoPageTransitionsBuilder;
 import 'package:flutter/material.dart';
 
 // ---------- the four inks ----------
+// Light ("paper") is the main look. Dark ("night shift") swaps the surface and the ink: copper and aluminium grey
+// stay the same, so every screen keeps the brand. Set [darkMode] before the app rebuilds (AppState.setDark).
+bool darkMode = false;
+Color _pick(int light, int dark) => Color(darkMode ? dark : light);
+
 const copper = Color(0xFFE8743A);
-const graphite = Color(0xFF16191D);
 const aluminiumGrey = Color(0xFFA9B0B8);
-const warmPaper = Color(0xFFF4EEDF);
+Color get graphite => _pick(0xFF16191D, 0xFFF1EBDD); // the ink: text, structure
+Color get warmPaper => _pick(0xFFF4EEDF, 0xFF14171B); // the surface
 
 // Flat graphite and paper tints (allowed by the guidelines), for surfaces and lines.
-const paperDeep = Color(0xFFEDE5D2); // a step darker than paper: bubbles, fields, the shelf
-const paperLine = Color(0xFFE2D8C2); // hairlines and dividers on paper
-const graphiteSoft = Color(0xFF5A5F66); // secondary text on paper (passes contrast at 14 px+)
+Color get paperDeep => _pick(0xFFEDE5D2, 0xFF1F2328); // a step deeper than paper: bubbles, fields, the shelf
+Color get paperRaised => _pick(0xFFFBF8F0, 0xFF1B1F24); // floating cards and bars over the paper
+Color get paperLine => _pick(0xFFE2D8C2, 0xFF2F353C); // hairlines and dividers
+Color get graphiteSoft => _pick(0xFF5A5F66, 0xFFA3A9B0); // secondary text (passes contrast at 14 px+)
+Color get copperTint => _pick(0xFFFDF0E7, 0xFF2E221A); // selected rows, soft copper wash
+// The Workshop's engineering paper.
+Color get gridMinor => _pick(0xFFE9E0CB, 0xFF1E2329);
+Color get gridMajor => _pick(0xFFDDD1B6, 0xFF29303A);
+Color get gridFrame => _pick(0xFFC9BB9C, 0xFF3B434D);
 
 // ---------- type: Space Grotesk (display), Inter (interface), JetBrains Mono (technical values) ----------
 const fontDisplay = 'Space Grotesk';
@@ -23,7 +35,7 @@ const fontMono = 'JetBrains Mono';
 const _arabicFallback = ['IBM Plex Sans Arabic', 'Noto Sans Arabic'];
 
 /// The variable fonts take their weight from the 'wght' axis.
-TextStyle display(double size, {double weight = 700, Color color = graphite}) => TextStyle(
+TextStyle display(double size, {double weight = 700, Color? color}) => TextStyle(
       fontFamily: fontDisplay,
       fontFamilyFallback: _arabicFallback,
       fontSize: size,
@@ -31,33 +43,45 @@ TextStyle display(double size, {double weight = 700, Color color = graphite}) =>
       fontWeight: weight >= 600 ? FontWeight.w700 : FontWeight.w500,
       letterSpacing: size >= 22 ? -0.02 * size : 0,
       height: 1.15,
-      color: color,
+      color: color ?? graphite,
     );
 
-TextStyle ui(double size, {double weight = 400, Color color = graphite, double height = 1.45}) => TextStyle(
+TextStyle ui(double size, {double weight = 400, Color? color, double height = 1.45}) => TextStyle(
       fontFamily: fontUi,
       fontFamilyFallback: _arabicFallback,
       fontSize: size,
       fontVariations: [FontVariation('wght', weight)],
       fontWeight: weight >= 600 ? FontWeight.w600 : (weight >= 500 ? FontWeight.w500 : FontWeight.w400),
       height: height,
-      color: color,
+      color: color ?? graphite,
     );
 
-TextStyle mono(double size, {double weight = 500, Color color = graphite}) => TextStyle(
+TextStyle mono(double size, {double weight = 500, Color? color}) => TextStyle(
       fontFamily: fontMono,
       fontSize: size,
       fontVariations: [FontVariation('wght', weight)],
-      color: color,
+      color: color ?? graphite,
     );
 
 ThemeData brandTheme() => ThemeData(
-      colorScheme: ColorScheme.fromSeed(seedColor: copper, primary: copper, onPrimary: Colors.white, secondary: graphite, surface: warmPaper, onSurface: graphite),
+      colorScheme: ColorScheme.fromSeed(seedColor: copper, brightness: darkMode ? Brightness.dark : Brightness.light, primary: copper, onPrimary: Colors.white, secondary: graphite, surface: warmPaper, onSurface: graphite),
       scaffoldBackgroundColor: warmPaper,
       fontFamily: fontUi,
       fontFamilyFallback: _arabicFallback,
-      snackBarTheme: const SnackBarThemeData(backgroundColor: graphite),
+      snackBarTheme: SnackBarThemeData(backgroundColor: graphite, contentTextStyle: TextStyle(color: warmPaper)),
+      canvasColor: warmPaper,
+      drawerTheme: DrawerThemeData(backgroundColor: paperRaised),
+      bottomSheetTheme: BottomSheetThemeData(backgroundColor: paperRaised, surfaceTintColor: Colors.transparent),
+      iconTheme: IconThemeData(color: graphite),
       dividerColor: paperLine,
+      // One motion language for every page: iPhone keeps its native slide and swipe-back; Android fades forward.
+      pageTransitionsTheme: const PageTransitionsTheme(builders: {
+        TargetPlatform.android: FadeForwardsPageTransitionsBuilder(),
+        TargetPlatform.iOS: CupertinoPageTransitionsBuilder(),
+        TargetPlatform.macOS: CupertinoPageTransitionsBuilder(),
+        TargetPlatform.windows: FadeForwardsPageTransitionsBuilder(),
+        TargetPlatform.linux: FadeForwardsPageTransitionsBuilder(),
+      }),
     );
 
 // ---------- The Snap: brackets frame a copper loop around a solid isometric cube ----------

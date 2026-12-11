@@ -38,7 +38,8 @@ Future<ui.Image> currentBase() async {
   return loadImage(Api.i.fileUrl(v.file));
 }
 
-Future<void> runTurn(String sentence) async {
+/// [shown] is what his bubble says when the sentence sent is longer (a tap like "Make it real").
+Future<void> runTurn(String sentence, {String? shown}) async {
   sentence = sentence.trim();
   if (sentence.isEmpty || _s.busy != null) return;
   _s.project ??= _s.newProject();
@@ -54,8 +55,8 @@ Future<void> runTurn(String sentence) async {
     _s.hint = _s.awaiting = _s.selected = null;
     _s.draft = '';
   });
-  _s.addMessage('user', sentence);
-  if (RegExp(r'^(Untitled idea|New idea|فكرة جديدة)$').hasMatch(_s.project!.name)) _s.edit((p) => p.name = sentence.substring(0, math.min(48, sentence.length)), undoable: false);
+  _s.addMessage('user', shown ?? sentence);
+  if (RegExp(r'^(Untitled idea|New idea|فكرة جديدة)$').hasMatch(_s.project!.name)) _s.edit((p) => p.name = (shown ?? sentence).substring(0, math.min(48, (shown ?? sentence).length)), undoable: false);
   try {
     if (_s.project!.current == null) await newBase(await blankBoard('1:1'), 'blank', announce: false);
     final project = _s.project!;

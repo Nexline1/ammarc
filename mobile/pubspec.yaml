@@ -40,10 +40,7 @@ flutter_launcher_icons:
   android: true
   ios: true
   web:
-    generate: true
-    image_path: assets/icon.png
-    background_color: "#F3F4F6"
-    theme_color: "#F3F4F6"
+    generate: false # web icons come from web_brand/ (tool/platforms.py)
   image_path: assets/icon.png
   adaptive_icon_background: "#F4EEDF"
   adaptive_icon_foreground: assets/icon-fg.png

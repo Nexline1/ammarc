@@ -4,6 +4,7 @@
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 
+import '../brand.dart' show darkMode;
 import 'package:flutter/painting.dart';
 
 /// A point or direction in part space (cm). x = along the length, y = up, z = towards the viewer.
@@ -163,10 +164,10 @@ class Mesh {
       // Two layers, like a real object on paper: a wide soft ambient shadow and a tight contact shadow.
       final footPath = Path()..addPolygon([for (final p in foot) s(p)], true);
       canvas.drawPath(footPath, Paint()
-        ..color = const Color(0x1F3A2A14)
+        ..color = Color(darkMode ? 0x59000000 : 0x1F3A2A14) // neutral at night: a warm shadow glows on dark paper
         ..maskFilter = MaskFilter.blur(BlurStyle.normal, 10 + scale * 2));
       canvas.drawPath(footPath, Paint()
-        ..color = const Color(0x263A2A14)
+        ..color = Color(darkMode ? 0x66000000 : 0x263A2A14)
         ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 2.5));
     }
 

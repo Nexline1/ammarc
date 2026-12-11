@@ -1,0 +1,32 @@
+<!--splash-->
+<style>
+  #splash{position:fixed;inset:0;z-index:9999;display:flex;align-items:center;justify-content:center;background:#F4EEDF;transition:opacity .35s ease}
+  #splash.gone{opacity:0;pointer-events:none}
+  #splash .tile{width:112px;height:112px;border-radius:25px;box-shadow:0 10px 24px rgba(58,42,20,.12),0 1px 3px rgba(58,42,20,.08);animation:rise .6s cubic-bezier(.2,.8,.2,1) both}
+  #splash .br{animation:fadein .45s ease-out .1s both}
+  #splash .ring{stroke-dasharray:1;stroke-dashoffset:1;animation:draw .8s cubic-bezier(.6,0,.2,1) .3s forwards}
+  #splash .cube{transform-origin:50px 51px;animation:pop .5s cubic-bezier(.2,.9,.3,1.2) .15s both}
+  #splash .bar{position:absolute;top:calc(50% + 84px);width:56px;height:3px;border-radius:2px;background:#E7DDC6;overflow:hidden;opacity:0;animation:fadein .3s ease 1.4s forwards}
+  #splash .bar::after{content:"";position:absolute;inset:0;width:40%;border-radius:2px;background:#E8743A;animation:slide 1.1s ease-in-out infinite}
+  @keyframes rise{from{opacity:0;transform:translateY(8px) scale(.96)}to{opacity:1;transform:none}}
+  @keyframes fadein{from{opacity:0}to{opacity:1}}
+  @keyframes draw{to{stroke-dashoffset:0}}
+  @keyframes pop{from{opacity:0;transform:scale(.7)}to{opacity:1;transform:none}}
+  @keyframes slide{from{transform:translateX(-100%)}to{transform:translateX(250%)}}
+  #splash.night{background:#14171B} #splash.night rect{fill:#14171B} #splash.night .br{stroke:#F1EBDD} #splash.night .bar{background:#2F353C}
+  @media (prefers-reduced-motion:reduce){#splash *{animation:none!important;stroke-dashoffset:0!important}}
+</style>
+<div id="splash" aria-label="Ammarc">
+  <svg class="tile" viewBox="0 0 100 100" xmlns="http://www.w3.org/2000/svg"><rect width="100" height="100" rx="22" fill="#F4EEDF"/><path class="br" d="M18 30V22a4 4 0 0 1 4-4h8M70 18h8a4 4 0 0 1 4 4v8M82 70v8a4 4 0 0 1-4 4h-8M30 82h-8a4 4 0 0 1-4-4v-8" fill="none" stroke="#16191D" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/><ellipse class="ring" pathLength="1" cx="50" cy="51" rx="25" ry="20" transform="rotate(-20 50 51)" fill="none" stroke="#E8743A" stroke-width="6" stroke-linecap="round"/><g class="cube"><path d="M50 36l13 7.5-13 7.5-13-7.5z" fill="#8E939A"/><path d="M37 43.5l13 7.5v15l-13-7.5z" fill="#55595F"/><path d="M50 51l13-7.5v15L50 66z" fill="#26292E"/></g></svg>
+  <div class="bar"></div>
+</div>
+<script>
+  // Night shift saved in the app (shared_preferences keeps it in localStorage): start dark, no flash of paper.
+  if (localStorage.getItem('flutter.dark') === 'true') document.getElementById('splash').classList.add('night');
+  // Flutter paints the same mark in the same place on its first frame; then this fades away.
+  window.addEventListener('flutter-first-frame', function () {
+    var s = document.getElementById('splash'); if (!s) return;
+    s.classList.add('gone'); setTimeout(function () { s.remove(); }, 400);
+  });
+</script>
+<!--/splash-->

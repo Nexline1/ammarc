@@ -64,7 +64,7 @@ export async function cutout(image: string, size: string): Promise<string> {
 }
 
 export async function transcribe(audio: Buffer, mime: string): Promise<string> {
-  const ext = mime.includes('mp4') ? 'mp4' : mime.includes('ogg') ? 'ogg' : 'webm';
+  const ext = mime.includes('wav') ? 'wav' : mime.includes('mp4') || mime.includes('m4a') ? 'mp4' : mime.includes('ogg') ? 'ogg' : 'webm';
   const res = await api().audio.transcriptions.create({ file: await toFile(audio, `speech.${ext}`, { type: mime }), model: TRANSCRIBE_MODEL });
   return res.text.trim();
 }

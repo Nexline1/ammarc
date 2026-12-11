@@ -5,6 +5,8 @@ import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
+
+import 'brand.dart' show warmPaper, paperDeep;
 import 'package:flutter/services.dart';
 
 import 'api.dart';
@@ -80,7 +82,7 @@ class _BoardViewState extends State<BoardView> {
       beforeFile = parent?.file;
       before = parent == null ? null : await loadImage(Api.i.fileUrl(parent.file)).then<ui.Image?>((i) => i, onError: (_) => null);
     }
-    for (final e in p?.scene.elements ?? const <SceneElement>[]) {
+    for (final e in p?.scene.elements ?? <SceneElement>[]) {
       if (!arts.containsKey(e.url)) {
         loadArt(e.url).then((a) {
           if (mounted) setState(() => arts[e.url] = a);
@@ -360,7 +362,7 @@ class _BoardViewState extends State<BoardView> {
         _addMark('arrow', m.points);
       }
     }
-    if (const [_Drag.move, _Drag.resize, _Drag.rotate, _Drag.pinch].contains(drag)) s.edit((_) {}, undoable: false); // save where it landed
+    if ([_Drag.move, _Drag.resize, _Drag.rotate, _Drag.pinch].contains(drag)) s.edit((_) {}, undoable: false); // save where it landed
     setState(() {
       draft = null;
       drag = _Drag.none;
@@ -426,7 +428,7 @@ class _BoardPainter extends CustomPainter {
 
   @override
   void paint(Canvas c, Size size) {
-    c.drawRect(Offset.zero & size, Paint()..color = const Color(0xFFF4F4F4));
+    c.drawRect(Offset.zero & size, Paint()..color = paperDeep);
     final b = base;
     if (b == null) return;
     c.save();
@@ -482,7 +484,7 @@ Future<String?> _ask(BuildContext context, String label) {
   return showModalBottomSheet<String>(
     context: context,
     isScrollControlled: true,
-    backgroundColor: Colors.white,
+    backgroundColor: warmPaper,
     showDragHandle: true,
     builder: (c) => Padding(
       padding: EdgeInsets.fromLTRB(16, 0, 16, MediaQuery.of(c).viewInsets.bottom + 16),
@@ -492,11 +494,11 @@ Future<String?> _ask(BuildContext context, String label) {
             controller: field,
             autofocus: true,
             onSubmitted: (v) => Navigator.pop(c, v),
-            decoration: InputDecoration(hintText: label, filled: true, fillColor: const Color(0xFFF4F4F4), border: OutlineInputBorder(borderRadius: BorderRadius.circular(22), borderSide: BorderSide.none)),
+            decoration: InputDecoration(hintText: label, filled: true, fillColor: paperDeep, border: OutlineInputBorder(borderRadius: BorderRadius.circular(22), borderSide: BorderSide.none)),
           ),
         ),
-        const SizedBox(width: 8),
-        IconButton.filled(style: IconButton.styleFrom(backgroundColor: _accent), onPressed: () => Navigator.pop(c, field.text), icon: const Icon(Icons.arrow_upward_rounded, color: Colors.white)),
+        SizedBox(width: 8),
+        IconButton.filled(style: IconButton.styleFrom(backgroundColor: _accent), onPressed: () => Navigator.pop(c, field.text), icon: Icon(Icons.arrow_upward_rounded, color: Colors.white)),
       ]),
     ),
   );

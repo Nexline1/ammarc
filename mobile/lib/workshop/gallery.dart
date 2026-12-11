@@ -29,7 +29,7 @@ class _PartsGalleryState extends State<PartsGallery> {
         backgroundColor: paper,
         surfaceTintColor: paper,
         scrolledUnderElevation: 0,
-        title: Text(ar ? 'قطع الورشة' : 'Workshop parts', style: const TextStyle(fontWeight: FontWeight.w700, color: outlineInk)),
+        title: Text(ar ? 'قطع الورشة' : 'Workshop parts', style: TextStyle(fontWeight: FontWeight.w700, color: outlineInk)),
         actions: [
           IconButton(
             tooltip: ar ? 'نقاط الوصل' : 'Ports',
@@ -40,24 +40,24 @@ class _PartsGalleryState extends State<PartsGallery> {
       ),
       body: Column(children: [
         Padding(
-          padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+          padding: EdgeInsets.fromLTRB(16, 0, 16, 8),
           child: Row(children: [
-            Expanded(child: Text(ar ? view.labelAr : view.label, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600, color: outlineInk))),
+            Expanded(child: Text(ar ? view.labelAr : view.label, style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600, color: outlineInk))),
             FilledButton.icon(
               onPressed: () {
                 HapticFeedback.selectionClick();
                 setState(() => view = view.next);
               },
-              style: FilledButton.styleFrom(backgroundColor: outlineInk, foregroundColor: paper, shape: const StadiumBorder()),
-              icon: const Icon(Icons.threesixty_rounded, size: 18),
+              style: FilledButton.styleFrom(backgroundColor: outlineInk, foregroundColor: paper, shape: StadiumBorder()),
+              icon: Icon(Icons.threesixty_rounded, size: 18),
               label: Text(ar ? 'لف' : 'Turn'),
             ),
           ]),
         ),
         Expanded(
           child: GridView.builder(
-            padding: const EdgeInsets.fromLTRB(12, 0, 12, 24),
-            gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(maxCrossAxisExtent: 220, mainAxisSpacing: 10, crossAxisSpacing: 10, childAspectRatio: 0.82),
+            padding: EdgeInsets.fromLTRB(12, 0, 12, 24),
+            gridDelegate: SliverGridDelegateWithMaxCrossAxisExtent(maxCrossAxisExtent: 220, mainAxisSpacing: 10, crossAxisSpacing: 10, childAspectRatio: 0.82),
             itemCount: parts.length,
             itemBuilder: (context, i) {
               final p = parts[i];
@@ -66,15 +66,15 @@ class _PartsGalleryState extends State<PartsGallery> {
                 child: Column(children: [
                   Expanded(
                     child: Padding(
-                      padding: const EdgeInsets.all(10),
-                      child: CustomPaint(size: Size.infinite, painter: PartPainter(meshes[p.id]!, view, ports: showPorts ? p.ports(p.defaultSize) : const [])),
+                      padding: EdgeInsets.all(10),
+                      child: CustomPaint(size: Size.infinite, painter: PartPainter(meshes[p.id]!, view, ports: showPorts ? p.ports(p.defaultSize) : [])),
                     ),
                   ),
                   Padding(
-                    padding: const EdgeInsets.fromLTRB(8, 0, 8, 10),
+                    padding: EdgeInsets.fromLTRB(8, 0, 8, 10),
                     child: Column(children: [
-                      Text(ar ? p.ar : p.en, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13.5, color: outlineInk)),
-                      const SizedBox(height: 2),
+                      Text(ar ? p.ar : p.en, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13.5, color: outlineInk)),
+                      SizedBox(height: 2),
                       Text(p.label(p.defaultSize), maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 11.5, color: outlineInk.withValues(alpha: 0.6))),
                     ]),
                   ),
