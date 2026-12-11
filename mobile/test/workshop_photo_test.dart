@@ -35,4 +35,16 @@ void main() {
       expect(p.dy, closeTo(q[i].dy, 1e-6));
     }
   });
+
+  test('exploding slides each joined part out along its joint, further down a chain', () {
+    final a = Assembly();
+    final p1 = a.add('pipe-straight', V3.zero), f1 = a.add('flange-pair', const V3(0, 0, 100)), valve = a.add('gate-valve', const V3(0, 0, 200));
+    a.join(End(f1.uid, 'neck'), End(p1.uid, 'b'));
+    a.join(End(valve.uid, 'a'), End(f1.uid, 'face'));
+    final off = a.explodeOffsets();
+    expect(off[p1.uid], V3.zero);
+    final d1 = off[f1.uid]!, d2 = off[valve.uid]!;
+    expect((d1.x.abs() + d1.y.abs() + d1.z.abs()), greaterThan(1));
+    expect((d2.x.abs() + d2.y.abs() + d2.z.abs()), greaterThan(d1.x.abs() + d1.y.abs() + d1.z.abs()));
+  });
 }

@@ -3,7 +3,7 @@
 import Anthropic from '@anthropic-ai/sdk';
 import { betaZodOutputFormat } from '@anthropic-ai/sdk/helpers/beta/zod';
 import type { z } from 'zod';
-import { Check, Email, Pitch, Plan, type Memory, type Scene, type TurnRequest } from '../shared/types.ts';
+import { Check, Email, Pitch, Plan, Recognised, type Memory, type Scene, type TurnRequest } from '../shared/types.ts';
 
 const MODEL = process.env.CLAUDE_MODEL || 'claude-opus-5-5';
 const CHECK_MODEL = process.env.CHECK_MODEL || 'claude-haiku-5-5';
@@ -131,6 +131,11 @@ export async function checkResult(sentence: string, plan: Plan, before: string, 
     imageBlock(before), imageBlock(after),
     { type: 'text', text: `Request: ${sentence}\nPlan: ${plan.change}\nHinge/orientation: ${plan.items.map((i) => i.orientation).filter(Boolean).join('; ') || 'n/a'}` },
   ], 'low'));
+}
+
+export async function recogniseParts(image: string, lang: 'en' | 'ar'): Promise<Recognised> {
+  const system = `You look at a photo from an aluminium smelter and list which of these Workshop parts appear in it, so an engineer can rebuild what he sees and then improve it: straight pipe, 90° pipe elbow, flange pair, gate valve, straight duct (60×60 cm), duct elbow, inspection door, floor grating panel (100 cm), handrail section (100 cm), handrail post, fixed ladder, chain hoist, runway beam with trolley, steel tank. Only list what you can actually see; never guess hidden parts. For pipe parts judge DN50 (about 6 cm across), DN100 (about 11 cm) or DN150 (about 17 cm) from nearby objects; use "default" for other parts. Count each kind, at most 6. Write seen and reply in ${lang === 'ar' ? 'Gulf Arabic' : 'simple English'}.`;
+  return Recognised.parse(await ask(MODEL, Recognised, system, [imageBlock(image), { type: 'text', text: 'Which parts are in this photo?' }], 'low'));
 }
 
 export async function draftEmail(lang: 'en' | 'ar', pitches: Pitch[]): Promise<Email> {

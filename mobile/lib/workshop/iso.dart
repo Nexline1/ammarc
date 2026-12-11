@@ -103,15 +103,16 @@ const paper = Color(0xFFF4EEDF), paperGrid = Color(0xFFE6DCC6), outlineInk = Col
 /// Lighter or darker version of a colour (HSL lightness), for the three tones and the edge.
 Color tone(Color c, double delta) {
   final h = HSLColor.fromColor(c);
-  return h.withLightness((h.lightness + delta).clamp(0.0, 1.0)).toColor();
+  return h.withLightness((h.lightness + delta).clamp(0.0, 0.93)).toColor(); // never burns out to paper white
 }
 
 /// Brightness bands: flat faces land on top/front/side tones; round faces get a few clean bands, not gradients.
 double shadeOf(V3 camNormal) {
   final d = camNormal.dot(Camera.light); // −1..1
   final t = ((d + 1) / 2).clamp(0.0, 1.0); // 0 dark .. 1 light
-  final band = (t * 5).floor().clamp(0, 4) / 4; // 5 bands
-  return -0.22 + band * 0.40; // −22% .. +18% lightness
+  // Six clean bands, the top one a specular highlight, so painted steel and galvanising read as metal.
+  const bands = [-0.24, -0.13, -0.04, 0.05, 0.13, 0.27];
+  return bands[(t * 6).floor().clamp(0, 5)];
 }
 
 /// A part, ready to draw: its faces, and (optionally) a shadow footprint on the floor.
@@ -159,12 +160,14 @@ class Mesh {
       final (lo, hi) = bounds;
       final pad = math.max(hi.x - lo.x, hi.z - lo.z) * 0.06;
       final foot = [V3(lo.x - pad, lo.y, lo.z - pad), V3(hi.x + pad, lo.y, lo.z - pad), V3(hi.x + pad, lo.y, hi.z + pad), V3(lo.x - pad, lo.y, hi.z + pad)];
-      canvas.drawPath(
-        Path()..addPolygon([for (final p in foot) s(p)], true),
-        Paint()
-          ..color = const Color(0x2E000000)
-          ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 6),
-      );
+      // Two layers, like a real object on paper: a wide soft ambient shadow and a tight contact shadow.
+      final footPath = Path()..addPolygon([for (final p in foot) s(p)], true);
+      canvas.drawPath(footPath, Paint()
+        ..color = const Color(0x1F3A2A14)
+        ..maskFilter = MaskFilter.blur(BlurStyle.normal, 10 + scale * 2));
+      canvas.drawPath(footPath, Paint()
+        ..color = const Color(0x263A2A14)
+        ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 2.5));
     }
 
     final visible = <(double, Face, V3)>[];
@@ -207,7 +210,8 @@ class Mesh {
       final path = Path()..addPolygon([for (final p in f.pts) s(p)], true);
       canvas.drawPath(path, fill..color = c.withValues(alpha: f.opacity));
       if (f.opacity >= 1) canvas.drawPath(path, seam..color = c);
-      if (f.edge) canvas.drawPath(path, edge..color = tone(f.color, -0.35).withValues(alpha: f.opacity < 1 ? 0.5 : 1));
+      // Inner edges stay quiet (a shade darker than the face), so parts read as solid objects, not line drawings.
+      if (f.edge) canvas.drawPath(path, edge..color = tone(c, -0.12).withValues(alpha: f.opacity < 1 ? 0.4 : 0.85));
       if (f.lines.isNotEmpty) {
         final lp = Paint()
           ..color = tone(f.color, shadeOf(n) - 0.18)

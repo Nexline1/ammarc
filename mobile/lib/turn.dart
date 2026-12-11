@@ -190,6 +190,14 @@ Future<void> _check(String sentence, Map<String, dynamic> plan, ui.Image before,
   } catch (_) {/* best effort: never block him on the check */}
 }
 
+/// Recognise: which Workshop parts are in the current picture.
+Future<Map<String, dynamic>> recogniseParts() async {
+  final base = await currentBase();
+  final s = math.min(1.0, 1024 / math.max(base.width, base.height));
+  final img = await dataUrl(await scaled(base, (base.width * s).round(), (base.height * s).round()));
+  return (await Api.i.post('/api/recognise', {'image': img, 'lang': _s.lang})) as Map<String, dynamic>;
+}
+
 /// Put a Workshop assembly on the photo as one element: its picture, plus every part and join in words.
 Future<void> addWorkshop(Uint8List png, String description, List<double> sizeCm) async {
   if (_s.busy != null) return _s.say(_s.t('waitBusy'));

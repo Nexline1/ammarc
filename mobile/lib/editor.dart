@@ -144,7 +144,7 @@ class _EditorState extends State<Editor> {
   }
 
   Future<void> _openWorkshop(BuildContext context) async {
-    final r = await Navigator.of(context).push<WorkshopResult>(MaterialPageRoute(builder: (_) => WorkshopView(arabic: _s.lang == 'ar', forPhoto: true)));
+    final r = await Navigator.of(context).push<WorkshopResult>(MaterialPageRoute(builder: (_) => WorkshopView(arabic: _s.lang == 'ar', forPhoto: true, recognise: _s.project?.current == null ? null : recogniseParts)));
     if (r != null) await addWorkshop(r.png, r.prompt, r.sizeCm);
   }
 

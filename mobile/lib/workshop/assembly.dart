@@ -264,7 +264,7 @@ String? _pairRule(Placed pa, Port a, Placed pb, Port b) {
 }
 
 // ---------- the assembly as words, for the photo (Step 6) ----------
-const _material = {
+const partMaterial = {
   'pipe-straight': 'galvanised steel pipe',
   'pipe-elbow-90': 'galvanised steel 90° elbow',
   'flange-pair': 'steel flange pair (PN16), bolted',
@@ -319,7 +319,7 @@ extension Describe on Assembly {
     }
     final lines = <String>['Parts:'];
     for (final p in this.parts.values) {
-      lines.add('- ${names[p.uid]}: ${p.def.label(p.size)}, ${_material[p.partId] ?? 'steel'}');
+      lines.add('- ${names[p.uid]}: ${p.def.label(p.size)}, ${partMaterial[p.partId] ?? 'steel'}');
     }
     if (this.joins.isNotEmpty) lines.add('Joins:');
     for (final j in this.joins) {
@@ -330,5 +330,42 @@ extension Describe on Assembly {
     final e = extent();
     lines.add('Overall: ${e[0].round()} cm wide (x) × ${e[1].round()} cm high × ${e[2].round()} cm deep (z).');
     return lines.join('\n');
+  }
+}
+
+// ---------- exploded view (secret mission) ----------
+final _span = <String, double>{};
+
+/// A part's largest real dimension, cm.
+double partSpan(Placed p) => _span.putIfAbsent('${p.partId}|${p.size}', () {
+      final pts = [for (final f in p.def.build(p.size).faces) ...f.pts];
+      double d(double Function(V3) c) => pts.map(c).reduce(math.max) - pts.map(c).reduce(math.min);
+      return [d((v) => v.x), d((v) => v.y), d((v) => v.z)].reduce(math.max);
+    });
+
+extension Explode on Assembly {
+  /// How far each part moves when the assembly is exploded: every join slides its two parts apart along the
+  /// joint's facing by [k] of the smaller part's span. Walks out from one part per group, so chains spread evenly.
+  Map<String, V3> explodeOffsets([double k = 0.3]) {
+    final off = <String, V3>{};
+    for (final root in this.parts.keys) {
+      if (off.containsKey(root)) continue;
+      off[root] = V3.zero;
+      final queue = [root];
+      while (queue.isNotEmpty) {
+        final u = queue.removeLast();
+        for (final j in this.joins) {
+          final mine = j.a.uid == u ? j.a : (j.b.uid == u ? j.b : null);
+          if (mine == null) continue;
+          final other = j.other(mine);
+          if (off.containsKey(other.uid)) continue;
+          final pu = this.parts[u]!, po = this.parts[other.uid]!;
+          final gap = k * math.min(partSpan(pu), partSpan(po));
+          off[other.uid] = off[u]! + pu.worldFacing(pu.port(mine.port)) * gap;
+          queue.add(other.uid);
+        }
+      }
+    }
+    return off;
   }
 }

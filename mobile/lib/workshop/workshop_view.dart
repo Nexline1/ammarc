@@ -11,6 +11,7 @@ import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 import 'package:flutter/physics.dart';
 import 'package:flutter/services.dart';
+import 'package:share_plus/share_plus.dart';
 
 import '../brand.dart' as brand;
 import 'assembly.dart';
@@ -22,8 +23,10 @@ import 'parts.dart';
 const _ink = outlineInk;
 
 class WorkshopView extends StatefulWidget {
-  const WorkshopView({super.key, this.arabic = false, this.forPhoto = false});
+  const WorkshopView({super.key, this.arabic = false, this.forPhoto = false, this.recognise});
   final bool arabic;
+  /// Asks Claude which Workshop parts are in his photo: {parts: [{part, size, count, seen}], reply}.
+  final Future<Map<String, dynamic>> Function()? recognise;
   final bool forPhoto; // opened from the picture editor: Done puts the assembly on his photo
   @override
   State<WorkshopView> createState() => _WorkshopViewState();
@@ -63,6 +66,12 @@ class _WorkshopViewState extends State<WorkshopView> with TickerProviderStateMix
 
   // Springs. All start from the value on screen now, so they can be interrupted and re-aimed.
   late final AnimationController _yawAnim = AnimationController.unbounded(vsync: this)..addListener(() => setState(() => yaw = _yawAnim.value));
+  // Exploded view: 0 = together, 1 = every join slid apart. A critically damped spring, about 400 ms.
+  late final AnimationController _explode = AnimationController.unbounded(vsync: this)..addListener(() => setState(() {}));
+  bool exploded = false;
+  bool looking = false; // Recognise is reading his photo
+  int libTab = 0, inspTab = 0; // bottom strip: parts | builds; inspector: overview | specs | ports
+  Map<String, V3> _explodeOff = {};
   late final AnimationController _settle = AnimationController(vsync: this)..addListener(_onSettle);
   Map<String, V3> _settleFrom = {};
   late final AnimationController _flash = AnimationController(vsync: this, duration: const Duration(milliseconds: 420))..addListener(() => setState(() {}));
@@ -106,6 +115,7 @@ class _WorkshopViewState extends State<WorkshopView> with TickerProviderStateMix
     HapticFeedback.selectionClick();
     setState(() {
       guide = b;
+      libTab = 0; // straight to this build's parts
       stepAt = 0;
       asking = false;
       picked = null;
@@ -155,6 +165,7 @@ class _WorkshopViewState extends State<WorkshopView> with TickerProviderStateMix
   void dispose() {
     _yawAnim.dispose();
     _settle.dispose();
+    _explode.dispose();
     _flash.dispose();
     _shake.dispose();
     super.dispose();
@@ -176,6 +187,8 @@ class _WorkshopViewState extends State<WorkshopView> with TickerProviderStateMix
     var v = p.pos;
     final from = _settleFrom[p.uid];
     if (from != null) v = v + (from - p.pos) * (1 - _settle.value);
+    final ex = _explodeOff[p.uid];
+    if (ex != null && _explode.value != 0) v = v + ex * _explode.value;
     if (_shakeUid != null && a.group(_shakeUid!).contains(p.uid)) {
       final k = _shake.value;
       v = v + V3(math.sin(k * math.pi * 6) * (1 - k) * 6 / scale * 2, 0, 0);
@@ -186,6 +199,11 @@ class _WorkshopViewState extends State<WorkshopView> with TickerProviderStateMix
   Offset toScreen(V3 w) => centre + cam.project(w) * scale;
 
   void _snapshot() {
+    if (exploded) {
+      // He is changing the assembly: put it back together first, so nothing is edited in pieces.
+      exploded = false;
+      _explode.value = 0;
+    }
     _undo.add(jsonEncode(a.toJson()));
     if (_undo.length > 60) _undo.removeAt(0);
     _redo.clear();
@@ -444,6 +462,12 @@ class _WorkshopViewState extends State<WorkshopView> with TickerProviderStateMix
   }
 
   // ---------- build ----------
+  // The look follows the reference he picked: warm drafting paper, a quiet technical header, floating controls,
+  // a strip of parts and builds along the bottom, and an inspector with tabs for the selected part.
+
+  static String _cap(String s) => s.isEmpty ? s : s[0].toUpperCase() + s.substring(1);
+
+  static const _signature = {1: 'inspection-door', 2: 'gate-valve', 3: 'ladder', 4: 'chain-hoist', 5: 'grating-panel'};
 
   @override
   Widget build(BuildContext context) {
@@ -452,167 +476,293 @@ class _WorkshopViewState extends State<WorkshopView> with TickerProviderStateMix
     return Directionality(
       textDirection: ar ? TextDirection.rtl : TextDirection.ltr,
       child: Scaffold(
-        backgroundColor: paper,
-        appBar: AppBar(
-          backgroundColor: paper,
-          surfaceTintColor: paper,
-          scrolledUnderElevation: 0,
-          leading: IconButton(tooltip: t('Close', 'إغلاق'), icon: const Icon(Icons.close_rounded, color: _ink), onPressed: () => Navigator.maybePop(context)),
-          title: Text(t('Workshop', 'الورشة'), style: const TextStyle(fontWeight: FontWeight.w700, color: _ink)),
-          actions: [
-            if (widget.forPhoto)
-              Padding(
-                padding: const EdgeInsetsDirectional.only(end: 8),
-                child: FilledButton(
-                  onPressed: a.parts.isEmpty ? null : _toPhoto,
-                  style: FilledButton.styleFrom(backgroundColor: brand.copper, foregroundColor: Colors.white, shape: const StadiumBorder(), padding: const EdgeInsets.symmetric(horizontal: 16), minimumSize: const Size(0, 36)),
-                  child: Text(t('Done', 'تم')),
-                ),
-              ),
-            if (!widget.forPhoto)
-            TextButton.icon(
-              onPressed: _showBuilds,
-              icon: const Icon(Icons.flag_outlined, color: _ink, size: 20),
-              label: Text('${done.length}/5', style: brand.mono(13, weight: 600)),
-            ),
-            IconButton(tooltip: t('Undo', 'تراجع'), onPressed: _undo.isEmpty ? null : () => _restore(_undo, _redo), icon: const Icon(Icons.undo_rounded, color: _ink)),
-            IconButton(tooltip: t('Redo', 'إعادة'), onPressed: _redo.isEmpty ? null : () => _restore(_redo, _undo), icon: const Icon(Icons.redo_rounded, color: _ink)),
-            IconButton(
-              tooltip: t('Turn', 'لف'),
-              onPressed: () => _turnTo(nearestView.next == IsoView.top ? IsoView.frontRight : nearestView.next),
-              icon: const Icon(Icons.threesixty_rounded, color: _ink),
-            ),
-            IconButton(tooltip: t('Top view', 'من فوق'), onPressed: () => _turnTo(IsoView.top), icon: Icon(pitch == math.pi / 2 ? Icons.view_in_ar_rounded : Icons.grid_view_rounded, color: _ink)),
-          ],
-        ),
-        body: Column(children: [
-          Expanded(
-            child: LayoutBuilder(builder: (context, c) {
-              stage = Size(c.maxWidth, c.maxHeight);
-              return DragTarget<String>(
-                onAcceptWithDetails: (d) {
-                  final box = context.findRenderObject() as RenderBox;
-                  addPart(d.data, at: box.globalToLocal(d.offset) + const Offset(40, 40));
-                },
-                builder: (context, _, __) => Stack(children: [
-                  Positioned.fill(
-                    child: Listener(
-                      onPointerDown: (e) => downLocal = e.localPosition,
-                      child: GestureDetector(
-                      behavior: HitTestBehavior.opaque,
-                      onTapUp: _tap,
-                      onLongPressStart: _longPress,
-                      onScaleStart: _start,
-                      onScaleUpdate: _update,
-                      onScaleEnd: _end,
-                      child: CustomPaint(painter: _StagePainter(this)),
-                    ),
-                    ),
-                  ),
-                  if (a.parts.isEmpty && guide == null)
-                    Center(
-                      child: Padding(
-                        padding: const EdgeInsets.all(32),
-                        child: Text(t('Tap or drag a part from the shelf below.\nBring two parts together: green rings snap, red rings say why not.', 'اضغط أو اسحب قطعة من الرف تحت.\nقرّب قطعتين: الحلقات الخضراء تركب، والحمراء تقول ليش لا.'),
-                            textAlign: TextAlign.center, style: TextStyle(color: _ink.withValues(alpha: 0.55), fontSize: 15, height: 1.5)),
-                      ),
-                    ),
-                  if (guide != null) Positioned(top: 8, left: 10, right: 10, child: _card()),
-                  if (pill != null)
-                    Positioned(
-                      top: guide != null ? null : 10, bottom: guide != null ? 34 : null, left: 16, right: 16,
-                      child: Center(
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
-                          decoration: BoxDecoration(color: pillBad ? portBad : _ink, borderRadius: BorderRadius.circular(18), boxShadow: const [BoxShadow(color: Color(0x33000000), blurRadius: 14, offset: Offset(0, 5))]),
-                          child: Row(mainAxisSize: MainAxisSize.min, children: [
-                            Icon(pillBad ? Icons.block_rounded : Icons.check_circle_rounded, color: Colors.white, size: 18),
-                            const SizedBox(width: 8),
-                            Flexible(child: Text(pill!, style: const TextStyle(color: Colors.white, fontSize: 14, height: 1.35, fontWeight: FontWeight.w500))),
-                          ]),
+        backgroundColor: brand.warmPaper,
+        body: SafeArea(
+          bottom: false,
+          child: Column(children: [
+            _header(),
+            Expanded(
+              child: LayoutBuilder(builder: (context, c) {
+                stage = Size(c.maxWidth, c.maxHeight);
+                return DragTarget<String>(
+                  onAcceptWithDetails: (d) {
+                    final box = context.findRenderObject() as RenderBox;
+                    addPart(d.data, at: box.globalToLocal(d.offset) + const Offset(40, 40));
+                  },
+                  builder: (context, _, __) => Stack(children: [
+                    Positioned.fill(
+                      child: Listener(
+                        onPointerDown: (e) => downLocal = e.localPosition,
+                        child: GestureDetector(
+                          behavior: HitTestBehavior.opaque,
+                          onTapUp: _tap,
+                          onLongPressStart: _longPress,
+                          onScaleStart: _start,
+                          onScaleUpdate: _update,
+                          onScaleEnd: _end,
+                          child: CustomPaint(painter: _StagePainter(this)),
                         ),
                       ),
                     ),
-                  Positioned(
-                    left: 12, bottom: 10,
-                    child: Text(pitch == math.pi / 2 ? t('Top', 'من فوق') : (ar ? nearestView.labelAr : nearestView.label), style: TextStyle(color: _ink.withValues(alpha: 0.55), fontWeight: FontWeight.w600)),
-                  ),
-                ]),
-              );
-            }),
-          ),
-          AnimatedSize(
-            duration: const Duration(milliseconds: 220),
-            curve: Curves.easeOutCubic,
-            child: sel != null ? _partBar(sel) : _shelf(),
-          ),
-        ]),
+                    if (a.parts.isEmpty && guide == null) _empty(),
+                    if (guide != null) Positioned(top: 10, left: 12, right: 12, child: _card()),
+                    if (pill != null)
+                      Positioned(
+                        top: guide != null ? null : 14, bottom: guide != null ? 74 : null, left: 16, right: 16,
+                        child: Center(
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
+                            decoration: BoxDecoration(color: pillBad ? portBad : brand.graphite, borderRadius: BorderRadius.circular(18), boxShadow: const [BoxShadow(color: Color(0x33000000), blurRadius: 14, offset: Offset(0, 5))]),
+                            child: Row(mainAxisSize: MainAxisSize.min, children: [
+                              Icon(pillBad ? Icons.block_rounded : Icons.check_circle_rounded, color: Colors.white, size: 18),
+                              const SizedBox(width: 8),
+                              Flexible(child: Text(pill!, style: brand.ui(14, weight: 500, color: Colors.white, height: 1.35))),
+                            ]),
+                          ),
+                        ),
+                      ),
+                    Positioned(left: 0, right: 0, bottom: 14, child: Center(child: _controls())),
+                  ]),
+                );
+              }),
+            ),
+            AnimatedSize(
+              duration: const Duration(milliseconds: 240),
+              curve: Curves.easeOutCubic,
+              alignment: Alignment.topCenter,
+              child: sel != null ? _inspector(sel) : _library(),
+            ),
+          ]),
+        ),
       ),
     );
   }
 
-  Widget _shelf() => Container(
-        height: 118,
-        decoration: const BoxDecoration(color: Color(0xFFFBF7EC), border: Border(top: BorderSide(color: paperGrid, width: 1.5))),
-        child: ListView(
-          scrollDirection: Axis.horizontal,
-          padding: const EdgeInsets.fromLTRB(10, 10, 10, 10),
-          children: [
-            for (final p in guide == null ? parts : [for (final (id, _) in guide!.parts) partById(id)])
-              Draggable<String>(
-                data: p.id,
-                feedback: SizedBox(width: 90, height: 90, child: CustomPaint(painter: PartPainter(p.build(p.defaultSize), IsoView.frontRight))),
-                childWhenDragging: Opacity(opacity: 0.35, child: _shelfItem(p)),
-                child: GestureDetector(onTap: () => addPart(p.id), child: _shelfItem(p)),
-              ),
-          ],
-        ),
-      );
-
-  Widget _shelfItem(PartDef p) => Container(
-        width: 86,
-        margin: const EdgeInsets.symmetric(horizontal: 4),
-        decoration: BoxDecoration(color: paper, borderRadius: BorderRadius.circular(14), border: Border.all(color: paperGrid, width: 1.5)),
-        child: Column(children: [
-          Expanded(child: Padding(padding: const EdgeInsets.all(8), child: CustomPaint(size: Size.infinite, painter: PartPainter(p.build(p.defaultSize), IsoView.frontRight)))),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(4, 0, 4, 7),
-            child: Text(ar ? p.ar : p.en, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: _ink)),
+  Widget _header() => Container(
+        padding: const EdgeInsetsDirectional.fromSTEB(4, 8, 12, 10),
+        decoration: const BoxDecoration(color: brand.warmPaper, border: Border(bottom: BorderSide(color: brand.paperLine, width: 1.5))),
+        child: Row(children: [
+          IconButton(tooltip: t('Close', 'إغلاق'), icon: const Icon(Icons.close_rounded, color: brand.graphite), onPressed: () => Navigator.maybePop(context)),
+          const brand.SnapMark(size: 34),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+              Text(t('WORKSHOP', 'الورشة'), maxLines: 1, style: brand.display(18, weight: 700).copyWith(letterSpacing: ar ? 0 : 2.2)),
+              const SizedBox(height: 2),
+              Text(t('MARK · BUILD · PREVIEW', 'علّم · ركّب · شوف'), maxLines: 1, overflow: TextOverflow.fade, softWrap: false, style: brand.mono(9.5, weight: 500, color: brand.graphiteSoft).copyWith(letterSpacing: ar ? 0 : 1.6)),
+            ]),
           ),
+          if (widget.forPhoto)
+            FilledButton(
+              onPressed: a.parts.isEmpty ? null : _toPhoto,
+              style: FilledButton.styleFrom(backgroundColor: brand.copper, foregroundColor: Colors.white, disabledBackgroundColor: brand.paperLine, shape: const StadiumBorder(), padding: const EdgeInsets.symmetric(horizontal: 18), minimumSize: const Size(0, 38)),
+              child: Text(t('Put on photo', 'على الصورة'), style: brand.ui(14, weight: 600, color: a.parts.isEmpty ? brand.aluminiumGrey : Colors.white)),
+            )
+          else
+            InkWell(
+              onTap: _showBuilds,
+              borderRadius: BorderRadius.circular(12),
+              child: Container(
+                padding: const EdgeInsets.fromLTRB(10, 7, 10, 8),
+                decoration: BoxDecoration(border: Border.all(color: brand.paperLine, width: 1.5), borderRadius: BorderRadius.circular(12)),
+                child: Row(mainAxisSize: MainAxisSize.min, children: [
+                  const Icon(Icons.menu_book_rounded, size: 18, color: brand.graphite),
+                  const SizedBox(width: 8),
+                  Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+                    Text(t('BUILDS', 'تركيبات'), style: brand.mono(9, weight: 700).copyWith(letterSpacing: 1.2)),
+                    const SizedBox(height: 4),
+                    SizedBox(
+                      width: 58, height: 4,
+                      child: ClipRRect(
+                        borderRadius: BorderRadius.circular(2),
+                        child: LinearProgressIndicator(value: done.length / 5, backgroundColor: brand.paperLine, valueColor: const AlwaysStoppedAnimation(brand.copper)),
+                      ),
+                    ),
+                  ]),
+                  const SizedBox(width: 8),
+                  Text('${done.length}/5', style: brand.mono(12.5, weight: 700)),
+                ]),
+              ),
+            ),
         ]),
       );
 
-  Widget _partBar(Placed p) {
+  Widget _empty() => Center(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(32, 32, 32, 90),
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            if (widget.recognise != null) ...[
+              FilledButton.icon(
+                onPressed: looking ? null : _fromPhoto,
+                style: FilledButton.styleFrom(backgroundColor: brand.copper, foregroundColor: Colors.white, disabledBackgroundColor: brand.copper.withValues(alpha: 0.7), shape: const StadiumBorder(), padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14)),
+                icon: looking ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white)) : const Icon(Icons.document_scanner_outlined),
+                label: Text(looking ? t('Looking at your photo…', 'أشوف صورتك…') : t('Start from my photo', 'ابدأ من صورتي'), style: brand.ui(15.5, weight: 600, color: Colors.white)),
+              ),
+              const SizedBox(height: 18),
+            ],
+            Text(t('Tap or drag a part from below.', 'اضغط أو اسحب قطعة من تحت.'), textAlign: TextAlign.center, style: brand.display(17, weight: 600)),
+            const SizedBox(height: 6),
+            Text(t('Bring two parts together: green rings snap,\nred rings say why not.', 'قرّب قطعتين: الحلقات الخضراء تركب،\nوالحمراء تقول ليش لا.'), textAlign: TextAlign.center, style: brand.ui(14, color: brand.graphiteSoft, height: 1.45)),
+          ]),
+        ),
+      );
+
+  /// The floating control pill over the paper: undo, redo, turn, top view, explode (and share while exploded).
+  Widget _controls() {
+    Widget b(IconData i, String tip, VoidCallback? on, {bool hot = false}) => IconButton(
+          tooltip: tip,
+          onPressed: on,
+          visualDensity: VisualDensity.compact,
+          icon: Icon(i, size: 21, color: on == null ? brand.aluminiumGrey : (hot ? brand.copper : brand.graphite)),
+        );
+    Widget gap() => Container(width: 1, height: 22, color: brand.paperLine, margin: const EdgeInsets.symmetric(horizontal: 2));
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+      decoration: BoxDecoration(
+        color: const Color(0xFFFBF8F0),
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: brand.paperLine, width: 1.5),
+        boxShadow: const [BoxShadow(color: Color(0x1A3A2A14), blurRadius: 18, offset: Offset(0, 6))],
+      ),
+      child: Row(mainAxisSize: MainAxisSize.min, children: [
+        b(Icons.undo_rounded, t('Undo', 'تراجع'), _undo.isEmpty ? null : () => _restore(_undo, _redo)),
+        b(Icons.redo_rounded, t('Redo', 'إعادة'), _redo.isEmpty ? null : () => _restore(_redo, _undo)),
+        gap(),
+        b(Icons.threesixty_rounded, t('Turn', 'لف'), () => _turnTo(nearestView.next == IsoView.top ? IsoView.frontRight : nearestView.next)),
+        b(pitch == math.pi / 2 ? Icons.view_in_ar_rounded : Icons.grid_view_rounded, t('Top view', 'من فوق'), () => _turnTo(IsoView.top)),
+        gap(),
+        b(exploded ? Icons.unfold_less_rounded : Icons.open_in_full_rounded, exploded ? t('Put back together', 'رجّعها') : t('Explode', 'فكّك'), a.joins.isEmpty ? null : toggleExplode, hot: exploded),
+        if (exploded) b(Icons.ios_share_rounded, t('Share', 'مشاركة'), shareExploded),
+      ]),
+    );
+  }
+
+  /// Bottom strip: the parts to build with, or the five guided builds.
+  Widget _library() {
+    Widget tab(int i, String label) => InkWell(
+          onTap: () {
+            HapticFeedback.selectionClick();
+            setState(() => libTab = i);
+          },
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(4, 8, 14, 6),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(label, style: brand.mono(11, weight: 700, color: libTab == i ? brand.graphite : brand.aluminiumGrey).copyWith(letterSpacing: 1.4)),
+              const SizedBox(height: 4),
+              AnimatedContainer(duration: const Duration(milliseconds: 200), height: 2, width: libTab == i ? 28 : 0, color: brand.copper),
+            ]),
+          ),
+        );
+    return Container(
+      decoration: const BoxDecoration(color: Color(0xFFF8F3E7), border: Border(top: BorderSide(color: brand.paperLine, width: 1.5))),
+      padding: EdgeInsets.only(bottom: MediaQuery.paddingOf(context).bottom),
+      child: Column(mainAxisSize: MainAxisSize.min, children: [
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 12),
+          child: Row(children: [
+            tab(0, t('PARTS', 'القطع')),
+            tab(1, t('BUILDS', 'التركيبات')),
+            const Spacer(),
+            Text(libTab == 0 ? '${(guide == null ? parts : guide!.parts).length}' : '${done.length}/5', style: brand.mono(11, color: brand.graphiteSoft)),
+          ]),
+        ),
+        SizedBox(
+          height: 112,
+          child: ListView(
+            scrollDirection: Axis.horizontal,
+            padding: const EdgeInsets.fromLTRB(10, 2, 10, 12),
+            children: libTab == 0
+                ? [
+                    for (final p in guide == null ? parts : [for (final (id, _) in guide!.parts) partById(id)])
+                      Draggable<String>(
+                        data: p.id,
+                        feedback: SizedBox(width: 90, height: 90, child: CustomPaint(painter: PartPainter(p.build(p.defaultSize), IsoView.frontRight))),
+                        childWhenDragging: Opacity(opacity: 0.35, child: _tile(p.id, ar ? p.ar : p.en)),
+                        child: GestureDetector(onTap: () => addPart(p.id), child: _tile(p.id, ar ? p.ar : p.en)),
+                      ),
+                  ]
+                : [
+                    for (final b in builds)
+                      GestureDetector(
+                        onTap: () => startBuild(b),
+                        child: _tile(_signature[b.n]!, '${b.n}. ${ar ? b.ar : b.en}', width: 132, ticked: done.contains(b.n), on: guide?.n == b.n),
+                      ),
+                  ],
+          ),
+        ),
+      ]),
+    );
+  }
+
+  Widget _tile(String partId, String label, {double width = 88, bool ticked = false, bool on = false}) {
+    final p = partById(partId);
+    return Container(
+      width: width,
+      margin: const EdgeInsets.symmetric(horizontal: 4),
+      decoration: BoxDecoration(
+        color: const Color(0xFFFBF8F0),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: on ? brand.copper : brand.paperLine, width: on ? 2 : 1.5),
+      ),
+      child: Stack(children: [
+        Column(children: [
+          Expanded(child: Padding(padding: const EdgeInsets.fromLTRB(10, 8, 10, 2), child: CustomPaint(size: Size.infinite, painter: PartPainter(p.build(p.defaultSize), IsoView.frontRight)))),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(6, 0, 6, 8),
+            child: Text(label, maxLines: width > 100 ? 2 : 1, overflow: TextOverflow.ellipsis, textAlign: TextAlign.center, style: brand.ui(11, weight: 600, height: 1.2)),
+          ),
+        ]),
+        if (ticked)
+          const PositionedDirectional(
+            top: 6, end: 6,
+            child: CircleAvatar(radius: 9, backgroundColor: brand.copper, child: Icon(Icons.check_rounded, size: 13, color: Colors.white)),
+          ),
+      ]),
+    );
+  }
+
+  /// The selected part: name, then OVERVIEW / SPECS / PORTS, then its actions.
+  Widget _inspector(Placed p) {
     final sizes = p.def.sizes.length > 1 ? p.def.sizes : const <String>[];
     final allowed = a.allowedSizes(p.uid);
+    Widget tab(int i, String label) => InkWell(
+          onTap: () {
+            HapticFeedback.selectionClick();
+            setState(() => inspTab = i);
+          },
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(0, 6, 16, 6),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(label, style: brand.mono(10.5, weight: 700, color: inspTab == i ? brand.graphite : brand.aluminiumGrey).copyWith(letterSpacing: 1.3)),
+              const SizedBox(height: 4),
+              AnimatedContainer(duration: const Duration(milliseconds: 200), height: 2, width: inspTab == i ? 24 : 0, color: brand.copper),
+            ]),
+          ),
+        );
     Widget act(IconData i, String label, VoidCallback on) => Expanded(
           child: InkWell(
-            borderRadius: BorderRadius.circular(14),
+            borderRadius: BorderRadius.circular(12),
             onTap: () {
               HapticFeedback.selectionClick();
               on();
             },
             child: Padding(
               padding: const EdgeInsets.symmetric(vertical: 8),
-              child: Column(mainAxisSize: MainAxisSize.min, children: [Icon(i, color: _ink, size: 23), const SizedBox(height: 3), Text(label, style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600, color: _ink))]),
+              child: Column(mainAxisSize: MainAxisSize.min, children: [Icon(i, color: brand.graphite, size: 22), const SizedBox(height: 3), Text(label, style: brand.ui(11.5, weight: 600))]),
             ),
           ),
         );
-    return Container(
-      decoration: const BoxDecoration(color: Color(0xFFFBF7EC), border: Border(top: BorderSide(color: paperGrid, width: 1.5))),
-      padding: const EdgeInsets.fromLTRB(12, 10, 12, 6),
-      child: Column(mainAxisSize: MainAxisSize.min, children: [
-        Row(children: [
-          Expanded(child: Text('${ar ? p.def.ar : p.def.en} · ${p.def.label(p.size)}', maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w700, color: _ink))),
-          TextButton(onPressed: () => setState(() => selected = null), child: Text(t('Done', 'تم'), style: const TextStyle(color: _ink, fontWeight: FontWeight.w700))),
-        ]),
-        if (sizes.isNotEmpty)
-          Padding(
-            padding: const EdgeInsets.only(bottom: 4),
-            child: Wrap(spacing: 8, children: [
+    final joined = p.ports.where((x) => !a.isFree(End(p.uid, x.id))).length;
+    final body = switch (inspTab) {
+      0 => Text('${_cap(partMaterial[p.partId] ?? 'steel')}. ${t('$joined of ${p.ports.length} joints connected.', '$joined من ${p.ports.length} وصلات مركبة.')}', style: brand.ui(13.5, color: brand.graphiteSoft, height: 1.45)),
+      1 => Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+          Text(p.def.label(p.size), style: brand.mono(13, weight: 600)),
+          if (sizes.isNotEmpty) ...[
+            const SizedBox(height: 8),
+            Wrap(spacing: 8, runSpacing: 6, crossAxisAlignment: WrapCrossAlignment.center, children: [
               for (final s in sizes)
                 ChoiceChip(
-                  label: Text(s),
+                  label: Text(s, style: brand.mono(12.5, weight: 600, color: p.size == s ? brand.warmPaper : brand.graphite)),
                   selected: p.size == s,
                   onSelected: allowed.contains(s)
                       ? (_) {
@@ -621,16 +771,41 @@ class _WorkshopViewState extends State<WorkshopView> with TickerProviderStateMix
                           setState(() => p.size = s);
                         }
                       : null,
-                  selectedColor: _ink,
-                  labelStyle: TextStyle(color: p.size == s ? paper : _ink, fontWeight: FontWeight.w600),
-                  backgroundColor: paper,
-                  side: const BorderSide(color: paperGrid),
+                  selectedColor: brand.graphite,
+                  backgroundColor: brand.warmPaper,
+                  side: const BorderSide(color: brand.paperLine, width: 1.5),
                   showCheckmark: false,
                 ),
-              if (allowed.length == 1 && sizes.length > 1)
-                Padding(padding: const EdgeInsets.only(top: 8), child: Text(t('Unjoin it to change size', 'افصلها عشان تغيّر المقاس'), style: TextStyle(fontSize: 12, color: _ink.withValues(alpha: 0.55)))),
+              if (allowed.length == 1 && sizes.length > 1) Text(t('Unjoin it to change size', 'افصلها عشان تغيّر المقاس'), style: brand.ui(12, color: brand.graphiteSoft)),
             ]),
-          ),
+          ],
+        ]),
+      _ => Wrap(spacing: 8, runSpacing: 6, children: [
+          for (final x in p.ports)
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
+              decoration: BoxDecoration(borderRadius: BorderRadius.circular(8), border: Border.all(color: brand.paperLine, width: 1.5)),
+              child: Row(mainAxisSize: MainAxisSize.min, children: [
+                Icon(Icons.circle, size: 8, color: a.isFree(End(p.uid, x.id)) ? brand.aluminiumGrey : brand.copper),
+                const SizedBox(width: 6),
+                Text('${x.type.label} · ${x.size}', style: brand.mono(11.5)),
+              ]),
+            ),
+        ]),
+    };
+    return Container(
+      decoration: const BoxDecoration(color: Color(0xFFF8F3E7), border: Border(top: BorderSide(color: brand.paperLine, width: 1.5))),
+      padding: EdgeInsets.fromLTRB(16, 10, 8, 4 + MediaQuery.paddingOf(context).bottom),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+        Row(children: [
+          Expanded(child: Text(ar ? p.def.ar : p.def.en, maxLines: 1, overflow: TextOverflow.ellipsis, style: brand.display(19, weight: 650))),
+          IconButton(tooltip: t('Close', 'إغلاق'), visualDensity: VisualDensity.compact, onPressed: () => setState(() => selected = null), icon: const Icon(Icons.keyboard_arrow_down_rounded, color: brand.graphite)),
+        ]),
+        Row(children: [tab(0, t('OVERVIEW', 'نظرة')), tab(1, t('SPECS', 'المقاسات')), tab(2, t('PORTS', 'الوصلات'))]),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(0, 6, 8, 6),
+          child: AnimatedSwitcher(duration: const Duration(milliseconds: 180), child: KeyedSubtree(key: ValueKey(inspTab), child: Align(alignment: AlignmentDirectional.centerStart, child: body))),
+        ),
         Row(children: [
           act(Icons.rotate_90_degrees_cw_rounded, t('Rotate 90°', 'لف ٩٠°'), () {
             _snapshot();
@@ -659,17 +834,44 @@ class _StagePainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
-    // Engineering paper: a 24 px grid with a stronger line every 5.
-    final grid = Paint()..color = paperGrid.withValues(alpha: 0.55);
+    // Drafting paper (the reference look): a fine 12 px grid, a stronger line every 5 squares, a ruled frame,
+    // and a small title block with the view and what one big square measures.
+    final minor = Paint()
+      ..color = const Color(0xFFE9E0CB)
+      ..strokeWidth = 0.7;
     final major = Paint()
-      ..color = paperGrid
+      ..color = const Color(0xFFDDD1B6)
+      ..strokeWidth = 1.1;
+    for (var x = 0.0, i = 0; x < size.width; x += 12, i++) {
+      canvas.drawLine(Offset(x, 0), Offset(x, size.height), i % 5 == 0 ? major : minor);
+    }
+    for (var y = 0.0, i = 0; y < size.height; y += 12, i++) {
+      canvas.drawLine(Offset(0, y), Offset(size.width, y), i % 5 == 0 ? major : minor);
+    }
+    const inset = 10.0;
+    final frame = Rect.fromLTRB(inset, inset, size.width - inset, size.height - inset);
+    final ink = Paint()
+      ..color = const Color(0xFFC9BB9C)
+      ..style = PaintingStyle.stroke
       ..strokeWidth = 1.2;
-    for (var x = 0.0, i = 0; x < size.width; x += 24, i++) {
-      canvas.drawLine(Offset(x, 0), Offset(x, size.height), i % 5 == 0 ? major : grid);
+    canvas.drawRRect(RRect.fromRectAndRadius(frame, const Radius.circular(6)), ink);
+    for (var x = inset + 12, i = 1; x < frame.right - 6; x += 12, i++) {
+      final l = i % 5 == 0 ? 7.0 : 3.5;
+      canvas.drawLine(Offset(x, frame.top), Offset(x, frame.top + l), ink);
+      canvas.drawLine(Offset(x, frame.bottom), Offset(x, frame.bottom - l), ink);
     }
-    for (var y = 0.0, i = 0; y < size.height; y += 24, i++) {
-      canvas.drawLine(Offset(0, y), Offset(size.width, y), i % 5 == 0 ? major : grid);
+    for (var y = inset + 12, i = 1; y < frame.bottom - 6; y += 12, i++) {
+      final l = i % 5 == 0 ? 7.0 : 3.5;
+      canvas.drawLine(Offset(frame.left, y), Offset(frame.left + l, y), ink);
+      canvas.drawLine(Offset(frame.right, y), Offset(frame.right - l, y), ink);
     }
+    final view = s.pitch == math.pi / 2 ? (s.ar ? 'من فوق' : 'TOP') : (s.ar ? s.nearestView.labelAr : s.nearestView.label.toUpperCase());
+    final cm = (60 / s.scale).round();
+    final tp = TextPainter(
+      text: TextSpan(text: '$view   ▢ = $cm cm', style: brand.mono(10, weight: 600, color: const Color(0xFF8A8172)).copyWith(letterSpacing: 1)),
+      textDirection: s.ar ? TextDirection.rtl : TextDirection.ltr,
+    )..layout();
+    tp.paint(canvas, Offset(frame.left + 14, frame.top + 12));
 
     final cam = s.cam;
     // Per part, far to near (then per face inside each part, in Mesh.paint).
@@ -683,6 +885,8 @@ class _StagePainter extends CustomPainter {
         _dashed(canvas, RRect.fromRectAndRadius(r, const Radius.circular(10)), const Color(0xFFE8743A)); // copper: the selection
       }
     }
+
+    if (s._explode.value > 0.02) drawJointLines(canvas, s.a, s._shown, (v) => s.toScreen(v));
 
     // Port rings: free ports of what's being dragged (or selected), the candidate pair in green or red,
     // and joined ports as small dark dots.
@@ -827,17 +1031,14 @@ extension on _WorkshopViewState {
             child: Icon(ok ? Icons.check_circle_rounded : Icons.radio_button_unchecked_rounded, key: ValueKey(ok), color: ok ? brand.copper : brand.aluminiumGrey, size: 22),
           ),
           const SizedBox(width: 10),
-          Expanded(child: Text(ar ? b.steps[stepAt].ar : b.steps[stepAt].en, style: brand.ui(15.5, weight: 500, height: 1.4))),
-        ]),
-        const SizedBox(height: 10),
-        Align(
-          alignment: AlignmentDirectional.centerEnd,
-          child: FilledButton(
+          Expanded(child: Text(ar ? b.steps[stepAt].ar : b.steps[stepAt].en, style: brand.ui(15, weight: 500, height: 1.4))),
+          const SizedBox(width: 10),
+          FilledButton(
             onPressed: ok ? nextStep : null,
-            style: FilledButton.styleFrom(backgroundColor: brand.copper, disabledBackgroundColor: brand.paperLine, foregroundColor: Colors.white, disabledForegroundColor: brand.aluminiumGrey, shape: const StadiumBorder(), minimumSize: const Size(96, 40)),
-            child: Text(stepAt == total - 1 ? t('Check', 'تحقق') : t('Next', 'التالي'), style: brand.ui(14.5, weight: 600, color: ok ? Colors.white : brand.aluminiumGrey)),
+            style: FilledButton.styleFrom(backgroundColor: brand.copper, disabledBackgroundColor: brand.paperLine, foregroundColor: Colors.white, disabledForegroundColor: brand.aluminiumGrey, shape: const StadiumBorder(), minimumSize: const Size(76, 38), padding: const EdgeInsets.symmetric(horizontal: 14)),
+            child: Text(stepAt == total - 1 ? t('Check', 'تحقق') : t('Next', 'التالي'), style: brand.ui(14, weight: 600, color: ok ? Colors.white : brand.aluminiumGrey)),
           ),
-        ),
+        ]),
       ]);
     } else {
       final q = b.check;
@@ -917,10 +1118,17 @@ extension on _WorkshopViewState {
 extension on _WorkshopViewState {
   /// Done from the photo: the whole assembly at the angle he left it, on transparent, plus its description.
   Future<void> _toPhoto() async {
+    final (png, r) = await _renderPng();
+    HapticFeedback.mediumImpact();
+    if (mounted) Navigator.pop(context, WorkshopResult(png, a.describe(), [r.width, r.height]));
+  }
+
+  /// The whole assembly as drawn now (exploded or not), on transparent; also its size in cm.
+  Future<(Uint8List, Rect)> _renderPng() async {
     final cam = this.cam;
     Rect? box;
     for (final p in a.parts.values) {
-      final o = cam.project(p.pos);
+      final o = cam.project(_shown(p));
       final b = meshOf(p).projectedBounds(cam).shift(o);
       box = box == null ? b : box.expandToInclude(b);
     }
@@ -931,11 +1139,79 @@ extension on _WorkshopViewState {
     final c = Canvas(rec);
     final order = a.parts.values.toList()..sort((x, y) => _depth(x).compareTo(_depth(y)));
     for (final p in order) {
-      meshOf(p).paint(c, cam, origin: (cam.project(p.pos) - r.topLeft) * k, scale: k);
+      meshOf(p).paint(c, cam, origin: (cam.project(_shown(p)) - r.topLeft) * k, scale: k);
     }
+    if (_explode.value > 0.02) drawJointLines(c, a, _shown, (v) => (cam.project(v) - r.topLeft) * k);
     final img = await rec.endRecording().toImage(w, h);
-    final png = (await img.toByteData(format: ui.ImageByteFormat.png))!.buffer.asUint8List();
-    HapticFeedback.mediumImpact();
-    if (mounted) Navigator.pop(context, WorkshopResult(png, a.describe(), [r.width, r.height]));
+    return ((await img.toByteData(format: ui.ImageByteFormat.png))!.buffer.asUint8List(), r);
+  }
+
+  /// Recognise: the parts Claude sees in his photo go onto the stage, ready for him to join and change.
+  Future<void> _fromPhoto() async {
+    _set(() => looking = true);
+    try {
+      final r = await widget.recognise!();
+      for (final item in (r['parts'] as List).cast<Map<String, dynamic>>()) {
+        final id = item['part'] as String, size = item['size'] as String;
+        for (var i = 0; i < (item['count'] as num).toInt(); i++) {
+          addPart(id);
+          final p = a.parts[selected]!;
+          if (size != 'default' && p.def.sizes.contains(size)) p.size = size;
+        }
+      }
+      _set(() => selected = null);
+      HapticFeedback.mediumImpact();
+      _say(r['reply'] as String);
+    } catch (e) {
+      _say(t('Could not read the photo. Try again.', 'ما قدرت أقرأ الصورة. حاول مرة ثانية.'), bad: true);
+    } finally {
+      if (mounted) _set(() => looking = false);
+    }
+  }
+
+  void toggleExplode() {
+    HapticFeedback.selectionClick();
+    _set(() {
+      exploded = !exploded;
+      selected = null;
+      if (exploded) _explodeOff = a.explodeOffsets();
+    });
+    _explode.animateWith(SpringSimulation(const SpringDescription(mass: 1, stiffness: 225, damping: 30), _explode.value, exploded ? 1 : 0, _explode.velocity));
+    // Once it has settled apart, keep the picture so the chat's Share sheet can offer it.
+    if (exploded) {
+      Future.delayed(const Duration(milliseconds: 500), () async {
+        if (mounted && exploded) lastExploded = (await _renderPng()).$1;
+      });
+    }
+  }
+
+  /// The exploded picture, for his supervisor.
+  Future<void> shareExploded() async {
+    final (png, _) = await _renderPng();
+    lastExploded = png;
+    await SharePlus.instance.share(ShareParams(files: [XFile.fromData(png, mimeType: 'image/png', name: 'assembly-exploded.png')], fileNameOverrides: ['assembly-exploded.png']));
+  }
+}
+
+
+/// The last exploded picture he made, so the chat's Share sheet can offer it too.
+Uint8List? lastExploded;
+
+/// Thin dashed lines between the two ports of every join: where the parts meet when put back together.
+void drawJointLines(Canvas canvas, Assembly a, V3 Function(Placed) shown, Offset Function(V3) toScreen) {
+  final paint = Paint()
+    ..color = outlineInk.withValues(alpha: 0.7)
+    ..style = PaintingStyle.stroke
+    ..strokeWidth = 1.2;
+  for (final j in a.joins) {
+    final pa = a.parts[j.a.uid]!, pb = a.parts[j.b.uid]!;
+    final p0 = toScreen(shown(pa) + pa.port(j.a.port).pos.turn(pa.turns)), p1 = toScreen(shown(pb) + pb.port(j.b.port).pos.turn(pb.turns));
+    final d = p1 - p0, len = d.distance;
+    if (len < 2) continue;
+    for (var t = 0.0; t < len; t += 8) {
+      canvas.drawLine(p0 + d * (t / len), p0 + d * (math.min(t + 4, len) / len), paint);
+    }
+    canvas.drawCircle(p0, 2.5, Paint()..color = brand.copper);
+    canvas.drawCircle(p1, 2.5, Paint()..color = brand.copper);
   }
 }

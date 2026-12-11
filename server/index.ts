@@ -3,7 +3,7 @@ import { createHmac, timingSafeEqual } from 'node:crypto';
 import path from 'node:path';
 import express, { type NextFunction, type Request, type Response } from 'express';
 import { z } from 'zod';
-import { CheckRequest, CutoutRequest, EmailRequest, Memory, PitchRequest, Plan, Project, RenderRequest, TurnRequest, BRAND } from '../shared/types.ts';
+import { CheckRequest, CutoutRequest, RecogniseRequest, EmailRequest, Memory, PitchRequest, Plan, Project, RenderRequest, TurnRequest, BRAND } from '../shared/types.ts';
 import { compilePrompt } from './compile.ts';
 import * as store from './store.ts';
 import * as mock from './mock.ts';
@@ -166,6 +166,13 @@ app.post('/api/cutout', rate, json, async (req, res) => {
   if (!images) return res.status(409).json({ error: 'demo' }); // demo mode: the client falls back to the lasso
   spend('images');
   res.json({ b64: await images.cutout(c.image, c.size) });
+});
+
+// His photo -> the Workshop parts it shows.
+app.post('/api/recognise', rate, json, async (req, res) => {
+  const r = body(RecogniseRequest, req);
+  spend('claude');
+  res.json(claude ? await claude.recogniseParts(r.image, r.lang) : mock.mockRecognise(r.lang));
 });
 
 // The element library for the native app (the website bundles the same list).
