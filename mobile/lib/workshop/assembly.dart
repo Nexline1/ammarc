@@ -262,3 +262,73 @@ String? _pairRule(Placed pa, Port a, Placed pb, Port b) {
       return null;
   }
 }
+
+// ---------- the assembly as words, for the photo (Step 6) ----------
+const _material = {
+  'pipe-straight': 'galvanised steel pipe',
+  'pipe-elbow-90': 'galvanised steel 90° elbow',
+  'flange-pair': 'steel flange pair (PN16), bolted',
+  'gate-valve': 'cast-steel gate valve with handwheel',
+  'duct-straight': 'galvanised sheet-steel duct',
+  'duct-elbow': 'galvanised sheet-steel duct elbow',
+  'inspection-door': 'galvanised steel inspection door with a small glass window',
+  'grating-panel': 'galvanised steel floor grating',
+  'handrail-section': 'safety-yellow steel handrail with knee rail and toe board',
+  'handrail-post': 'safety-yellow steel handrail post',
+  'ladder': 'galvanised steel fixed ladder',
+  'chain-hoist': 'yellow 1 t chain hoist',
+  'beam-trolley': 'steel HEB200 runway beam with a trolley',
+  'steel-tank': 'steel tank with lifting lugs',
+};
+
+String _how(PortType a, PortType b) {
+  final t = {a, b};
+  if (t.length == 1 && a == PortType.pipeEnd) return 'welded';
+  if (t.contains(PortType.flangeFace)) return t.contains(PortType.pipeEnd) ? 'welded' : 'bolted';
+  if (t.contains(PortType.ductOpening) && t.length == 1) return 'flanged and bolted';
+  if (t.contains(PortType.hook)) return 'hung';
+  return 'fitted';
+}
+
+extension Describe on Assembly {
+  /// Overall size, cm: [width x, height y, depth z], from the parts' real geometry.
+  List<double> extent() {
+    double? x0, x1, y0, y1, z0, z1;
+    for (final p in this.parts.values) {
+      for (final f in p.def.build(p.size).faces) {
+        for (final q in f.pts) {
+          final w = p.pos + q.turn(p.turns);
+          x0 = math.min(x0 ?? w.x, w.x); x1 = math.max(x1 ?? w.x, w.x);
+          y0 = math.min(y0 ?? w.y, w.y); y1 = math.max(y1 ?? w.y, w.y);
+          z0 = math.min(z0 ?? w.z, w.z); z1 = math.max(z1 ?? w.z, w.z);
+        }
+      }
+    }
+    if (x0 == null) return [0, 0, 0];
+    return [x1! - x0, y1! - y0!, z1! - z0!];
+  }
+
+  /// Every part with its real size and material, then every join, then the overall size.
+  String describe() {
+    final names = <String, String>{};
+    final count = <String, int>{};
+    for (final p in this.parts.values) {
+      final n = (count[p.partId] = (count[p.partId] ?? 0) + 1);
+      final many = this.parts.values.where((x) => x.partId == p.partId).length > 1;
+      names[p.uid] = '${p.def.en.toLowerCase()}${many ? ' $n' : ''}';
+    }
+    final lines = <String>['Parts:'];
+    for (final p in this.parts.values) {
+      lines.add('- ${names[p.uid]}: ${p.def.label(p.size)}, ${_material[p.partId] ?? 'steel'}');
+    }
+    if (this.joins.isNotEmpty) lines.add('Joins:');
+    for (final j in this.joins) {
+      final pa = this.parts[j.a.uid]!, pb = this.parts[j.b.uid]!;
+      final ta = pa.port(j.a.port).type, tb = pb.port(j.b.port).type;
+      lines.add('- ${names[pa.uid]} ${ta.label} to ${names[pb.uid]} ${tb.label}, ${_how(ta, tb)}');
+    }
+    final e = extent();
+    lines.add('Overall: ${e[0].round()} cm wide (x) × ${e[1].round()} cm high × ${e[2].round()} cm deep (z).');
+    return lines.join('\n');
+  }
+}

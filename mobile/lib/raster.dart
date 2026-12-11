@@ -211,11 +211,36 @@ void paintArt(Canvas c, Art a, Rect dst) {
   c.restore();
 }
 
+/// Projective map from the unit square onto [q] (TL, TR, BR, BL), as a canvas matrix (Heckbert's square-to-quad).
+Float64List squareToQuad(List<Offset> q) {
+  final (x0, y0, x1, y1, x2, y2, x3, y3) = (q[0].dx, q[0].dy, q[1].dx, q[1].dy, q[2].dx, q[2].dy, q[3].dx, q[3].dy);
+  final dx3 = x0 - x1 + x2 - x3, dy3 = y0 - y1 + y2 - y3;
+  double g = 0, h = 0;
+  if (dx3.abs() > 1e-9 || dy3.abs() > 1e-9) {
+    final dx1 = x1 - x2, dx2 = x3 - x2, dy1 = y1 - y2, dy2 = y3 - y2, den = dx1 * dy2 - dx2 * dy1;
+    g = (dx3 * dy2 - dx2 * dy3) / den;
+    h = (dx1 * dy3 - dx3 * dy1) / den;
+  }
+  final a = x1 - x0 + g * x1, b = x3 - x0 + h * x3, d = y1 - y0 + g * y1, e = y3 - y0 + h * y3;
+  return Float64List.fromList([a, d, 0, g, b, e, 0, h, 0, 0, 1, 0, x0, y0, 0, 1]); // column-major
+}
+
+/// The element's four corners in its own (unrotated) frame, image px.
+List<Offset> elementQuad(SceneElement e) => e.quad == null
+    ? [Offset(-e.w / 2, -e.h / 2), Offset(e.w / 2, -e.h / 2), Offset(e.w / 2, e.h / 2), Offset(-e.w / 2, e.h / 2)]
+    : [for (final p in e.quad!) Offset(p[0] * e.w, p[1] * e.h)];
+
 void paintElement(Canvas c, SceneElement e, Art? a) {
   c.save();
   c.translate(e.x, e.y);
   c.rotate(e.rotation * math.pi / 180);
   if (e.flipX) c.scale(-1, 1);
+  if (e.quad != null) {
+    c.transform(squareToQuad(elementQuad(e)));
+    if (a != null) paintArt(c, a, const Rect.fromLTWH(0, 0, 1, 1));
+    c.restore();
+    return;
+  }
   final dst = Rect.fromCenter(center: Offset.zero, width: e.w, height: e.h);
   if (a != null) {
     paintArt(c, a, dst);
@@ -375,7 +400,8 @@ Future<Float32List?> regionMask(Scene scene, String region, int w, int h) async 
       c.save();
       c.translate(e.x, e.y);
       c.rotate(e.rotation * math.pi / 180);
-      c.drawRect(Rect.fromCenter(center: Offset.zero, width: e.w, height: e.h), white);
+      if (e.flipX) c.scale(-1, 1);
+      c.drawPath(Path()..addPolygon(elementQuad(e), true), white);
       c.restore();
     }
     for (final m in marks) {

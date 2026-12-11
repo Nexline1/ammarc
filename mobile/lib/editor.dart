@@ -11,6 +11,7 @@ import 'models.dart';
 import 'sheets.dart';
 import 'state.dart';
 import 'turn.dart';
+import 'workshop/workshop_view.dart';
 
 AppState get _s => AppState.i;
 
@@ -111,7 +112,7 @@ class _EditorState extends State<Editor> {
                         child: _Pill(
                           key: ValueKey('${_s.busy}${_s.peek}${_s.hint}${_s.tool}${sel != null}'),
                           busy: busy,
-                          text: busy ? _s.busy! : _s.peek ? t('before') : _s.hint ?? (sel != null ? t('hintSelected') : t(_hintKey(_s.tool))),
+                          text: busy ? _s.busy! : _s.peek ? t('before') : _s.hint ?? (sel != null ? t(sel.quad != null ? 'fitHint' : 'hintSelected') : t(_hintKey(_s.tool))),
                         ),
                       ),
                     ),
@@ -129,7 +130,7 @@ class _EditorState extends State<Editor> {
                         ? _ElementBar(e: sel)
                         : Column(mainAxisSize: MainAxisSize.min, children: [
                             if (_s.tool == Tool.brush) const _BrushSizes(),
-                            _Tools(onElements: () => showElements(context)),
+                            _Tools(onElements: () => showElements(context), onWorkshop: () => _openWorkshop(context)),
                           ]),
                   ),
                   _Prompt(input: input, onSend: _send, busy: busy),
@@ -140,6 +141,11 @@ class _EditorState extends State<Editor> {
         );
       },
     );
+  }
+
+  Future<void> _openWorkshop(BuildContext context) async {
+    final r = await Navigator.of(context).push<WorkshopResult>(MaterialPageRoute(builder: (_) => WorkshopView(arabic: _s.lang == 'ar', forPhoto: true)));
+    if (r != null) await addWorkshop(r.png, r.prompt, r.sizeCm);
   }
 
   String _hintKey(Tool tool) => switch (tool) {
@@ -188,8 +194,8 @@ class _HoldToCompare extends StatelessWidget {
 }
 
 class _Tools extends StatelessWidget {
-  const _Tools({required this.onElements});
-  final VoidCallback onElements;
+  const _Tools({required this.onElements, required this.onWorkshop});
+  final VoidCallback onElements, onWorkshop;
   static const _icons = {
     Tool.brush: Icons.brush_rounded,
     Tool.pen: Icons.gesture_rounded,
@@ -214,7 +220,7 @@ class _Tools extends StatelessWidget {
               child: Column(mainAxisSize: MainAxisSize.min, children: [
                 Icon(i, size: 23, color: on ? ink : muted),
                 const SizedBox(height: 3),
-                Text(label, maxLines: 1, style: TextStyle(fontSize: 11.5, fontWeight: on ? FontWeight.w600 : FontWeight.w500, color: on ? ink : muted)),
+                FittedBox(fit: BoxFit.scaleDown, child: Text(label, maxLines: 1, style: TextStyle(fontSize: 11.5, fontWeight: on ? FontWeight.w600 : FontWeight.w500, color: on ? ink : muted))),
               ]),
             ),
           ),
@@ -227,6 +233,7 @@ class _Tools extends StatelessWidget {
             })),
       Container(width: 1, height: 34, color: line, margin: const EdgeInsets.symmetric(horizontal: 3)),
       item(Icons.add_box_outlined, _s.t('elements'), false, onElements),
+      item(Icons.view_in_ar_rounded, _s.t('workshop'), false, onWorkshop),
     ]);
   }
 }
@@ -292,6 +299,10 @@ class _ElementBar extends StatelessWidget {
             e.flipX = !e.flipX;
             if (e.hinge != null) e.hinge = e.hinge == 'left' ? 'right' : 'left';
           })),
+      // Fit to perspective: the four corners move on their own, onto the floor or wall. Tap again to square it.
+      b(e.quad == null ? Icons.crop_free_rounded : Icons.crop_square_rounded, t('fitPersp'), () {
+        _s.edit((_) => e.quad = e.quad == null ? [[-0.5, -0.5], [0.5, -0.5], [0.5, 0.5], [-0.5, 0.5]] : null);
+      }),
       b(Icons.copy_rounded, t('duplicate'), () {
         final c = SceneElement.fromJson({...e.toJson(), 'uid': uid(), 'x': e.x + e.w * 0.15, 'y': e.y + e.h * 0.15});
         _s.edit((p) => p.scene.elements.add(c));

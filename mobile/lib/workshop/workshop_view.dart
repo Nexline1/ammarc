@@ -5,6 +5,8 @@
 // current value, momentum projected to the nearest view, a haptic tick on the same frame as the snap.
 import 'dart:convert';
 import 'dart:math' as math;
+import 'dart:typed_data';
+import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/physics.dart';
@@ -20,10 +22,19 @@ import 'parts.dart';
 const _ink = outlineInk;
 
 class WorkshopView extends StatefulWidget {
-  const WorkshopView({super.key, this.arabic = false});
+  const WorkshopView({super.key, this.arabic = false, this.forPhoto = false});
   final bool arabic;
+  final bool forPhoto; // opened from the picture editor: Done puts the assembly on his photo
   @override
   State<WorkshopView> createState() => _WorkshopViewState();
+}
+
+/// What Done hands back to the picture editor.
+class WorkshopResult {
+  const WorkshopResult(this.png, this.prompt, this.sizeCm);
+  final Uint8List png; // transparent, drawn at the angle he left it on
+  final String prompt; // every part, size, material and join
+  final List<double> sizeCm; // the picture's width × height in cm
 }
 
 enum _Gesture { none, part, turn, zoom }
@@ -449,6 +460,16 @@ class _WorkshopViewState extends State<WorkshopView> with TickerProviderStateMix
           leading: IconButton(tooltip: t('Close', 'إغلاق'), icon: const Icon(Icons.close_rounded, color: _ink), onPressed: () => Navigator.maybePop(context)),
           title: Text(t('Workshop', 'الورشة'), style: const TextStyle(fontWeight: FontWeight.w700, color: _ink)),
           actions: [
+            if (widget.forPhoto)
+              Padding(
+                padding: const EdgeInsetsDirectional.only(end: 8),
+                child: FilledButton(
+                  onPressed: a.parts.isEmpty ? null : _toPhoto,
+                  style: FilledButton.styleFrom(backgroundColor: brand.copper, foregroundColor: Colors.white, shape: const StadiumBorder(), padding: const EdgeInsets.symmetric(horizontal: 16), minimumSize: const Size(0, 36)),
+                  child: Text(t('Done', 'تم')),
+                ),
+              ),
+            if (!widget.forPhoto)
             TextButton.icon(
               onPressed: _showBuilds,
               icon: const Icon(Icons.flag_outlined, color: _ink, size: 20),
@@ -889,5 +910,32 @@ extension on _WorkshopViewState {
         ),
       ]),
     );
+  }
+}
+
+
+extension on _WorkshopViewState {
+  /// Done from the photo: the whole assembly at the angle he left it, on transparent, plus its description.
+  Future<void> _toPhoto() async {
+    final cam = this.cam;
+    Rect? box;
+    for (final p in a.parts.values) {
+      final o = cam.project(p.pos);
+      final b = meshOf(p).projectedBounds(cam).shift(o);
+      box = box == null ? b : box.expandToInclude(b);
+    }
+    final r = box!; // cm, in the picture plane
+    final k = math.min(3.0, 1600 / math.max(r.width, r.height)); // px per cm, at most 1600 px a side
+    final w = (r.width * k).ceil(), h = (r.height * k).ceil();
+    final rec = ui.PictureRecorder();
+    final c = Canvas(rec);
+    final order = a.parts.values.toList()..sort((x, y) => _depth(x).compareTo(_depth(y)));
+    for (final p in order) {
+      meshOf(p).paint(c, cam, origin: (cam.project(p.pos) - r.topLeft) * k, scale: k);
+    }
+    final img = await rec.endRecording().toImage(w, h);
+    final png = (await img.toByteData(format: ui.ImageByteFormat.png))!.buffer.asUint8List();
+    HapticFeedback.mediumImpact();
+    if (mounted) Navigator.pop(context, WorkshopResult(png, a.describe(), [r.width, r.height]));
   }
 }

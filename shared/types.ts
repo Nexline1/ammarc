@@ -20,6 +20,8 @@ export const SceneElement = z.object({
   flipX: z.boolean(),
   hinge: z.enum(['left', 'right']).nullable(),
   sizeCm: z.tuple([z.number(), z.number()]).nullable(),
+  // Fitted to perspective: the picture's corners (TL, TR, BR, BL) in the element's own box, -0.5…0.5 of w/h.
+  quad: z.array(z.tuple([z.number(), z.number()])).length(4).optional(),
   url: z.string(),
 });
 export type SceneElement = z.infer<typeof SceneElement>;

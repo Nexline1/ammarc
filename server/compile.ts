@@ -18,7 +18,8 @@ export function compilePrompt(plan: Plan, scene: Scene): string {
       const el = scene.elements.find((e, i) => `E${i + 1}` === it.tag);
       const bits = [it.what, it.material && `material: ${it.material}`, it.size_cm && `size: ${it.size_cm} (for proportion only)`,
         it.orientation && `orientation: ${it.orientation}`, it.position && `position: ${it.position}`];
-      if (el) bits.push(`it replaces the flat line-drawing placeholder of a ${el.name.toLowerCase()} at that exact spot; keep its placement, scale and angle`);
+      if (el?.ref === 'workshop') bits.push(`it replaces the flat drawing of an assembly he designed (${el.prompt}); it is exact geometry: keep every part, count, size, join, layout and proportion exactly as drawn, at that spot and angle, only make it photoreal and fixed in place`);
+      else if (el) bits.push(`it replaces the flat line-drawing placeholder of a ${el.name.toLowerCase()} at that exact spot; keep its placement, scale and angle`);
       lines.push(`- ${it.tag}: ${bits.filter(Boolean).join('; ')}`);
     }
   }
