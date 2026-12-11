@@ -13,6 +13,7 @@
   @keyframes draw{to{stroke-dashoffset:0}}
   @keyframes pop{from{opacity:0;transform:scale(.7)}to{opacity:1;transform:none}}
   @keyframes slide{from{transform:translateX(-100%)}to{transform:translateX(250%)}}
+  #splash.night{background:#14171B} #splash.night rect{fill:#14171B} #splash.night .br{stroke:#F1EBDD} #splash.night .bar{background:#2F353C}
   @media (prefers-reduced-motion:reduce){#splash *{animation:none!important;stroke-dashoffset:0!important}}
 </style>
 <div id="splash" aria-label="Ammarc">
@@ -20,6 +21,8 @@
   <div class="bar"></div>
 </div>
 <script>
+  // Night shift saved in the app (shared_preferences keeps it in localStorage): start dark, no flash of paper.
+  if (localStorage.getItem('flutter.dark') === 'true') document.getElementById('splash').classList.add('night');
   // Flutter paints the same mark in the same place on its first frame; then this fades away.
   window.addEventListener('flutter-first-frame', function () {
     var s = document.getElementById('splash'); if (!s) return;

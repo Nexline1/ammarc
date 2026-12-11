@@ -18,10 +18,10 @@ import 'workshop/gallery.dart';
 import 'workshop/workshop_view.dart';
 
 // The brand's four inks (brand.dart): graphite text on warm paper, copper only where he acts.
-const ink = graphite;
-const muted = graphiteSoft;
-const line = paperLine;
-const bubble = paperDeep;
+Color get ink => graphite;
+Color get muted => graphiteSoft;
+Color get line => paperLine;
+Color get bubble => paperDeep;
 const accent = copper;
 
 AppState get _s => AppState.i;
@@ -53,7 +53,16 @@ Future<void> openWorkshop(BuildContext context) async {
       await addWorkshop(r.png, r.prompt, r.sizeCm);
       if (context.mounted) openEditor(context);
     } else {
+      // His drawing becomes the picture, and the AI is asked for the real thing straight away. The exact parts
+      // and joins go with it, so nothing is invented; the server already treats a drawn assembly as exact.
       await newBase(r.png, 'workshop');
+      final ar = _s.lang == 'ar';
+      await runTurn(
+        ar
+            ? 'حوّل رسمة الورشة هذي لصورة حقيقية: نفس التركيبة بالضبط، مركّبة في مصنع ألمنيوم شغّال، بمواد وتشطيب حقيقي. لا تغيّر أي قطعة أو مقاس أو وصلة. ${r.prompt}'
+            : 'Photoreal: turn this Workshop drawing into a real photo of exactly this assembly, installed in a working aluminium plant, real materials and finish. Keep every piece, size and join exactly as drawn. ${r.prompt}',
+        shown: ar ? 'خلها حقيقية' : 'Make it real',
+      );
     }
   } catch (e) {
     _s.say('$e');
@@ -69,7 +78,7 @@ void openEditor(BuildContext context, {String? version}) {
   }
   // Through the app's navigator: the screen that asked may already be gone (the welcome screen disappears
   // the moment a picture exists).
-  navKey.currentState?.push(MaterialPageRoute(fullscreenDialog: true, builder: (_) => const Editor()));
+  navKey.currentState?.push(MaterialPageRoute(fullscreenDialog: true, builder: (_) => Editor()));
 }
 
 class ChatHome extends StatefulWidget {
@@ -118,7 +127,7 @@ class _ChatHomeState extends State<ChatHome> {
       builder: (context, _) {
         final t = _s.t;
         final p = _s.project;
-        final msgs = p?.messages ?? const <Message>[];
+        final msgs = p?.messages ?? <Message>[];
         // "Tap where": the answer is a mark on the picture, so take him straight there.
         if (_s.awaiting != null && _s.hint != null) {
           WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -127,17 +136,17 @@ class _ChatHomeState extends State<ChatHome> {
         }
         return Scaffold(
           backgroundColor: warmPaper,
-          drawer: const _Ideas(),
+          drawer: _Ideas(),
           appBar: AppBar(
             backgroundColor: warmPaper,
             surfaceTintColor: warmPaper,
             scrolledUnderElevation: 0,
-            leading: Builder(builder: (c) => IconButton(tooltip: t('ideas'), icon: const Icon(Icons.menu_rounded, color: ink), onPressed: () => Scaffold.of(c).openDrawer())),
+            leading: Builder(builder: (c) => IconButton(tooltip: t('ideas'), icon: Icon(Icons.menu_rounded, color: ink), onPressed: () => Scaffold.of(c).openDrawer())),
             centerTitle: true,
-            title: Text(p == null || msgs.isEmpty ? 'Ammarc' : p.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600, color: ink)),
+            title: Text(p == null || msgs.isEmpty ? 'Ammarc' : p.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600, color: ink)),
             actions: [
-              IconButton(tooltip: t('workshop'), icon: const Icon(Icons.view_in_ar_rounded, color: ink, size: 24), onPressed: _s.busy == null ? () => openWorkshop(context) : null),
-              IconButton(tooltip: t('newIdea'), icon: const Icon(Icons.edit_square, color: ink, size: 22), onPressed: _s.busy == null ? () => _s.open(_s.newProject()) : null),
+              IconButton(tooltip: t('workshop'), icon: Icon(Icons.view_in_ar_rounded, color: ink, size: 24), onPressed: _s.busy == null ? () => openWorkshop(context) : null),
+              IconButton(tooltip: t('newIdea'), icon: Icon(Icons.edit_square, color: ink, size: 22), onPressed: _s.busy == null ? () => _s.open(_s.newProject()) : null),
             ],
           ),
           body: SafeArea(
@@ -148,7 +157,7 @@ class _ChatHomeState extends State<ChatHome> {
                     ? _Welcome(onSend: send)
                     : ListView(
                         reverse: true,
-                        padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
+                        padding: EdgeInsets.fromLTRB(16, 8, 16, 12),
                         children: [
                           if (_s.busy != null) _Working(text: _s.busy!, preview: _s.preview),
                           for (var i = msgs.length - 1; i >= 0; i--) _Bubble(m: msgs[i], latestImage: msgs[i].version != null && msgs[i].version == p?.current, onSend: send),
@@ -174,8 +183,8 @@ class _WorkshopBanner extends StatelessWidget {
   Widget build(BuildContext context) {
     final t = _s.t;
     return Material(
-      color: graphite,
-      borderRadius: BorderRadius.circular(18),
+      color: const Color(0xFF16191D), // the brand graphite in both themes: the main feature stays the dark card
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18), side: darkMode ? BorderSide(color: paperLine, width: 1.5) : BorderSide.none),
       clipBehavior: Clip.antiAlias,
       child: InkWell(
         onTap: onTap,
@@ -183,28 +192,28 @@ class _WorkshopBanner extends StatelessWidget {
         child: CustomPaint(
           painter: _GridPainter(),
           child: Padding(
-            padding: const EdgeInsetsDirectional.fromSTEB(16, 18, 14, 18),
+            padding: EdgeInsetsDirectional.fromSTEB(16, 18, 14, 18),
             child: Row(children: [
               Container(
                 width: 52,
                 height: 52,
-                decoration: BoxDecoration(color: warmPaper, borderRadius: BorderRadius.circular(14)),
-                child: const Icon(Icons.view_in_ar_rounded, color: copper, size: 30),
+                decoration: BoxDecoration(color: const Color(0xFFF4EEDF), borderRadius: BorderRadius.circular(14)),
+                child: Icon(Icons.view_in_ar_rounded, color: copper, size: 30),
               ),
-              const SizedBox(width: 14),
+              SizedBox(width: 14),
               Expanded(
                 child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
-                  Text(t('workshop').toUpperCase(), style: const TextStyle(fontFamily: 'Space Grotesk', fontSize: 17, fontWeight: FontWeight.w700, letterSpacing: 1.6, color: warmPaper)),
-                  const SizedBox(height: 4),
-                  Text(t('workshopCard'), style: TextStyle(fontSize: 13.5, height: 1.35, color: warmPaper.withValues(alpha: 0.72))),
+                  Text(t('workshop').toUpperCase(), style: TextStyle(fontFamily: 'Space Grotesk', fontSize: 17, fontWeight: FontWeight.w700, letterSpacing: 1.6, color: const Color(0xFFF4EEDF))),
+                  SizedBox(height: 4),
+                  Text(t('workshopCard'), style: TextStyle(fontSize: 13.5, height: 1.35, color: const Color(0xFFF4EEDF).withValues(alpha: 0.72))),
                 ]),
               ),
-              const SizedBox(width: 8),
+              SizedBox(width: 8),
               Container(
                 width: 34,
                 height: 34,
-                decoration: const BoxDecoration(color: copper, shape: BoxShape.circle),
-                child: const Icon(Icons.arrow_forward_rounded, color: Colors.white, size: 20),
+                decoration: BoxDecoration(color: copper, shape: BoxShape.circle),
+                child: Icon(Icons.arrow_forward_rounded, color: Colors.white, size: 20),
               ),
             ]),
           ),
@@ -240,16 +249,16 @@ class _Welcome extends StatelessWidget {
     Widget card(IconData i, String label, VoidCallback on) => Expanded(
           child: Material(
             color: warmPaper,
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16), side: const BorderSide(color: line)),
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16), side: BorderSide(color: line)),
             child: InkWell(
               borderRadius: BorderRadius.circular(16),
               onTap: on,
               child: Padding(
-                padding: const EdgeInsets.all(14),
+                padding: EdgeInsets.all(14),
                 child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                   Icon(i, size: 22, color: ink),
-                  const SizedBox(height: 10),
-                  Text(label, style: const TextStyle(fontSize: 14, height: 1.3, color: ink, fontWeight: FontWeight.w500)),
+                  SizedBox(height: 10),
+                  Text(label, style: TextStyle(fontSize: 14, height: 1.3, color: ink, fontWeight: FontWeight.w500)),
                 ]),
               ),
             ),
@@ -260,30 +269,30 @@ class _Welcome extends StatelessWidget {
         child: ConstrainedBox(
           constraints: BoxConstraints(minHeight: c.maxHeight),
           child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 20),
+            padding: EdgeInsets.symmetric(horizontal: 20),
             child: Column(mainAxisAlignment: MainAxisAlignment.end, children: [
-              const SizedBox(height: 40),
-              const _Mark(size: 44),
-              const SizedBox(height: 16),
-              Text(t('hello${DateTime.now().weekday}'), textAlign: TextAlign.center, style: const TextStyle(fontSize: 26, fontWeight: FontWeight.w600, letterSpacing: -0.5, color: ink, height: 1.2)),
-              const SizedBox(height: 8),
-              Text(t('helloSub'), textAlign: TextAlign.center, style: const TextStyle(fontSize: 15, color: muted, height: 1.4)),
-              const SizedBox(height: 32),
+              SizedBox(height: 40),
+              _Mark(size: 44),
+              SizedBox(height: 16),
+              Text(t('hello${DateTime.now().weekday}'), textAlign: TextAlign.center, style: TextStyle(fontSize: 26, fontWeight: FontWeight.w600, letterSpacing: -0.5, color: ink, height: 1.2)),
+              SizedBox(height: 8),
+              Text(t('helloSub'), textAlign: TextAlign.center, style: TextStyle(fontSize: 15, color: muted, height: 1.4)),
+              SizedBox(height: 32),
               _WorkshopBanner(onTap: () => openWorkshop(context)),
-              const SizedBox(height: 10),
+              SizedBox(height: 10),
               Row(children: [
                 card(Icons.photo_camera_outlined, t('camera'), () => pickPhoto(ImageSource.camera)),
-                const SizedBox(width: 10),
+                SizedBox(width: 10),
                 card(Icons.photo_outlined, t('gallery'), () => pickPhoto(ImageSource.gallery)),
               ]),
-              const SizedBox(height: 10),
+              SizedBox(height: 10),
               Row(children: [
                 card(Icons.crop_square_rounded, t('blankShort'), () async => newBase(await blankBoard('4:3'), 'blank')),
-                const SizedBox(width: 10),
+                SizedBox(width: 10),
                 card(Icons.grid_view_rounded, t('elements'), () => showElements(context, onAdded: () => openEditor(context))),
               ]),
 
-              const SizedBox(height: 20),
+              SizedBox(height: 20),
             ]),
           ),
         ),
@@ -313,44 +322,44 @@ class _Bubble extends StatelessWidget {
     final mine = m.role == 'user';
     final pill = (IconData? i, String label, VoidCallback on) => OutlinedButton.icon(
           onPressed: _s.busy == null ? on : null,
-          icon: i == null ? const SizedBox.shrink() : Icon(i, size: 16),
+          icon: i == null ? SizedBox.shrink() : Icon(i, size: 16),
           label: Text(label),
           style: OutlinedButton.styleFrom(
             foregroundColor: ink,
-            side: const BorderSide(color: line),
-            shape: const StadiumBorder(),
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+            side: BorderSide(color: line),
+            shape: StadiumBorder(),
+            padding: EdgeInsets.symmetric(horizontal: 14, vertical: 8),
             visualDensity: VisualDensity.compact,
-            textStyle: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w500),
+            textStyle: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w500),
           ),
         );
 
     if (mine) {
       return Padding(
-        padding: const EdgeInsets.only(top: 14),
+        padding: EdgeInsets.only(top: 14),
         child: Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
           if (v != null) _Picture(v: v, width: 230),
           if (m.text.isNotEmpty)
             Container(
               margin: EdgeInsets.only(top: v != null ? 6 : 0, left: 48),
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+              padding: EdgeInsets.symmetric(horizontal: 16, vertical: 10),
               decoration: BoxDecoration(color: bubble, borderRadius: BorderRadius.circular(22)),
-              child: Text(m.text, textDirection: dirOf(m.text), style: const TextStyle(fontSize: 16, height: 1.4, color: ink)),
+              child: Text(m.text, textDirection: dirOf(m.text), style: TextStyle(fontSize: 16, height: 1.4, color: ink)),
             ),
         ]),
       );
     }
     final views = {'viewSide': 'sendSide', 'viewCut': 'sendCut', 'viewExploded': 'sendExploded', 'view3d': 'send3d'};
     return Padding(
-      padding: const EdgeInsets.only(top: 18),
+      padding: EdgeInsets.only(top: 18),
       child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        const Padding(padding: EdgeInsets.only(top: 2), child: _Mark(size: 26)),
-        const SizedBox(width: 12),
+        Padding(padding: EdgeInsets.only(top: 2), child: _Mark(size: 26)),
+        SizedBox(width: 12),
         Expanded(
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            if (m.text.isNotEmpty) SelectableText(m.text, textDirection: dirOf(m.text), style: const TextStyle(fontSize: 16, height: 1.5, color: ink)),
+            if (m.text.isNotEmpty) SelectableText(m.text, textDirection: dirOf(m.text), style: TextStyle(fontSize: 16, height: 1.5, color: ink)),
             if (v != null) ...[
-              const SizedBox(height: 10),
+              SizedBox(height: 10),
               _Picture(v: v),
               Row(children: [
                 _Action(Icons.draw_outlined, t('markIt'), () => openEditor(context, version: v.id)),
@@ -358,7 +367,7 @@ class _Bubble extends StatelessWidget {
                 _Action(Icons.ios_share_rounded, t('export'), () => _share(context, v)),
               ]),
             ],
-            if (m.chips != null || m.fix != null || m.rule != null || (latestImage && v != null)) const SizedBox(height: 8),
+            if (m.chips != null || m.fix != null || m.rule != null || (latestImage && v != null)) SizedBox(height: 8),
             Wrap(spacing: 8, runSpacing: 8, children: [
               for (final c in m.chips ?? <Chip2>[]) pill(null, c.label, () => onSend(c.send)),
               if (m.fix != null) pill(Icons.build_outlined, t('fixIt'), () => onSend(m.fix)),
@@ -393,7 +402,7 @@ class _Action extends StatelessWidget {
         onPressed: on,
         icon: Icon(icon, size: 18),
         label: Text(label),
-        style: TextButton.styleFrom(foregroundColor: muted, padding: const EdgeInsets.symmetric(horizontal: 8), textStyle: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w500)),
+        style: TextButton.styleFrom(foregroundColor: muted, padding: EdgeInsets.symmetric(horizontal: 8), textStyle: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w500)),
       );
 }
 
@@ -409,11 +418,11 @@ class _Picture extends StatelessWidget {
           borderRadius: BorderRadius.circular(18),
           child: Container(
             width: width,
-            constraints: const BoxConstraints(maxHeight: 420),
+            constraints: BoxConstraints(maxHeight: 420),
             color: bubble,
             foregroundDecoration: BoxDecoration(border: Border.all(color: line), borderRadius: BorderRadius.circular(18)), // a white sketch still has an edge
             child: Image.network(Api.i.fileUrl(v.file), headers: Api.i.cookie, fit: BoxFit.contain, gaplessPlayback: true,
-                loadingBuilder: (c, child, prog) => prog == null ? child : const SizedBox(height: 220, child: Center(child: CircularProgressIndicator(strokeWidth: 2, color: muted)))),
+                loadingBuilder: (c, child, prog) => prog == null ? child : SizedBox(height: 220, child: Center(child: CircularProgressIndicator(strokeWidth: 2, color: muted)))),
           ),
         ),
       );
@@ -426,19 +435,19 @@ class _Working extends StatelessWidget {
   final Uint8List? preview;
   @override
   Widget build(BuildContext context) => Padding(
-        padding: const EdgeInsets.only(top: 18),
+        padding: EdgeInsets.only(top: 18),
         child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          const Padding(padding: EdgeInsets.only(top: 2), child: _Mark(size: 26)),
-          const SizedBox(width: 12),
+          Padding(padding: EdgeInsets.only(top: 2), child: _Mark(size: 26)),
+          SizedBox(width: 12),
           Expanded(
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Row(children: [
-                const SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 2, color: muted)),
-                const SizedBox(width: 10),
-                Text(text, style: const TextStyle(fontSize: 15, color: muted)),
+                SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 2, color: muted)),
+                SizedBox(width: 10),
+                Text(text, style: TextStyle(fontSize: 15, color: muted)),
               ]),
               if (preview != null) ...[
-                const SizedBox(height: 10),
+                SizedBox(height: 10),
                 ClipRRect(borderRadius: BorderRadius.circular(18), child: Image.memory(preview!, gaplessPlayback: true)),
               ],
             ]),
@@ -453,9 +462,9 @@ class _OnPicture extends StatelessWidget {
   Widget build(BuildContext context) {
     final sc = _s.project?.scene;
     final n = sc == null ? 0 : sc.marks.length + sc.elements.length;
-    if (n == 0 || _s.busy != null) return const SizedBox.shrink();
+    if (n == 0 || _s.busy != null) return SizedBox.shrink();
     return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 0, 16, 6),
+      padding: EdgeInsets.fromLTRB(16, 0, 16, 6),
       child: Material(
         color: bubble,
         borderRadius: BorderRadius.circular(14),
@@ -463,12 +472,12 @@ class _OnPicture extends StatelessWidget {
           borderRadius: BorderRadius.circular(14),
           onTap: () => openEditor(context),
           child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+            padding: EdgeInsets.symmetric(horizontal: 12, vertical: 10),
             child: Row(children: [
-              const Icon(Icons.draw_outlined, size: 18, color: ink),
-              const SizedBox(width: 8),
-              Expanded(child: Text(_s.t('onPicture').replaceFirst('{n}', '$n'), style: const TextStyle(fontSize: 14, color: ink))),
-              Text(_s.t('edit'), style: const TextStyle(fontSize: 14, color: muted, fontWeight: FontWeight.w600)),
+              Icon(Icons.draw_outlined, size: 18, color: ink),
+              SizedBox(width: 8),
+              Expanded(child: Text(_s.t('onPicture').replaceFirst('{n}', '$n'), style: TextStyle(fontSize: 14, color: ink))),
+              Text(_s.t('edit'), style: TextStyle(fontSize: 14, color: muted, fontWeight: FontWeight.w600)),
             ]),
           ),
         ),
@@ -501,13 +510,13 @@ class _Composer extends StatelessWidget {
           ])
             ListTile(
               leading: Icon(icon, color: ink),
-              title: Text(label, style: const TextStyle(fontSize: 16, color: ink)),
+              title: Text(label, style: TextStyle(fontSize: 16, color: ink)),
               onTap: () {
                 Navigator.pop(c);
                 run();
               },
             ),
-          const SizedBox(height: 8),
+          SizedBox(height: 8),
         ]),
       ),
     );
@@ -519,11 +528,11 @@ class _Composer extends StatelessWidget {
     final busy = _s.busy != null;
     final typing = input.text.trim().isNotEmpty;
     return Container(
-      margin: const EdgeInsets.fromLTRB(12, 0, 12, 10),
-      padding: const EdgeInsets.fromLTRB(4, 4, 6, 4),
+      margin: EdgeInsets.fromLTRB(12, 0, 12, 10),
+      padding: EdgeInsets.fromLTRB(4, 4, 6, 4),
       decoration: BoxDecoration(color: bubble, borderRadius: BorderRadius.circular(28)),
       child: Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
-        IconButton(tooltip: t('add'), onPressed: busy ? null : () => _attach(context), icon: const Icon(Icons.add_rounded, color: ink, size: 26)),
+        IconButton(tooltip: t('add'), onPressed: busy ? null : () => _attach(context), icon: Icon(Icons.add_rounded, color: ink, size: 26)),
         Expanded(
           child: TextField(
             controller: input,
@@ -531,12 +540,12 @@ class _Composer extends StatelessWidget {
             maxLines: 6,
             textInputAction: TextInputAction.send,
             onSubmitted: (_) => onSend(),
-            style: const TextStyle(fontSize: 16, color: ink),
+            style: TextStyle(fontSize: 16, color: ink),
             decoration: InputDecoration(
               hintText: Mic.i.on ? t('listening') : t('message'),
-              hintStyle: const TextStyle(color: muted),
+              hintStyle: TextStyle(color: muted),
               border: InputBorder.none,
-              contentPadding: const EdgeInsets.symmetric(vertical: 12),
+              contentPadding: EdgeInsets.symmetric(vertical: 12),
             ),
           ),
         ),
@@ -544,16 +553,16 @@ class _Composer extends StatelessWidget {
           IconButton(
             tooltip: t('say'),
             onPressed: busy && !Mic.i.on ? null : () => Mic.i.toggle((text) => onSend(text)),
-            icon: Icon(Mic.i.on ? Icons.stop_circle_rounded : Icons.mic_none_rounded, color: Mic.i.on ? const Color(0xFFE5262E) : ink, size: 26),
+            icon: Icon(Mic.i.on ? Icons.stop_circle_rounded : Icons.mic_none_rounded, color: Mic.i.on ? Color(0xFFE5262E) : ink, size: 26),
           ),
         if (typing)
           Padding(
-            padding: const EdgeInsets.all(4),
+            padding: EdgeInsets.all(4),
             child: IconButton.filled(
               tooltip: t('send'),
               onPressed: busy ? null : () => onSend(),
-              style: IconButton.styleFrom(backgroundColor: copper, foregroundColor: Colors.white, disabledBackgroundColor: line, minimumSize: const Size(38, 38)),
-              icon: const Icon(Icons.arrow_upward_rounded, size: 22),
+              style: IconButton.styleFrom(backgroundColor: copper, foregroundColor: Colors.white, disabledBackgroundColor: line, minimumSize: Size(38, 38)),
+              icon: Icon(Icons.arrow_upward_rounded, size: 22),
             ),
           ),
       ]),
@@ -579,39 +588,39 @@ class _IdeasState extends State<_Ideas> {
   Widget build(BuildContext context) {
     final t = _s.t;
     return Drawer(
-      backgroundColor: const Color(0xFFF9F9F9),
-      shape: const RoundedRectangleBorder(),
+      backgroundColor: paperRaised,
+      shape: RoundedRectangleBorder(),
       child: SafeArea(
         child: ListenableBuilder(
           listenable: _s,
           builder: (context, _) => Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
             ListTile(
-              leading: const Icon(Icons.edit_square, color: ink, size: 22),
-              title: Text(t('newIdea'), style: const TextStyle(fontWeight: FontWeight.w600, color: ink)),
+              leading: Icon(Icons.edit_square, color: ink, size: 22),
+              title: Text(t('newIdea'), style: TextStyle(fontWeight: FontWeight.w600, color: ink)),
               onTap: () {
                 Navigator.pop(context);
                 _s.open(_s.newProject());
               },
             ),
             ListTile(
-              leading: const Icon(Icons.view_in_ar_rounded, color: ink, size: 22),
-              title: Text(t('workshop'), style: const TextStyle(fontWeight: FontWeight.w600, color: ink)),
+              leading: Icon(Icons.view_in_ar_rounded, color: ink, size: 22),
+              title: Text(t('workshop'), style: TextStyle(fontWeight: FontWeight.w600, color: ink)),
               onTap: () {
                 Navigator.pop(context);
                 openWorkshop(context);
               },
             ),
-            Padding(padding: const EdgeInsets.fromLTRB(16, 12, 16, 6), child: Text(t('ideas'), style: const TextStyle(fontSize: 13, color: muted, fontWeight: FontWeight.w600))),
+            Padding(padding: EdgeInsets.fromLTRB(16, 12, 16, 6), child: Text(t('ideas'), style: TextStyle(fontSize: 13, color: muted, fontWeight: FontWeight.w600))),
             Expanded(
               child: ListView(children: [
                 for (final p in _s.projects)
                   ListTile(
                     dense: true,
                     selected: p.id == _s.project?.id,
-                    selectedTileColor: const Color(0xFFECECEC),
+                    selectedTileColor: paperDeep,
                     selectedColor: ink,
                     shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-                    title: Text(p.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 15, color: ink)),
+                    title: Text(p.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 15, color: ink)),
                     onTap: () {
                       Navigator.pop(context);
                       _s.openId(p.id).catchError((Object e) => _s.say('$e'));
@@ -619,17 +628,24 @@ class _IdeasState extends State<_Ideas> {
                   ),
               ]),
             ),
-            const Divider(height: 1, color: line),
+            SwitchListTile(
+              secondary: Icon(darkMode ? Icons.dark_mode_rounded : Icons.light_mode_rounded, color: ink, size: 22),
+              title: Text(t('darkTheme'), style: TextStyle(fontWeight: FontWeight.w600, color: ink)),
+              value: darkMode,
+              activeThumbColor: copper,
+              onChanged: (v) => _s.setDark(v),
+            ),
+            Divider(height: 1, color: line),
             ListTile(
               // Long-press the mark: the Workshop parts gallery (a check page while the Workshop is built).
               onLongPress: () {
                 Navigator.pop(context);
                 navKey.currentState?.push(MaterialPageRoute(builder: (_) => PartsGallery(arabic: _s.lang == 'ar')));
               },
-              leading: const _Mark(size: 30),
-              title: const Text('Ammar', style: TextStyle(fontWeight: FontWeight.w600, color: ink)),
-              subtitle: _s.demo ? Text(t('demo'), style: const TextStyle(color: muted)) : null,
-              trailing: TextButton(onPressed: () => _s.setLang(_s.lang == 'en' ? 'ar' : 'en'), child: Text(t('language'), style: const TextStyle(color: ink))),
+              leading: _Mark(size: 30),
+              title: Text('Ammar', style: TextStyle(fontWeight: FontWeight.w600, color: ink)),
+              subtitle: _s.demo ? Text(t('demo'), style: TextStyle(color: muted)) : null,
+              trailing: TextButton(onPressed: () => _s.setLang(_s.lang == 'en' ? 'ar' : 'en'), child: Text(t('language'), style: TextStyle(color: ink))),
             ),
           ]),
         ),

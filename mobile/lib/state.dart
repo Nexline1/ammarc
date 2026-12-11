@@ -1,4 +1,5 @@
 // One app-wide state, like the web app's store: the open idea, undo/redo, the busy stage, autosave.
+import 'brand.dart' show darkMode;
 import 'dart:async';
 import 'dart:convert';
 import 'dart:math' as math;
@@ -56,6 +57,13 @@ class AppState extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Night shift: the dark brand theme. Light paper stays the main look.
+  Future<void> setDark(bool on) async {
+    darkMode = on;
+    notifyListeners();
+    (await SharedPreferences.getInstance()).setBool('dark', on);
+  }
+
   Future<void> setLang(String l) async {
     lang = l;
     notifyListeners();
@@ -65,6 +73,7 @@ class AppState extends ChangeNotifier {
   Future<void> boot() async {
     final prefs = await SharedPreferences.getInstance();
     lang = prefs.getString('lang') ?? (PlatformDispatcher.instance.locale.languageCode == 'ar' ? 'ar' : 'en');
+    darkMode = prefs.getBool('dark') ?? false;
     await Api.i.init();
     Api.i.onAuth = () => update(() => authed = false);
     try {
