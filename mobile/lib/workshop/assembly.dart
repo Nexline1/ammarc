@@ -205,12 +205,14 @@ class Assembly {
     joins.clear();
     _next = j['next'] as int;
     for (final p in j['parts'] as List) {
-      final pl = Placed.fromJson(p as Map<String, dynamic>);
+      final m = p as Map<String, dynamic>;
+      if (!partsById.containsKey(m['part'])) continue; // a saved part this version doesn't have: skip, don't crash
+      final pl = Placed.fromJson(m);
       parts[pl.uid] = pl;
     }
     for (final x in j['joins'] as List) {
       final l = (x as List).cast<String>();
-      joins.add(Join(End(l[0], l[1]), End(l[2], l[3])));
+      if (parts.containsKey(l[0]) && parts.containsKey(l[2])) joins.add(Join(End(l[0], l[1]), End(l[2], l[3])));
     }
   }
 }

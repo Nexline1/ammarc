@@ -3,6 +3,7 @@
 // reason). One finger on empty paper turns the scene; two fingers zoom and pan. Motion follows Apple's
 // fluid-interface rules: 1:1 tracking from the grab point, critically damped springs that start from the
 // current value, momentum projected to the nearest view, a haptic tick on the same frame as the snap.
+import 'dart:async';
 import 'dart:convert';
 import 'dart:math' as math;
 import 'dart:typed_data';
@@ -13,6 +14,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/physics.dart';
 import 'package:flutter/services.dart';
 import 'package:share_plus/share_plus.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../brand.dart' as brand;
 import '../chat.dart' show ChatHome;
@@ -43,6 +45,10 @@ class WorkshopResult {
 }
 
 enum _Gesture { none, part, turn, zoom }
+
+/// The pan that keeps the stage point [at] where it is while the scale goes from [s0] to [s1]
+/// ([base] is the stage's origin before panning). Pinch, wheel, double-tap and the buttons all use it.
+Offset zoomPan({required Offset at, required Offset base, required Offset pan, required double s0, required double s1}) => at - base - (at - base - pan) / s0 * s1;
 
 class _WorkshopViewState extends State<WorkshopView> with TickerProviderStateMixin {
   final a = Assembly();
@@ -129,6 +135,38 @@ class _WorkshopViewState extends State<WorkshopView> with TickerProviderStateMix
     loadDone().then((d) {
       if (mounted) setState(() => done = d);
     });
+    _loadDraft();
+    _autosave = Timer.periodic(const Duration(seconds: 2), (_) => _saveDraft());
+  }
+
+  // ---------- autosave: his build is never lost on close, a crash or a call ----------
+  Timer? _autosave;
+  final _strip = ScrollController();
+  String _saved = '';
+  String get _draftKey => widget.forPhoto ? 'workshop.draft.photo' : 'workshop.draft';
+
+  Future<void> _loadDraft() async {
+    final raw = (await SharedPreferences.getInstance()).getString(_draftKey);
+    if (raw == null || !mounted) return;
+    try {
+      final j = jsonDecode(raw) as Map<String, dynamic>;
+      a.loadJson(j['a'] as Map<String, dynamic>);
+      yaw = (j['yaw'] as num).toDouble();
+      pitch = (j['pitch'] as num).toDouble();
+      scale = (j['scale'] as num).toDouble();
+      pan = Offset((j['px'] as num).toDouble(), (j['py'] as num).toDouble());
+      _saved = raw;
+      setState(() {});
+    } catch (_) {
+      // An unreadable draft: start clean rather than not open.
+    }
+  }
+
+  Future<void> _saveDraft() async {
+    final raw = jsonEncode({'a': a.toJson(), 'yaw': yaw, 'pitch': pitch, 'scale': scale, 'px': pan.dx, 'py': pan.dy});
+    if (raw == _saved) return;
+    _saved = raw;
+    await (await SharedPreferences.getInstance()).setString(_draftKey, raw);
   }
 
   Progress get progress => Progress(a, refusals);
@@ -137,6 +175,7 @@ class _WorkshopViewState extends State<WorkshopView> with TickerProviderStateMix
   void _set(VoidCallback f) => setState(f);
 
   void startBuild(Build b) {
+    if (a.parts.isNotEmpty) _say(t('Fresh table. Undo brings your last build back.', 'طاولة جديدة. «تراجع» يرجّع شغلك السابق.'));
     _snapshot();
     a.loadJson({'next': 1, 'parts': [], 'joins': []});
     refusals.clear();
@@ -186,11 +225,14 @@ class _WorkshopViewState extends State<WorkshopView> with TickerProviderStateMix
     _wasDone = now;
   }
   String t(String en, String arText) => ar ? arText : en;
-  Camera get cam => Camera.angles(yaw, pitch);
+  Camera? _cam;
+  Camera get cam => (_cam != null && _cam!.yaw == yaw && _cam!.pitch == pitch) ? _cam! : (_cam = Camera.angles(yaw, pitch));
   Offset get centre => Offset(stage.width / 2, stage.height * 0.46) + pan;
 
   @override
   void dispose() {
+    _autosave?.cancel();
+    _saveDraft();
     _yawAnim.dispose();
     _settle.dispose();
     _view.dispose();
@@ -238,10 +280,12 @@ class _WorkshopViewState extends State<WorkshopView> with TickerProviderStateMix
   }
 
   /// Zoom about the middle of the paper, keeping what is there in the middle.
-  void _zoomBy(double f) {
+  void _zoomBy(double f, {Offset? at}) {
     final s = (scale * f).clamp(0.25, 6.0);
-    _glide(s, pan * (s / scale));
+    _glide(s, zoomPan(at: at ?? _base, base: _base, pan: pan, s0: scale, s1: s));
   }
+
+  Offset get _base => Offset(stage.width / 2, stage.height * 0.46);
 
   /// Everything he built, centred and as large as fits.
   void _fit() {
@@ -392,10 +436,8 @@ class _WorkshopViewState extends State<WorkshopView> with TickerProviderStateMix
         // Zoom about the fingers: the point that was under them when the pinch began stays under them
         // (it used to drift towards the middle of the screen), and two fingers moving together pan.
         final ns = (startScale * d.scale).clamp(0.25, 6.0);
-        final base = Offset(stage.width / 2, stage.height * 0.46);
-        final under = (startLocal - base - startPan) / startScale;
+        pan = zoomPan(at: startLocal, base: _base, pan: startPan, s0: startScale, s1: ns) + (d.localFocalPoint - startLocal);
         scale = ns;
-        pan = d.localFocalPoint - base - under * ns;
         _ping();
       case _Gesture.none:
         break;
@@ -464,10 +506,8 @@ class _WorkshopViewState extends State<WorkshopView> with TickerProviderStateMix
     if (f == 1.0) return;
     _view.stop();
     final ns = (scale * f).clamp(0.25, 6.0);
-    final base = Offset(stage.width / 2, stage.height * 0.46);
-    final under = (e.localPosition - base - pan) / scale;
+    pan = zoomPan(at: e.localPosition, base: _base, pan: pan, s0: scale, s1: ns);
     scale = ns;
-    pan = e.localPosition - base - under * ns;
     _ping();
   }
 
@@ -477,7 +517,19 @@ class _WorkshopViewState extends State<WorkshopView> with TickerProviderStateMix
     return SpringSimulation(SpringDescription(mass: 1, stiffness: k, damping: 2 * math.sqrt(k)), 0, 1, 0);
   }
 
+  // Double-tap: zoom in twice as close about that spot; when already close, back out to everything.
+  // Timed here, not with onDoubleTap, which would hold every single tap back ~300 ms.
+  DateTime _lastTap = DateTime(0);
+  Offset _lastTapAt = Offset.zero;
   void _tap(TapUpDetails d) {
+    final now = DateTime.now();
+    final twice = now.difference(_lastTap).inMilliseconds < 320 && (d.localPosition - _lastTapAt).distance < 40;
+    _lastTap = twice ? DateTime(0) : now;
+    _lastTapAt = d.localPosition;
+    if (twice) {
+      scale > 3.2 ? _fit() : _zoomBy(2, at: d.localPosition);
+      return;
+    }
     final hit = partAt(d.localPosition);
     if (hit != selected) HapticFeedback.selectionClick();
     setState(() => selected = hit);
@@ -792,7 +844,15 @@ class _WorkshopViewState extends State<WorkshopView> with TickerProviderStateMix
         ),
         SizedBox(
           height: 112,
-          child: ListView(
+          // A laptop mouse wheel only goes up and down: turn it into sideways scrolling here.
+          child: Listener(
+           onPointerSignal: (e) {
+            if (e is PointerScrollEvent && e.scrollDelta.dx == 0 && _strip.hasClients) {
+              _strip.jumpTo((_strip.offset + e.scrollDelta.dy).clamp(0.0, _strip.position.maxScrollExtent));
+            }
+           },
+           child: ListView(
+            controller: _strip,
             scrollDirection: Axis.horizontal,
             padding: EdgeInsets.fromLTRB(10, 2, 10, 12),
             children: libTab == 0
@@ -813,6 +873,7 @@ class _WorkshopViewState extends State<WorkshopView> with TickerProviderStateMix
                         child: _tile(_signature[b.n]!, '${b.n}. ${ar ? b.ar : b.en}', width: 132, ticked: done.contains(b.n), on: guide?.n == b.n),
                       ),
                   ],
+          ),
           ),
         ),
       ]),
@@ -1012,7 +1073,7 @@ class _StagePainter extends CustomPainter {
     const inset = 10.0;
     final frame = Rect.fromLTRB(inset, inset, size.width - inset, size.height - inset);
     canvas.clipRect(Offset.zero & size); // a CustomPaint is not clipped: the floor would spill over the header
-    _floor(canvas);
+    final floorY = _floor(canvas);
     final view = s.pitch == math.pi / 2 ? (s.ar ? 'من فوق' : 'TOP') : (s.ar ? s.nearestView.labelAr : s.nearestView.label.toUpperCase());
     final cm = (60 / s.scale).round();
     final tp = TextPainter(
@@ -1026,7 +1087,8 @@ class _StagePainter extends CustomPainter {
     final order = s.a.parts.values.toList()..sort((x, y) => s._depth(x).compareTo(s._depth(y)));
     for (final p in order) {
       final origin = s.toScreen(s._shown(p));
-      s.meshOf(p).paint(canvas, cam, origin: origin, scale: s.scale);
+      final m = s.meshOf(p);
+      m.paintCached(canvas, cam, origin: origin, scale: s.scale, drop: ((s._shown(p).y + m.bounds.$1.y) - floorY).clamp(0.0, 400.0).roundToDouble());
       if (p.uid == s.selected) {
         final b = s.meshOf(p).projectedBounds(cam);
         final r = Rect.fromLTRB(origin.dx + b.left * s.scale, origin.dy + b.top * s.scale, origin.dx + b.right * s.scale, origin.dy + b.bottom * s.scale).inflate(8);
@@ -1081,7 +1143,7 @@ class _StagePainter extends CustomPainter {
   /// The workshop floor: a ruled plane in true perspective, under the lowest part, that turns with the view.
   /// Lines every 50 cm (every metre stronger) fade out towards the edge, under a soft pool of light, so the
   /// parts stand on something instead of floating on paper.
-  void _floor(Canvas canvas) {
+  double _floor(Canvas canvas) {
     var lo = const V3(-150, 0, -150), hi = const V3(150, 0, 150);
     var floorY = 0.0, first = true;
     for (final p in s.a.parts.values) {
@@ -1129,6 +1191,7 @@ class _StagePainter extends CustomPainter {
         canvas.drawLine(s.toScreen(at(t0, k)), s.toScreen(at(t1, k)), p);
       }
     }
+    return floorY;
   }
 
   void _dashed(Canvas canvas, RRect r, Color c) {

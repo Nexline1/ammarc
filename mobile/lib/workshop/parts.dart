@@ -361,7 +361,8 @@ final parts = <PartDef>[
   ),
 ];
 
-PartDef partById(String id) => parts.firstWhere((p) => p.id == id);
+final partsById = {for (final p in parts) p.id: p};
+PartDef partById(String id) => partsById[id]!;
 
 /// Ports drawn as rings for checking and for snapping: colour by state.
 const portIdle = Color(0xFF16191D), portOk = Color(0xFF1FA85A), portBad = Color(0xFFD63B2F);

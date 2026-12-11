@@ -59,20 +59,25 @@ extension ViewInfo on IsoView {
 /// Projects part space to the screen for one view: a quarter turn about y, then the isometric
 /// camera (45° yaw, 35.26° pitch, which draws the floor axes at 30°). Top looks straight down.
 class Camera {
-  Camera(this.view)
-      : _yaw = (view == IsoView.top ? 0 : view.index) * math.pi / 2 + (view == IsoView.top ? 0 : math.pi / 4),
-        _pitch = view == IsoView.top ? math.pi / 2 : math.atan(1 / math.sqrt2);
+  Camera(IsoView view) : this._(view, (view == IsoView.top ? 0 : view.index) * math.pi / 2 + (view == IsoView.top ? 0 : math.pi / 4), view == IsoView.top ? math.pi / 2 : math.atan(1 / math.sqrt2));
   /// Any angle, for turning smoothly between the views (yaw about y, pitch down from level).
-  Camera.angles(this._yaw, this._pitch) : view = IsoView.frontRight;
+  Camera.angles(double yaw, double pitch) : this._(IsoView.frontRight, yaw, pitch);
+  // The four trig values are worked out once: project() runs for every corner of every face, every frame.
+  Camera._(this.view, this.yaw, this.pitch)
+      : _c = math.cos(yaw),
+        _s = math.sin(yaw),
+        _cp = math.cos(pitch),
+        _sp = math.sin(pitch);
   final IsoView view;
-  final double _yaw, _pitch;
+  final double yaw, pitch;
+  final double _c, _s, _cp, _sp;
   static final isoPitch = math.atan(1 / math.sqrt2);
   static double yawOf(IsoView v) => v == IsoView.top ? 0 : v.index * math.pi / 2 + math.pi / 4;
 
   /// Camera space → part space for a point on the horizontal plane at height [y], from a screen point
   /// (in cm, before scaling; screen y grows downwards). Used to put a finger on the floor.
   V3 unproject(Offset q, double y) {
-    final c = math.cos(_yaw), s = math.sin(_yaw), cp = math.cos(_pitch), sp = math.sin(_pitch);
+    final c = _c, s = _s, cp = _cp, sp = _sp;
     final cx = q.dx, cy = -q.dy;
     final u = (y * cp - cy) / sp; // = x·s + z·c
     return V3(cx * c + u * s, y, -cx * s + u * c);
@@ -80,10 +85,8 @@ class Camera {
 
   /// Part space → camera space: x right, y up, z towards the viewer.
   V3 toCam(V3 p) {
-    final c = math.cos(_yaw), s = math.sin(_yaw);
-    final x = p.x * c - p.z * s, z = p.x * s + p.z * c;
-    final cp = math.cos(_pitch), sp = math.sin(_pitch);
-    return V3(x, p.y * cp - z * sp, p.y * sp + z * cp);
+    final x = p.x * _c - p.z * _s, z = p.x * _s + p.z * _c;
+    return V3(x, p.y * _cp - z * _sp, p.y * _sp + z * _cp);
   }
 
   Offset project(V3 p) {
@@ -158,21 +161,53 @@ class Mesh {
 
   /// Draws the part: contact shadow, then visible faces back to front, each in its band of its material,
   /// with a seam stroke (so neighbouring facets never show hairline cracks) and the darker edge.
-  void paint(Canvas canvas, Camera cam, {Offset origin = Offset.zero, double scale = 1, bool shadow = true, bool outline = true, double outlineWidth = 2}) {
+  // Recorded drawings by (yaw, pitch, scale, drop, night): dragging or panning a part only moves it.
+  final _pics = <(double, double, double, double, bool), ui.Picture>{};
+
+  /// Same as [paint], from a recording kept per view: replayed at [origin].
+  void paintCached(Canvas canvas, Camera cam, {required Offset origin, required double scale, double drop = 0}) {
+    final key = (cam.yaw, cam.pitch, scale, drop, darkMode);
+    var pic = _pics[key];
+    if (pic == null) {
+      if (_pics.length > 6) {
+        for (final p in _pics.values) {
+          p.dispose();
+        }
+        _pics.clear();
+      }
+      final rec = ui.PictureRecorder();
+      paint(Canvas(rec), cam, scale: scale, drop: drop);
+      pic = _pics[key] = rec.endRecording();
+    }
+    canvas.save();
+    canvas.translate(origin.dx, origin.dy);
+    canvas.drawPicture(pic);
+    canvas.restore();
+  }
+
+  /// [drop]: how far below the part's lowest point the floor is (cm), so a raised part shadows the floor.
+  void paint(Canvas canvas, Camera cam, {Offset origin = Offset.zero, double scale = 1, bool shadow = true, bool outline = true, double outlineWidth = 2, double drop = 0}) {
     Offset s(V3 p) => origin + cam.project(p) * scale;
 
     if (shadow) {
       final (lo, hi) = bounds;
-      final pad = math.max(hi.x - lo.x, hi.z - lo.z) * 0.06;
-      final foot = [V3(lo.x - pad, lo.y, lo.z - pad), V3(hi.x + pad, lo.y, lo.z - pad), V3(hi.x + pad, lo.y, hi.z + pad), V3(lo.x - pad, lo.y, hi.z + pad)];
-      // Two layers, like a real object on paper: a wide soft ambient shadow and a tight contact shadow.
-      final footPath = Path()..addPolygon([for (final p in foot) s(p)], true);
-      canvas.drawPath(footPath, Paint()
-        ..color = Color(darkMode ? 0x59000000 : 0x1F3A2A14) // neutral at night: a warm shadow glows on dark paper
-        ..maskFilter = MaskFilter.blur(BlurStyle.normal, 10 + scale * 2));
-      canvas.drawPath(footPath, Paint()
-        ..color = Color(darkMode ? 0x66000000 : 0x263A2A14)
-        ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 2.5));
+      final y = lo.y - drop;
+      final lift = (drop / 120).clamp(0.0, 1.0); // higher up: a wider, fainter shadow
+      final pad = math.max(hi.x - lo.x, hi.z - lo.z) * (0.06 + 0.2 * lift);
+      final foot = [V3(lo.x - pad, y, lo.z - pad), V3(hi.x + pad, y, lo.z - pad), V3(hi.x + pad, y, hi.z + pad), V3(lo.x - pad, y, hi.z + pad)];
+      final pts = [for (final p in foot) s(p)];
+      final footPath = Path()..addPolygon(pts, true);
+      // Two layers, like a real object on a floor: a wide soft ambient shadow (a gradient: a big blur is
+      // slow on phones) and a tight contact shadow that fades as the part rises.
+      final mid = (pts[0] + pts[2]) / 2;
+      final reach = pts.map((p) => (p - mid).distance).reduce(math.max) * 1.25;
+      final ambient = Color(darkMode ? 0x59000000 : 0x243A2A14); // neutral at night: a warm shadow glows on dark paper
+      canvas.drawCircle(mid, reach, Paint()..shader = ui.Gradient.radial(mid, reach, [ambient, ambient.withValues(alpha: 0)]));
+      if (lift < 1) {
+        canvas.drawPath(footPath, Paint()
+          ..color = Color(darkMode ? 0x66000000 : 0x263A2A14).withValues(alpha: (darkMode ? 0.4 : 0.15) * (1 - lift))
+          ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 2.5));
+      }
     }
 
     final visible = <(double, Face, V3)>[];
