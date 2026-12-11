@@ -16,14 +16,19 @@ void main() {
   WidgetsFlutterBinding.ensureInitialized();
   SystemChrome.setSystemUIOverlayStyle(SystemUiOverlayStyle(statusBarColor: Colors.transparent, statusBarIconBrightness: Brightness.dark));
   AppState.i.boot();
+  // Going to the background (another app, a call, the lock button) saves at once; coming back picks up any pending
+  // save and any picture that was being made meanwhile.
+  AppLifecycleListener(onHide: AppState.i.paused, onShow: AppState.i.resumed);
   runApp(AmmarcApp());
 }
 
 class AmmarcApp extends StatelessWidget {
   const AmmarcApp({super.key});
   @override
+  // Rebuilds only when sign-in, language or theme change. It used to rebuild the whole app on every change of state
+  // (each pen point, each preview frame), one of the causes of the lag.
   Widget build(BuildContext context) => ListenableBuilder(
-        listenable: AppState.i,
+        listenable: AppState.i.shell,
         builder: (context, _) {
           final s = AppState.i;
           SystemChrome.setSystemUIOverlayStyle(SystemUiOverlayStyle(statusBarColor: Colors.transparent, statusBarIconBrightness: darkMode ? Brightness.light : Brightness.dark, statusBarBrightness: darkMode ? Brightness.dark : Brightness.light));

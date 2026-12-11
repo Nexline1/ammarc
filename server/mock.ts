@@ -63,7 +63,7 @@ export async function* mockRender(image: string): AsyncGenerator<RenderEvent> {
   const b64 = image.slice(image.indexOf(',') + 1);
   await wait(500); yield { type: 'partial', b64 };
   await wait(500); yield { type: 'partial', b64 };
-  await wait(400); yield { type: 'image', b64 };
+  await wait(400 + Number(process.env.MOCK_RENDER_MS || 0)); yield { type: 'image', b64 }; // MOCK_RENDER_MS: a slow render, to test leaving the app mid-picture
 }
 
 export const mockCheck = (): Check => ({ ok: true, issue: '', fix: '' });

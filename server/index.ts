@@ -110,6 +110,9 @@ app.get('/api/projects/:id', (req, res) => {
 app.put('/api/projects/:id', json, async (req, res) => {
   const p = body(Project, req);
   if (p.id !== req.params.id) return res.status(400).json({ error: 'id mismatch' });
+  // A late, older save must never overwrite a newer one (it would drop the newest pictures from the chat).
+  const had = store.getProject(p.id);
+  if (had && had.updatedAt > p.updatedAt) return res.json({ ok: true, stale: true });
   await store.putProject(p);
   res.json({ ok: true });
 });
@@ -140,6 +143,58 @@ app.post('/api/render', rate, json, async (req, res) => {
     send({ type: 'error', message: (e as Error).message });
   }
   res.end();
+});
+
+// ---------- Jobs: long calls the phone can walk away from ----------
+// The phone starts a job and polls it. Switching apps, a call or a dropped connection only pauses the polling;
+// the work carries on here and the result waits (30 minutes) until the phone comes back for it.
+type Job = { state: 'running' | 'done' | 'error'; n: number; partial?: string; result?: unknown; error?: string; at: number };
+const jobs = new Map<string, Job>();
+const JOB_RUNNERS = {
+  turn: (b: unknown) => {
+    const turn = TurnRequest.parse(b);
+    spend('claude');
+    return async () => {
+      const plan = claude ? await claude.planTurn(turn, store.getMemory()) : mock.mockPlan(turn);
+      return { plan, prompt: compilePrompt(plan, turn.scene) };
+    };
+  },
+  render: (b: unknown, job: Job) => {
+    const r = RenderRequest.parse(b);
+    spend('images');
+    return async () => {
+      const events = images ? images.render(r.plan, compilePrompt(r.plan, r.scene), r.image, r.mask, r.refs, r.size) : mock.mockRender(r.image);
+      let final: string | undefined;
+      for await (const ev of events) {
+        if (ev.type === 'error') throw new Error(ev.message);
+        if (ev.type === 'partial') (job.partial = ev.b64, job.n++);
+        else final = ev.b64;
+      }
+      if (!final) throw new Error('No image came back.');
+      return { b64: final };
+    };
+  },
+};
+app.post('/api/jobs/:kind', rate, json, (req, res) => {
+  const kind = req.params.kind as keyof typeof JOB_RUNNERS;
+  const id = String(req.body?.id ?? '');
+  if (!(kind in JOB_RUNNERS) || !store.safeId(id)) return res.status(400).json({ error: 'Invalid request' });
+  if (jobs.has(id)) return res.json({ id }); // a retried start (the first one did arrive): same job, not a second bill
+  for (const [k, j] of jobs) if (Date.now() - j.at > 30 * 60_000) jobs.delete(k);
+  const job: Job = { state: 'running', n: 0, at: Date.now() };
+  const run = JOB_RUNNERS[kind](req.body.body, job); // bad input and spend caps answer now, before the job exists
+  jobs.set(id, job);
+  run().then(
+    (r) => Object.assign(job, { state: 'done', result: r, partial: undefined }),
+    (e: Error) => (console.error(`job ${kind}: ${e.message}`), Object.assign(job, { state: 'error', error: e.message, partial: undefined })),
+  );
+  res.json({ id });
+});
+app.get('/api/jobs/:id', (req, res) => {
+  const j = jobs.get(req.params.id);
+  if (!j) return res.status(404).json({ error: 'gone' });
+  const seen = Number(req.query.seen ?? -1);
+  res.json({ state: j.state, n: j.n, partial: j.n > seen ? j.partial : undefined, result: j.result, error: j.error });
 });
 
 app.post('/api/check', rate, json, async (req, res) => {

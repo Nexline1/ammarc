@@ -36,7 +36,7 @@ Future<void> pickPhoto(ImageSource src) async {
   try {
     await newBase(await normalizePhoto(await x.readAsBytes()), 'photo');
   } catch (e) {
-    _s.say('$e');
+    _s.oops(e);
   }
 }
 
@@ -65,7 +65,7 @@ Future<void> openWorkshop(BuildContext context) async {
       );
     }
   } catch (e) {
-    _s.say('$e');
+    _s.oops(e);
   }
 }
 
@@ -624,7 +624,7 @@ class _IdeasState extends State<_Ideas> {
                     title: Text(p.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 15, color: ink)),
                     onTap: () {
                       Navigator.pop(context);
-                      _s.openId(p.id).catchError((Object e) => _s.say('$e'));
+                      _s.openId(p.id).catchError((Object e) => _s.oops(e));
                     },
                   ),
               ]),

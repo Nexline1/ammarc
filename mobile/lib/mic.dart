@@ -47,7 +47,7 @@ class Mic {
       try {
         onText(await Api.i.transcribe(audio, mime, s.lang));
       } catch (e) {
-        s.say('$e');
+        s.oops(e);
       } finally {
         s.update(() => s.busy = null);
       }

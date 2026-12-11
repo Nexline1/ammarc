@@ -1,11 +1,13 @@
 // Talks to the same Ammarc server as the website. On the web (iPhone home-screen app) it is served by that
 // server, so it uses its own origin and the browser keeps the sign-in cookie; on Android it keeps the cookie itself.
 import 'dart:convert';
+import 'dart:math' show Random;
 
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 
+final _rand = Random();
 const _baked = String.fromEnvironment('AMMARC_URL', defaultValue: 'https://ammarc-d68t.onrender.com');
 
 class AuthError implements Exception {
@@ -85,7 +87,48 @@ class Api {
     return true;
   }
 
-  Future<String> upload(Uint8List png) async => (await post('/api/files', {'dataUrl': 'data:image/png;base64,${base64Encode(png)}'}))['file'] as String;
+  /// A long call the phone may walk away from: start a job on the server, then poll it. Switching apps, a call or a
+  /// dropped connection only pauses the polling; the work carries on on the server and is picked up on return.
+  Future<dynamic> job(String kind, Map<String, dynamic> body, {String? id, void Function(String b64)? onPartial}) async {
+    id ??= newJobId();
+    await _retry(() => post('/api/jobs/$kind', {'id': id, 'body': body}));
+    return poll(id, onPartial: onPartial);
+  }
+
+  String newJobId() => 'j${DateTime.now().microsecondsSinceEpoch.toRadixString(36)}${_rand.nextInt(1 << 30).toRadixString(36)}';
+
+  Future<dynamic> poll(String id, {void Function(String b64)? onPartial}) async {
+    var seen = -1;
+    final until = DateTime.now().add(const Duration(minutes: 20));
+    while (true) {
+      final j = await _retry(() => get('/api/jobs/$id?seen=$seen'), until: until) as Map;
+      if (j['partial'] is String) onPartial?.call(j['partial'] as String);
+      seen = (j['n'] as num).toInt();
+      if (j['state'] == 'done') return j['result'];
+      if (j['state'] == 'error') throw ApiError(j['error'] as String? ?? 'failed');
+      await Future.delayed(const Duration(milliseconds: 1200));
+    }
+  }
+
+  /// Retries what failed only because the connection did (the app was in the background, no signal);
+  /// a real answer from the server, like a 400 or a spend cap, is passed on at once.
+  Future<dynamic> _retry(Future<dynamic> Function() f, {DateTime? until}) async {
+    until ??= DateTime.now().add(const Duration(minutes: 3));
+    for (var wait = 1;; wait = wait >= 8 ? 8 : wait * 2) {
+      try {
+        return await f();
+      } on ApiError {
+        rethrow;
+      } on AuthError {
+        rethrow;
+      } catch (_) {
+        if (DateTime.now().isAfter(until)) throw ApiError('offline');
+        await Future.delayed(Duration(seconds: wait));
+      }
+    }
+  }
+
+  Future<String> upload(Uint8List png) async => (await _retry(() => post('/api/files', {'dataUrl': 'data:image/png;base64,${base64Encode(png)}'})))['file'] as String;
 
   /// /api/render sends server-sent events: partial previews, then the final image.
   Stream<Map<String, dynamic>> render(Map<String, dynamic> body) async* {

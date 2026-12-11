@@ -5,6 +5,8 @@ import 'dart:math' as math;
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
+import 'package:shared_preferences/shared_preferences.dart';
+
 import 'api.dart';
 import 'models.dart';
 import 'raster.dart';
@@ -68,7 +70,7 @@ Future<void> runTurn(String sentence, {String? shown}) async {
     final history = [
       for (final m in project.messages.sublist(math.max(0, project.messages.length - 9), project.messages.length - 1)) {'role': m.role, 'text': m.text.substring(0, math.min(1000, m.text.length))}
     ];
-    final res = await Api.i.post('/api/turn', {
+    final res = await Api.i.job('turn', {
       'sentence': sentence, 'lang': lang, 'w': w, 'h': h, 'scene': scene.toJson(), 'history': history,
       'base': empty ? null : await forClaude(base),
       'overlay': empty ? null : await forClaude(overlay),
@@ -91,7 +93,8 @@ Future<void> runTurn(String sentence, {String? shown}) async {
     }
     await _render(sentence, plan, lang, scene, base, reply, here);
   } catch (e) {
-    reply('${_s.t('error')}: $e');
+    await (await SharedPreferences.getInstance()).remove(_pendingKey);
+    reply(friendlyError(e));
   } finally {
     _s.update(() {
       _s.busy = null;
@@ -137,22 +140,86 @@ Future<void> _render(String sentence, Map<String, dynamic> plan, String lang, Sc
     refs.add(await dataUrl(await scaled(img, (img.width * s).round(), (img.height * s).round())));
   }
 
-  ui.Image? last;
-  await for (final ev in Api.i.render({'plan': plan, 'scene': scene.toJson(), 'image': await dataUrl(await scaled(composite, W, H)), 'mask': mask, 'refs': refs, 'size': '${W}x$H'})) {
-    if (ev['type'] == 'error') throw ApiError(ev['message'] as String);
-    final result = await scaled(await decode(base64Decode(ev['b64'] as String)), w, h);
-    var img = result;
-    if (masks != null) img = await fromRgba(pasteBack(basePx, await rgba(result), masks.soft, masks.ring), w, h);
-    if (ev['type'] == 'partial') {
-      if (here()) {
-        final shot = await png(img);
-        _s.update(() => _s.preview = shot);
-      }
-    } else {
-      last = img;
+  // The picture is made on the server as a job. It's remembered on the phone too, so if the app is closed or
+  // reloaded while it's being made, it's picked up and finished on the next open (resumeRender).
+  final job = Api.i.newJobId();
+  final pending = {'job': job, 'project': _s.project!.id, 'sentence': sentence, 'plan': plan, 'scene': scene.toJson(), 'parent': parent, 'lang': lang};
+  await (await SharedPreferences.getInstance()).setString(_pendingKey, jsonEncode(pending));
+  var showing = false;
+  final res = await Api.i.job('render', {'plan': plan, 'scene': scene.toJson(), 'image': await dataUrl(await scaled(composite, W, H)), 'mask': mask, 'refs': refs, 'size': '${W}x$H'}, id: job,
+      onPartial: (b64) async {
+    if (showing || !here()) return; // drop a frame rather than queue them up on a slow phone
+    showing = true;
+    try {
+      final shot = await png(await _pasted(b64, w, h, basePx, masks));
+      if (_s.busy != null) _s.update(() => _s.preview = shot);
+    } finally {
+      showing = false;
     }
+  }) as Map;
+  await _finish(pending, await _pasted(res['b64'] as String, w, h, basePx, masks), base, here, reply);
+}
+
+const _pendingKey = 'pendingRender';
+
+Future<ui.Image> _pasted(String b64, int w, int h, Uint8List basePx, Masks? masks) async {
+  final result = await scaled(await decode(base64Decode(b64)), w, h);
+  return masks == null ? result : fromRgba(pasteBack(basePx, await rgba(result), masks.soft, masks.ring), w, h);
+}
+
+/// A picture that was still being made when the app closed: wait for it and put it in the chat. Called at start-up.
+Future<void> resumeRender() async {
+  final prefs = await SharedPreferences.getInstance();
+  final raw = prefs.getString(_pendingKey);
+  if (raw == null || _s.busy != null) return;
+  final pending = jsonDecode(raw) as Map<String, dynamic>;
+  if (_s.project?.id != pending['project']) await _s.openId(pending['project'] as String).catchError((_) {});
+  final p = _s.project;
+  final parent = p?.versions.where((v) => v.id == pending['parent']).firstOrNull;
+  if (p == null || p.id != pending['project'] || parent == null) {
+    await prefs.remove(_pendingKey);
+    return;
   }
-  if (last == null) throw ApiError('No image came back.');
+  final pid = p.id;
+  bool here() => _s.project?.id == pid;
+  void reply(String text, {List<Chip2>? chips, String? rule, String? fix}) {
+    if (here()) _s.addMessage('agent', text, chips: chips, rule: rule, fix: fix);
+  }
+
+  _s.update(() => _s.busy = _s.t('rendering'));
+  try {
+    final plan = pending['plan'] as Map<String, dynamic>;
+    final scene = Scene.fromJson(pending['scene'] as Map<String, dynamic>);
+    final base = await loadImage(Api.i.fileUrl(parent.file));
+    final w = base.width, h = base.height;
+    Masks? masks;
+    if (plan['action'] == 'edit' && plan['region'] != 'whole') {
+      final region = await regionMask(scene, plan['region'] as String, w, h);
+      final short = math.min(w, h);
+      final expand = ((math.min(25.0, math.max(0.0, (plan['expand_pct'] as num).toDouble())) / 100) * short).round();
+      if (region != null) masks = buildMasks(region, w, h, expand, math.max(4, (short * 0.012).round()));
+    }
+    final res = await Api.i.poll(pending['job'] as String) as Map;
+    await _finish(pending, await _pasted(res['b64'] as String, w, h, await rgba(base), masks), base, here, reply);
+  } catch (e) {
+    await prefs.remove(_pendingKey);
+    reply(friendlyError(e));
+  } finally {
+    _s.update(() {
+      _s.busy = null;
+      _s.preview = null;
+    });
+  }
+}
+
+String friendlyError(Object e) => _s.plain(e);
+
+Future<void> _finish(Map<String, dynamic> pending, ui.Image last, ui.Image base, bool Function() here,
+    void Function(String, {List<Chip2>? chips, String? rule, String? fix}) reply) async {
+  final sentence = pending['sentence'] as String, plan = pending['plan'] as Map<String, dynamic>, lang = pending['lang'] as String;
+  final scene = Scene.fromJson(pending['scene'] as Map<String, dynamic>);
+  final parent = pending['parent'] as String?;
+  final masked = plan['action'] == 'edit' && plan['region'] != 'whole';
   if (!here()) return;
 
   final finalPng = await png(last);
@@ -161,11 +228,12 @@ Future<void> _render(String sentence, Map<String, dynamic> plan, String lang, Sc
     _s.busy = _s.t('saving');
   });
   final file = await Api.i.upload(finalPng);
+  await (await SharedPreferences.getInstance()).remove(_pendingKey); // safe on the server now
   if (!here()) return;
   final v = Version(id: uid(), file: file, note: sentence.substring(0, math.min(140, sentence.length)), parent: parent, at: DateTime.now().millisecondsSinceEpoch);
   // What was rendered is now part of the picture; dimensions, notes and anything not in the plan's scene stay.
   final used = {...scene.elements.map((e) => e.uid), ...scene.marks.where((m) => m.type != 'dimension' && m.type != 'text').map((m) => m.uid)};
-  final keepScale = masks != null; // a local edit keeps the camera, so the scale still holds
+  final keepScale = masked; // a local edit keeps the camera, so the scale still holds
   _s.edit((p) {
     p.versions.add(v);
     p.current = v.id;

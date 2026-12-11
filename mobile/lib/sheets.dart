@@ -61,7 +61,7 @@ Future<void> showIdeas(BuildContext context) {
             subtitle: Text(_ago(p.updatedAt)),
             onTap: () {
               Navigator.pop(c);
-              _s.openId(p.id).catchError((Object e) => _s.say('$e'));
+              _s.openId(p.id).catchError((Object e) => _s.oops(e));
             },
           ),
       ]));
@@ -86,13 +86,13 @@ Future<void> showElements(BuildContext context, {VoidCallback? onAdded}) async {
       _catalog = [for (final i in j['items'] as List) CatalogItem.fromJson(i)];
       _cats = [for (final c in j['categories'] as List) c as Map<String, dynamic>];
     } catch (e) {
-      return _s.say('$e');
+      return _s.oops(e);
     }
   }
   if (!context.mounted) return;
   return _sheet(context, _s.t('elements'), (c) => _Elements(onPick: (i) {
         Navigator.pop(c);
-        addCatalog(i).then((_) => onAdded?.call()).catchError((Object e) => _s.say('$e'));
+        addCatalog(i).then((_) => onAdded?.call()).catchError((Object e) => _s.oops(e));
       }));
 }
 
@@ -291,7 +291,7 @@ Future<void> saveRule(String text) async {
     await Api.i.put('/api/memory', mem);
     _s.say(_s.t('ruleSaved'));
   } catch (e) {
-    _s.say('$e');
+    _s.oops(e);
   }
 }
 
@@ -337,7 +337,7 @@ class _ShareState extends State<_Share> {
       }
       _keep();
     } catch (e) {
-      _s.say('$e');
+      _s.oops(e);
     } finally {
       if (mounted) setState(() => drafting = false);
     }
@@ -366,7 +366,7 @@ class _ShareState extends State<_Share> {
         ),
       );
     } catch (e) {
-      _s.say('$e');
+      _s.oops(e);
     } finally {
       if (mounted) setState(() => mailing = false);
     }
@@ -376,7 +376,7 @@ class _ShareState extends State<_Share> {
   Widget build(BuildContext context) {
     final t = _s.t;
     return ListView(padding: EdgeInsets.fromLTRB(16, 0, 16, 24), children: [
-      FilledButton.icon(onPressed: () => _sharePicture().catchError((Object e) => _s.say('$e')), icon: Icon(Icons.image_outlined), label: Text(t('shareImage'))),
+      FilledButton.icon(onPressed: () => _sharePicture().catchError((Object e) => _s.oops(e)), icon: Icon(Icons.image_outlined), label: Text(t('shareImage'))),
       if (lastExploded != null) ...[
         SizedBox(height: 8),
         OutlinedButton.icon(
@@ -396,7 +396,7 @@ class _ShareState extends State<_Share> {
           child: TextField(controller: fields[k], minLines: k == 'title' ? 1 : 2, maxLines: 5, onChanged: (_) => _keep(), decoration: InputDecoration(labelText: t(k), border: OutlineInputBorder())),
         ),
       SizedBox(height: 14),
-      OutlinedButton.icon(onPressed: () => _sharePicture(text: pitchText).catchError((Object e) => _s.say('$e')), icon: Icon(Icons.ios_share_rounded), label: Text(t('sharePitch'))),
+      OutlinedButton.icon(onPressed: () => _sharePicture(text: pitchText).catchError((Object e) => _s.oops(e)), icon: Icon(Icons.ios_share_rounded), label: Text(t('sharePitch'))),
       SizedBox(height: 8),
       OutlinedButton.icon(onPressed: mailing ? null : email, icon: Icon(Icons.mail_outline_rounded), label: Text(t('email'))),
     ]);

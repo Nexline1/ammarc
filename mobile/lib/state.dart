@@ -10,6 +10,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'api.dart';
 import 'i18n.dart';
 import 'models.dart';
+import 'turn.dart' show resumeRender;
 
 enum Tool { select, brush, pen, point, arrow, text, eraser }
 
@@ -81,9 +82,12 @@ class AppState extends ChangeNotifier {
       demo = st['mock'] == true;
       authed = st['auth'] != true || st['authed'] == true || await _probe();
       notifyListeners();
-      if (authed!) await openLast();
+      if (authed!) {
+        await openLast();
+        resumeRender(); // a picture that was being made when the app closed
+      }
     } catch (e) {
-      say('${t('offline')} ($e)');
+      say(t('offline'));
       authed = false;
       notifyListeners();
     }
@@ -105,6 +109,7 @@ class AppState extends ChangeNotifier {
       authed = true;
       notifyListeners();
       await openLast();
+      resumeRender();
     }
     return ok;
   }
@@ -154,11 +159,18 @@ class AppState extends ChangeNotifier {
     _save = Timer(const Duration(milliseconds: 700), _flush);
   }
 
-  // Undo snapshots leave the chat out: undoing a mark must never delete what the assistant said.
-  String _snap(Project p) => jsonEncode(p.toJson()..remove('messages'));
+  // Undo snapshots leave the chat and the pictures out: undo moves back to an earlier picture and scene, but a
+  // picture once in the chat stays in the chat (undo used to drop it from the list, and it vanished from the chat).
+  String _snap(Project p) => jsonEncode(p.toJson()
+    ..remove('messages')
+    ..remove('versions'));
   void _restore(String s) {
     final old = project!;
-    project = Project.fromJson({...jsonDecode(s) as Map<String, dynamic>, 'messages': [for (final m in old.messages) m.toJson()]});
+    project = Project.fromJson({
+      ...jsonDecode(s) as Map<String, dynamic>,
+      'messages': [for (final m in old.messages) m.toJson()],
+      'versions': [for (final v in old.versions) v.toJson()],
+    });
     edit((_) {}, undoable: false); // notify + autosave
   }
 
@@ -176,16 +188,69 @@ class AppState extends ChangeNotifier {
     selected = null;
   }
 
+  // One save at a time, newest last: two saves racing could land out of order and the older one (without the
+  // newest picture) would win. A save that fails because the phone is offline or in the background stays pending
+  // and quietly goes again on the next change, on return to the app, or after a short wait; no message for that.
+  Future<void>? _saving;
+  bool _dirty = false;
   Future<void> _flush() async {
     _save?.cancel();
     _save = null;
     final p = project;
     if (p == null || p.versions.isEmpty) return; // an empty idea isn't worth a file
+    _dirty = true;
+    if (_saving != null) return; // the running save picks this up when it finishes
+    _saving = () async {
+      var fails = 0;
+      while (_dirty) {
+        _dirty = false;
+        final snap = project;
+        if (snap == null || snap.versions.isEmpty) break;
+        try {
+          await Api.i.put('/api/projects/${snap.id}', snap.toJson());
+          fails = 0;
+        } on AuthError {
+          _dirty = true;
+          break;
+        } catch (e) {
+          _dirty = true;
+          if (++fails == 6) say(t('saveFailed')); // only after about a minute of trying, and only once
+          await Future.delayed(Duration(seconds: fails < 4 ? 2 * fails : 10));
+        }
+      }
+    }();
     try {
-      await Api.i.put('/api/projects/${p.id}', p.toJson());
-    } catch (e) {
-      say('${t('saveFailed')}: $e');
+      await _saving;
+    } finally {
+      _saving = null;
     }
+  }
+
+  /// The app is going to the background: save now (the 700 ms autosave might not get to run).
+  /// Plain words for what went wrong; never raw technical text. A dropped connection (the app was in the background,
+  /// no signal) says so in one line; the daily cap explains itself.
+  String plain(Object e) {
+    final m = '$e';
+    if (e is AuthError) return t('errAuth');
+    if (m == 'gone') return t('errGone');
+    if (m.contains('limit')) return m;
+    if (m == 'offline' || RegExp(r'ClientException|XMLHttpRequest|SocketException|Failed host lookup|Connection', caseSensitive: false).hasMatch(m)) return t('errOffline');
+    return t('errRetry');
+  }
+
+  void oops(Object e) => say(plain(e));
+
+  /// What the app's outer shell depends on; notifies only when one of them really changes.
+  final shell = ValueNotifier<(bool?, String, bool)>((null, 'en', false));
+  @override
+  void notifyListeners() {
+    super.notifyListeners();
+    shell.value = (authed, lang, darkMode);
+  }
+
+  void paused() => _flush();
+  void resumed() {
+    if (_dirty) _flush();
   }
 
   void addMessage(String role, String text, {List<Chip2>? chips, String? rule, String? fix, String? version}) => edit((p) {
