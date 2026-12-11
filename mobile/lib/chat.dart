@@ -151,7 +151,8 @@ class _ChatHomeState extends State<ChatHome> {
           ),
           body: SafeArea(
             top: false,
-            child: Column(children: [
+            // On a computer screen the chat stays a readable column in the middle, like a phone held up, not stretched edge to edge.
+            child: Center(child: ConstrainedBox(constraints: BoxConstraints(maxWidth: 760), child: Column(children: [
               Expanded(
                 child: msgs.isEmpty && _s.busy == null
                     ? _Welcome(onSend: send)
@@ -166,7 +167,7 @@ class _ChatHomeState extends State<ChatHome> {
               ),
               _OnPicture(),
               _Composer(input: input, onSend: send),
-            ]),
+            ]))),
           ),
         );
       },

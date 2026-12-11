@@ -125,6 +125,6 @@ ${mark}
 <h1>${BRAND.name} for ${ios ? 'iPhone' : 'Android'}</h1>
 <p class="tag">${BRAND.tagline}</p>
 ${body}
-<a class="web" href="${ios ? '/m/' : '/'}">${ios ? 'Open Ammarc · افتح Ammarc' : 'Open in the browser instead · افتح في المتصفح'}</a>
+<a class="web" href="/m/">${ios ? 'Open Ammarc · افتح Ammarc' : 'Open in the browser instead · افتح في المتصفح'}</a>
 </main></body></html>`;
 }
