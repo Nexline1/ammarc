@@ -61,8 +61,21 @@ class Camera {
   Camera(this.view)
       : _yaw = (view == IsoView.top ? 0 : view.index) * math.pi / 2 + (view == IsoView.top ? 0 : math.pi / 4),
         _pitch = view == IsoView.top ? math.pi / 2 : math.atan(1 / math.sqrt2);
+  /// Any angle, for turning smoothly between the views (yaw about y, pitch down from level).
+  Camera.angles(this._yaw, this._pitch) : view = IsoView.frontRight;
   final IsoView view;
   final double _yaw, _pitch;
+  static final isoPitch = math.atan(1 / math.sqrt2);
+  static double yawOf(IsoView v) => v == IsoView.top ? 0 : v.index * math.pi / 2 + math.pi / 4;
+
+  /// Camera space → part space for a point on the horizontal plane at height [y], from a screen point
+  /// (in cm, before scaling; screen y grows downwards). Used to put a finger on the floor.
+  V3 unproject(Offset q, double y) {
+    final c = math.cos(_yaw), s = math.sin(_yaw), cp = math.cos(_pitch), sp = math.sin(_pitch);
+    final cx = q.dx, cy = -q.dy;
+    final u = (y * cp - cy) / sp; // = x·s + z·c
+    return V3(cx * c + u * s, y, -cx * s + u * c);
+  }
 
   /// Part space → camera space: x right, y up, z towards the viewer.
   V3 toCam(V3 p) {

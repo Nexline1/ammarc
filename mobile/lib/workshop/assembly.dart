@@ -1,0 +1,264 @@
+// The Workshop's model: placed parts, the joins between their ports, and the plan's rules (docs/workshop-plan.md §2)
+// with a plain reason for every refusal. No drawing here, so it is fully testable.
+import 'dart:math' as math;
+
+import 'iso.dart';
+import 'parts.dart';
+
+class Placed {
+  Placed({required this.uid, required this.partId, required this.size, required this.pos, this.turns = 0});
+  final String uid;
+  final String partId;
+  String size;
+  V3 pos; // world position of the part's origin, cm
+  int turns; // quarter turns about y
+
+  PartDef get def => partById(partId);
+  List<Port> get ports => def.ports(size);
+  Port port(String id) => ports.firstWhere((p) => p.id == id);
+  V3 worldPos(Port p) => pos + p.pos.turn(turns);
+  V3 worldFacing(Port p) => p.facing.turn(turns);
+
+  Map<String, Object> toJson() => {'uid': uid, 'part': partId, 'size': size, 'pos': [pos.x, pos.y, pos.z], 'turns': turns};
+  factory Placed.fromJson(Map<String, dynamic> j) {
+    final p = (j['pos'] as List).cast<num>();
+    return Placed(uid: j['uid'] as String, partId: j['part'] as String, size: j['size'] as String, pos: V3(p[0].toDouble(), p[1].toDouble(), p[2].toDouble()), turns: j['turns'] as int);
+  }
+}
+
+/// One end of a join: a port on a placed part.
+class End {
+  const End(this.uid, this.port);
+  final String uid, port;
+  @override
+  bool operator ==(Object o) => o is End && o.uid == uid && o.port == port;
+  @override
+  int get hashCode => Object.hash(uid, port);
+}
+
+class Join {
+  const Join(this.a, this.b);
+  final End a, b;
+  bool touches(End e) => a == e || b == e;
+  End other(End e) => a == e ? b : a;
+}
+
+/// The answer to "may these two ports join?": ok, or the reason in plain words.
+class Verdict {
+  const Verdict.ok()
+      : ok = true,
+        reason = null,
+        turns = 0;
+  const Verdict.no(String this.reason)
+      : ok = false,
+        turns = 0;
+  const Verdict.turn(this.turns)
+      : ok = true,
+        reason = null;
+  final bool ok;
+  final String? reason;
+  final int turns; // quarter turns the moving part needs so the two ports face each other
+}
+
+// Short names used in the pills ("DN100 flange won't meet DN150 pipe").
+String _noun(String partId) => const {
+      'pipe-straight': 'pipe',
+      'pipe-elbow-90': 'elbow',
+      'flange-pair': 'flange',
+      'gate-valve': 'valve',
+      'steel-tank': 'tank nozzle',
+      'duct-straight': 'duct',
+      'duct-elbow': 'duct elbow',
+    }[partId] ??
+    partById(partId).en.toLowerCase();
+
+const reasonFacing = 'These two connections face the same way. Turn one part round.';
+const reasonTaken = 'That connection is already taken.';
+const reasonA = "A plain pipe end can't bolt to a flange. Weld a flange set onto the pipe first.";
+const reasonB = 'A door goes in the side of a duct, not across its open end.';
+const reasonC = 'A door needs a duct wall to sit in, and a duct cut-out needs a door.';
+const reasonD = 'A post stands on a grating panel, not on another post or a ladder.';
+const reasonE = 'Handrails clamp to posts, not to the grating. Stand a post there first.';
+const reasonF = 'A rail section has to run between two posts: post, rail, post.';
+const reasonG = 'A ladder hooks onto the platform edge, not onto the handrail.';
+const reasonH = "Two ladders can't hook onto each other. Hook the ladder onto a platform edge.";
+const reasonJ = 'A hook hangs from the trolley under the beam, not from the end of the beam.';
+const reasonK = 'Hang the hoist by its top hook from the trolley, and lift the load with its bottom hook. A load never hangs straight from the trolley.';
+const reasonP = "These belong to different kinds of equipment. A pipe, a duct, a platform and a hoist don't connect to each other.";
+
+class Assembly {
+  final parts = <String, Placed>{};
+  final joins = <Join>[];
+  int _next = 1;
+
+  String newUid() => 'p${_next++}';
+
+  Placed add(String partId, V3 pos, {String? size, int turns = 0}) {
+    final def = partById(partId);
+    final p = Placed(uid: newUid(), partId: partId, size: size ?? def.defaultSize, pos: pos, turns: turns);
+    parts[p.uid] = p;
+    return p;
+  }
+
+  bool isFree(End e) => !joins.any((j) => j.touches(e));
+  Iterable<Join> joinsOf(String uid) => joins.where((j) => j.a.uid == uid || j.b.uid == uid);
+
+  /// Every part rigidly connected to [uid] (itself included): they move together.
+  Set<String> group(String uid) {
+    final seen = {uid};
+    final todo = [uid];
+    while (todo.isNotEmpty) {
+      final u = todo.removeLast();
+      for (final j in joinsOf(u)) {
+        final o = j.a.uid == u ? j.b.uid : j.a.uid;
+        if (seen.add(o)) todo.add(o);
+      }
+    }
+    return seen;
+  }
+
+  void moveGroup(String uid, V3 delta) {
+    for (final u in group(uid)) {
+      parts[u]!.pos = parts[u]!.pos + delta;
+    }
+  }
+
+  /// The plan's rules, in order: allowed pair → right kinds of part → sizes → free → facing.
+  /// [mover] is the part being brought to [target]; it may be turned to face the target port.
+  Verdict check(End mover, End target) {
+    if (mover.uid == target.uid) return const Verdict.no(reasonTaken);
+    final pa = parts[mover.uid]!, pb = parts[target.uid]!;
+    final a = pa.port(mover.port), b = pb.port(target.port);
+    final rule = _pairRule(pa, a, pb, b);
+    if (rule != null) return Verdict.no(rule);
+    if (_sizeMatters(a.type) && a.size != b.size) {
+      return Verdict.no("${b.size} ${_noun(pb.partId)} won't meet ${a.size} ${_noun(pa.partId)}: different sizes. This kit has no reducer.");
+    }
+    if (!isFree(mover) || !isFree(target)) return const Verdict.no(reasonTaken);
+    // A post's base stands on top of a grating edge, whichever way the edge faces.
+    if (_isPostBase(pa, a) || _isPostBase(pb, b)) return const Verdict.ok();
+    final want = pb.worldFacing(b) * -1;
+    final fa = pa.worldFacing(a);
+    if (_same(fa, want)) return const Verdict.ok();
+    // Horizontal ports can be met by turning the mover (only if it isn't joined to anything yet).
+    if (fa.y.abs() < 0.5 && want.y.abs() < 0.5 && group(mover.uid).length == 1) {
+      for (var k = 1; k < 4; k++) {
+        if (_same(fa.turn(k), want)) return Verdict.turn(k);
+      }
+    }
+    return const Verdict.no(reasonFacing);
+  }
+
+  /// Joins [mover] to [target]: turns the mover if the verdict says so, then moves its whole group so the two
+  /// ports meet exactly. Returns the verdict (nothing changes when it's a refusal).
+  Verdict join(End mover, End target) {
+    final v = check(mover, target);
+    if (!v.ok) return v;
+    final pm = parts[mover.uid]!;
+    if (v.turns != 0) pm.turns = (pm.turns + v.turns) % 4;
+    final delta = parts[target.uid]!.worldPos(parts[target.uid]!.port(target.port)) - pm.worldPos(pm.port(mover.port));
+    moveGroup(mover.uid, delta);
+    joins.add(Join(mover, target));
+    return v;
+  }
+
+  void unjoin(Join j) => joins.remove(j);
+
+  /// Turn a part a quarter turn about its own origin, carrying everything joined to it.
+  void rotate(String uid) {
+    final pivot = parts[uid]!.pos;
+    for (final u in group(uid)) {
+      final p = parts[u]!;
+      p.pos = pivot + (p.pos - pivot).turn(1);
+      p.turns = (p.turns + 1) % 4;
+    }
+  }
+
+  Placed copy(String uid) {
+    final p = parts[uid]!;
+    final (lo, hi) = p.def.build(p.size).bounds;
+    return add(p.partId, p.pos + V3(math.max(30, (hi.x - lo.x) * 0.6), 0, 20), size: p.size, turns: p.turns);
+  }
+
+  /// Sizes he may pick: any of the part's sizes when it's free; only its own size while it's joined.
+  List<String> allowedSizes(String uid) {
+    final p = parts[uid]!;
+    return joinsOf(uid).isEmpty ? p.def.sizes : [p.size];
+  }
+
+  void remove(String uid) {
+    joins.removeWhere((j) => j.a.uid == uid || j.b.uid == uid);
+    parts.remove(uid);
+  }
+
+  Map<String, Object> toJson() => {
+        'next': _next,
+        'parts': [for (final p in parts.values) p.toJson()],
+        'joins': [for (final j in joins) [j.a.uid, j.a.port, j.b.uid, j.b.port]],
+      };
+
+  void loadJson(Map<String, dynamic> j) {
+    parts.clear();
+    joins.clear();
+    _next = j['next'] as int;
+    for (final p in j['parts'] as List) {
+      final pl = Placed.fromJson(p as Map<String, dynamic>);
+      parts[pl.uid] = pl;
+    }
+    for (final x in j['joins'] as List) {
+      final l = (x as List).cast<String>();
+      joins.add(Join(End(l[0], l[1]), End(l[2], l[3])));
+    }
+  }
+}
+
+bool _same(V3 a, V3 b) => (a - b).length < 1e-6;
+bool _isPostBase(Placed p, Port port) => p.partId == 'handrail-post' && port.id == 'base';
+
+bool _sizeMatters(PortType t) => switch (t) {
+      PortType.pipeEnd || PortType.flangeFace || PortType.ductOpening || PortType.doorFrame || PortType.railPost || PortType.beamFlange => true,
+      _ => false,
+    };
+
+/// Which type pairs may join, and the reason when not (plan §2 table). Null means allowed.
+String? _pairRule(Placed pa, Port a, Placed pb, Port b) {
+  final ta = a.type, tb = b.type;
+  if (ta.family != tb.family) return reasonP;
+  bool pair(PortType x, PortType y) => (ta == x && tb == y) || (ta == y && tb == x);
+  switch (ta.family) {
+    case Family.pipework:
+      if (ta != tb) return reasonA;
+      return null;
+    case Family.ductwork:
+      if (ta != tb) return reasonB;
+      if (ta == PortType.doorFrame) {
+        final ids = {pa.partId, pb.partId};
+        return ids.containsAll(['duct-straight', 'inspection-door']) ? null : reasonC;
+      }
+      return null;
+    case Family.platform:
+      final postA = _isPostBase(pa, a), postB = _isPostBase(pb, b);
+      if (pair(PortType.deckEdge, PortType.railPost)) return reasonE;
+      if (pair(PortType.railPost, PortType.ladderTop)) return reasonG;
+      if (ta == PortType.ladderTop && tb == PortType.ladderTop) return reasonH;
+      if (pair(PortType.deckEdge, PortType.ladderTop)) {
+        final deckIsPost = ta == PortType.deckEdge ? postA : postB;
+        return deckIsPost ? reasonD : null;
+      }
+      if (ta == PortType.deckEdge && tb == PortType.deckEdge) return postA && postB ? reasonD : null; // grating–grating or post on grating
+      if (ta == PortType.railPost && tb == PortType.railPost) {
+        final kinds = {pa.partId, pb.partId};
+        return kinds.length == 2 ? null : reasonF; // post ↔ rail section only
+      }
+      return null;
+    case Family.lifting:
+      if (ta != tb) return reasonJ;
+      if (ta == PortType.hook) {
+        String k(Placed p, Port port) => '${p.partId}.${port.id}';
+        final s = {k(pa, a), k(pb, b)};
+        final ok = (s.contains('chain-hoist.top') && s.contains('beam-trolley.eye')) || (s.contains('chain-hoist.load') && s.any((x) => x.startsWith('steel-tank.lug')));
+        return ok ? null : reasonK;
+      }
+      return null;
+  }
+}

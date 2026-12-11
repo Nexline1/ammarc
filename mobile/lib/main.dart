@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'state.dart';
 import 'chat.dart';
 import 'workshop/gallery.dart';
+import 'workshop/workshop_view.dart';
 
 
 void main() {
@@ -41,7 +42,9 @@ class AmmarcApp extends StatelessWidget {
                     // Check pages for the Workshop, reachable by address on the web build (/m/?gallery).
                     : Uri.base.queryParameters.containsKey('gallery')
                         ? PartsGallery(arabic: s.lang == 'ar')
-                        : const ChatHome(),
+                        : Uri.base.queryParameters.containsKey('workshop')
+                            ? WorkshopView(arabic: s.lang == 'ar')
+                            : const ChatHome(),
           );
         },
       );
