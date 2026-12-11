@@ -60,19 +60,16 @@ class AmmarcApp extends StatelessWidget {
 class _Splash extends StatelessWidget {
   const _Splash();
   @override
-  // Same mark, size and place as the web page's loading screen (tool/platforms.py), so the hand-over is invisible.
+  // The lockup, mark + name, about 60% of the screen wide (sized after the Claude app's opening screen). Same size
+  // and place as the web page's loading screen (web_brand/splash.html), so the hand-over is invisible.
   Widget build(BuildContext context) => Scaffold(
         backgroundColor: warmPaper,
         body: Center(
-          child: Container(
-            width: 112,
-            height: 112,
-            decoration: BoxDecoration(borderRadius: BorderRadius.circular(25), boxShadow: [
-              BoxShadow(color: Color(0x1F3A2A14), blurRadius: 24, offset: Offset(0, 10)),
-              BoxShadow(color: Color(0x143A2A14), blurRadius: 3, offset: Offset(0, 1)),
-            ]),
-            child: SnapMark(size: 112, tile: true),
-          ),
+          child: Row(mainAxisSize: MainAxisSize.min, children: [
+            SnapMark(size: 108, tile: true), // the tile is paper on paper: only its clear space shows
+            SizedBox(width: 2),
+            Text('Ammarc', style: display(46)),
+          ]),
         ),
       );
 }

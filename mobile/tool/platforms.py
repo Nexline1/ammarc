@@ -56,6 +56,10 @@ if wm.exists():
     h = re.sub(r'<meta name="apple-mobile-web-app-title" content="[^"]*">', '<meta name="apple-mobile-web-app-title" content="Ammarc">', h)
     h = re.sub(r'<meta name="apple-mobile-web-app-status-bar-style" content="[^"]*">', '<meta name="apple-mobile-web-app-status-bar-style" content="default">', h)
     h = re.sub(r'<link rel="apple-touch-icon" href="[^"]*">', '<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">', h)
+    # Phone width from the first paint: without it the loading screen lays out on a 980 px page and shows at
+    # about 45% size until Flutter adds its own viewport tag. (The template's own tag is commented out.)
+    if not re.search(r'^\s*<meta name="viewport"', h, re.M):
+        h = h.replace('<head>', '<head>\n  <meta name="viewport" content="width=device-width, initial-scale=1">', 1)
     if 'name="theme-color"' not in h:
         h = h.replace('</head>', '  <meta name="theme-color" content="#F4EEDF">\n</head>', 1)
     h = re.sub(r'\s*<!--splash-->.*?<!--/splash-->', '', h, flags=re.S)  # a cached web/ is re-patched cleanly
