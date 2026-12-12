@@ -160,6 +160,8 @@ export const Located = z.object({
   found: z.boolean().describe('false when the tap is on empty floor, wall or sky with no distinct object'),
   name: z.string().describe('2–4 words in his language naming the object, e.g. "yellow gate valve"'),
   x0: z.number(), y0: z.number(), x1: z.number(), y1: z.number(),
+  outline: z.array(z.array(z.number()).length(2)).max(80).default([])
+    .describe("the object's own outline as [x, y] points in % of the image, in order round its edge, 12–60 points: tight on its visible edge, following its shape (a pipe is a thin band along the pipe, an elbow follows the bend). Nothing behind or beside it inside."),
 });
 export type Located = z.infer<typeof Located>;
 export const CheckRequest = z.object({ sentence: z.string().max(2000), plan: Plan, before: DataUrl, after: DataUrl, lang: Lang });

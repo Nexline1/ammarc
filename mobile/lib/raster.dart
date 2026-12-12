@@ -296,11 +296,12 @@ void paintMark(Canvas c, Mark m, double short, {bool selected = false}) {
       if (glow != null) c.drawPath(path, glow..strokeWidth = m.width! + sw * 4);
       c.drawPath(path, paint);
     case 'pen' when m.uid.startsWith('pick') && pts.length >= 4:
-      // An object he picked with Select: the whole object lit up, a soft copper wash inside a bright outline.
-      final r = RRect.fromRectAndRadius(Rect.fromPoints(pts[0], pts[2]), Radius.circular(short * 0.012));
-      c.drawRRect(r, Paint()..color = const Color(0x40E8682A));
-      c.drawRRect(r, Paint()..color = const Color(0xFFFFFFFF)..style = PaintingStyle.stroke..strokeWidth = sw * 2.2);
-      c.drawRRect(r, Paint()..color = const Color(0xFFE8682A)..style = PaintingStyle.stroke..strokeWidth = sw * 1.2);
+      // An object he picked with Select: its own shape lit up, a soft copper wash inside a bright outline.
+      final r = Path()..addPolygon(pts, true);
+      final edge = Paint()..style = PaintingStyle.stroke..strokeJoin = StrokeJoin.round;
+      c.drawPath(r, Paint()..color = const Color(0x40E8682A));
+      c.drawPath(r, edge..color = const Color(0xFFFFFFFF)..strokeWidth = sw * 2.2);
+      c.drawPath(r, edge..color = const Color(0xFFE8682A)..strokeWidth = sw * 1.2);
     case 'pen':
       final path = Path()..moveTo(pts[0].dx, pts[0].dy);
       for (final p in pts.skip(1)) {

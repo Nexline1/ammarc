@@ -96,8 +96,15 @@ export async function* mockRender(image: string): AsyncGenerator<RenderEvent> {
   await wait(400 + Number(process.env.MOCK_RENDER_MS || 0)); yield { type: 'image', b64 }; // MOCK_RENDER_MS: a slow render, to test leaving the app mid-picture
 }
 
-export const mockLocate = (x: number, y: number, lang: 'en' | 'ar') =>
-  ({ found: true, name: lang === 'ar' ? 'الشي المحدد' : 'the tapped object', x0: Math.max(0, x - 12), y0: Math.max(0, y - 10), x1: Math.min(100, x + 12), y1: Math.min(100, y + 10) });
+// Demo: a rounded blob round the tap stands in for the object's traced outline.
+export const mockLocate = (x: number, y: number, lang: 'en' | 'ar') => ({
+  found: true, name: lang === 'ar' ? 'الشي المحدد' : 'the tapped object',
+  x0: Math.max(0, x - 12), y0: Math.max(0, y - 10), x1: Math.min(100, x + 12), y1: Math.min(100, y + 10),
+  outline: Array.from({ length: 24 }, (_, i) => {
+    const t = (i / 24) * 2 * Math.PI, r = 1 + 0.25 * Math.sin(3 * t);
+    return [Math.min(100, Math.max(0, x + 12 * r * Math.cos(t))), Math.min(100, Math.max(0, y + 6 * r * Math.sin(t)))];
+  }),
+});
 
 export const mockCheck = (): Check => ({ ok: true, issue: '', fix: '' });
 

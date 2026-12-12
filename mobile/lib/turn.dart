@@ -214,7 +214,10 @@ Future<void> pickAt(double x, double y) async {
     final name = (r['name'] as String?)?.trim() ?? '';
     _s.edit((p) {
       p.scene.marks.removeWhere((m) => m.uid.startsWith('pick'));
-      p.scene.marks.add(Mark(uid: 'pick${uid()}', type: 'pen', points: [[x0, y0], [x1, y0], [x1, y1], [x0, y1], [x0, y0]], text: name.isEmpty ? null : name));
+      // The object's own outline when Claude traced one (the highlight then covers only it); its box otherwise.
+      final outline = [for (final q in (r['outline'] as List? ?? const [])) [((q as List)[0] as num).toDouble().clamp(0.0, 100.0) / 100 * W, (q[1] as num).toDouble().clamp(0.0, 100.0) / 100 * H]];
+      final pts = outline.length >= 3 ? [...outline, outline.first] : [[x0, y0], [x1, y0], [x1, y1], [x0, y1], [x0, y0]];
+      p.scene.marks.add(Mark(uid: 'pick${uid()}', type: 'pen', points: pts, text: name.isEmpty ? null : name));
     });
     HapticFeedback.lightImpact();
     _s.update(() => _s.hint = ar ? 'اخترت: $name. قل وش تبي تغيّر فيه.' : 'Picked: $name. Now say what to change.');

@@ -168,8 +168,9 @@ export async function checkResult(sentence: string, plan: Plan, before: string, 
 }
 
 export async function locate(image: string, x: number, y: number, lang: 'en' | 'ar'): Promise<Located> {
-  const system = `An engineer at an aluminium smelter tapped a photo to pick one object he wants to change. Find the single physical object at the tap point: the whole object (a whole valve, tank, door, handrail run, pipe section, plate), not a sub-part, unless the tap is clearly on a separate component (a handle, a flange, a bolt). Return a tight box around ALL of it in % of the image (0–100), including parts hidden behind thin things in front of it, and its name in ${lang === 'ar' ? 'Gulf Arabic' : 'English'}, 2–4 words with its colour or material. found=false only when the tap is on open floor, wall or sky.`;
-  return Located.parse(await ask(CHECK_MODEL, Located, system, [imageBlock(image), { type: 'text', text: `Tap at ${x.toFixed(1)}% across, ${y.toFixed(1)}% down.` }], 'low'));
+  const system = `An engineer at an aluminium smelter tapped a photo to pick one object he wants to change. Find the single physical object at the tap point: the whole object (a whole valve, tank, door, handrail run, pipe section, plate), not a sub-part, unless the tap is clearly on a separate component (a handle, a flange, a bolt). Return a tight box around ALL of it in % of the image (0–100), its outline (the exact shape of the object, traced point by point along its visible edge, so a highlight covers only this object and nothing behind it), and its name in ${lang === 'ar' ? 'Gulf Arabic' : 'English'}, 2–4 words with its colour or material. found=false only when the tap is on open floor, wall or sky.`;
+  // The main model: tracing an object's edge needs its sharper eye; a few seconds while "Finding it…" shows.
+  return Located.parse(await ask(MODEL, Located, system, [imageBlock(image), { type: 'text', text: `Tap at ${x.toFixed(1)}% across, ${y.toFixed(1)}% down.` }], 'low'));
 }
 
 /** His machine, from a photo, as Workshop shapes + pipe connections (the app turns these into a snappable part). */
