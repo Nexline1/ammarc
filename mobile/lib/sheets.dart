@@ -8,6 +8,7 @@ import 'package:flutter_svg/flutter_svg.dart';
 import 'package:share_plus/share_plus.dart';
 
 import 'api.dart';
+import 'export.dart';
 import 'brand.dart' show warmPaper, paperDeep, paperRaised, copperTint;
 import 'models.dart';
 import 'raster.dart';
@@ -314,7 +315,21 @@ class _Share extends StatefulWidget {
 class _ShareState extends State<_Share> {
   static const keys = ['title', 'hazard', 'consequence', 'solution'];
   late final fields = {for (final k in keys) k: TextEditingController(text: (_s.project?.pitch?[k] as String?) ?? '')};
-  bool drafting = false, mailing = false;
+  bool drafting = false, mailing = false, saving = false, withMarks = true;
+  Format format = Format.png;
+
+  Future<void> save() async {
+    setState(() => saving = true);
+    try {
+      final pic = await compose(await currentBase(), _s.project!.scene, marks: withMarks ? 'annotations' : 'none');
+      final (bytes, name, mime) = await exportAs(format, picture: pic, project: _s.project!, rtl: _s.lang == 'ar', pitch: {for (final k in keys) k: fields[k]!.text});
+      await SharePlus.instance.share(ShareParams(files: [XFile.fromData(bytes, mimeType: mime, name: name)], fileNameOverrides: [name]));
+    } catch (e) {
+      _s.oops(e);
+    } finally {
+      if (mounted) setState(() => saving = false);
+    }
+  }
 
   void _keep() => _s.edit((p) => p.pitch = {for (final k in keys) k: fields[k]!.text}, undoable: false);
 
@@ -376,7 +391,35 @@ class _ShareState extends State<_Share> {
   Widget build(BuildContext context) {
     final t = _s.t;
     return ListView(padding: EdgeInsets.fromLTRB(16, 0, 16, 24), children: [
-      FilledButton.icon(onPressed: () => _sharePicture().catchError((Object e) => _s.oops(e)), icon: Icon(Icons.image_outlined), label: Text(t('shareImage'))),
+      Text(_s.lang == 'ar' ? 'احفظ بصيغة' : 'Save as', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: Theme.of(context).hintColor)),
+      SizedBox(height: 8),
+      Wrap(spacing: 8, runSpacing: 8, children: [
+        for (final (f, label, hint) in [
+          (Format.png, 'PNG', _s.lang == 'ar' ? 'أعلى جودة' : 'Best quality'),
+          (Format.jpg, 'JPG', _s.lang == 'ar' ? 'ملف أصغر' : 'Smaller file'),
+          (Format.pdf, 'PDF', _s.lang == 'ar' ? 'للطباعة والإيميل' : 'Print & email'),
+          (Format.slides, _s.lang == 'ar' ? 'شرائح' : 'Slides', _s.lang == 'ar' ? 'كل الخطوات، PDF عرض' : 'Every step, as a deck'),
+        ])
+          ChoiceChip(
+            label: Text('$label · $hint'),
+            selected: format == f,
+            onSelected: (_) => setState(() => format = f),
+          ),
+      ]),
+      if (format != Format.slides)
+        SwitchListTile(
+          contentPadding: EdgeInsets.zero,
+          title: Text(_s.lang == 'ar' ? 'مع علاماتي والقياسات' : 'With my marks and sizes'),
+          value: withMarks,
+          onChanged: (v) => setState(() => withMarks = v),
+        )
+      else
+        SizedBox(height: 12),
+      FilledButton.icon(
+        onPressed: saving ? null : save,
+        icon: saving ? SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2)) : Icon(Icons.download_rounded),
+        label: Text(saving ? (_s.lang == 'ar' ? 'يجهّز…' : 'Preparing…') : (_s.lang == 'ar' ? 'احفظ أو شارك' : 'Save or share')),
+      ),
       if (lastExploded != null) ...[
         SizedBox(height: 8),
         OutlinedButton.icon(
