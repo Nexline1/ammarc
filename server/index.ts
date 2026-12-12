@@ -87,6 +87,20 @@ function spend(kind: 'images' | 'claude') {
 const json = express.json({ limit: '60mb' });
 const body = <T extends z.ZodType>(schema: T, req: Request): z.infer<T> => schema.parse(req.body);
 
+// ---------- Workshop tables ----------
+const slot = (s: string) => (store.WORKSHOP_SLOTS as readonly string[]).includes(s) ? (s as (typeof store.WORKSHOP_SLOTS)[number]) : null;
+app.get('/api/workshop/:slot', (req, res) => {
+  const s = slot(req.params.slot);
+  return s ? res.json(store.getWorkshop(s)) : res.status(404).json({ error: 'No such table' });
+});
+app.put('/api/workshop/:slot', json, async (req, res) => {
+  const s = slot(req.params.slot), at = Number(req.body?.at);
+  if (!s || !Number.isFinite(at)) return res.status(400).json({ error: 'Bad table' });
+  if ((store.getWorkshop(s)?.at ?? 0) > at) return res.json({ ok: true, kept: 'newer' }); // an older device never overwrites newer work
+  await store.putWorkshop(s, req.body);
+  res.json({ ok: true });
+});
+
 // ---------- Backup file (Settings → Backup) ----------
 app.get('/api/backup', async (_req, res) => {
   const day = new Date().toISOString().slice(0, 10);

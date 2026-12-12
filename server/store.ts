@@ -169,6 +169,13 @@ export function takeSlot(kind: 'images' | 'claude', cap: number, now = new Date(
   return true;
 }
 
+// ---------- Workshop tables: the build on his table follows him to any device ----------
+export const WORKSHOP_SLOTS = ['free', 'photo'] as const;
+type Slot = (typeof WORKSHOP_SLOTS)[number];
+const wsFile = (slot: Slot) => path.join(DATA_DIR, `workshop-${slot}.json`);
+export const getWorkshop = (slot: Slot) => readJson<{ at: number } | null>(wsFile(slot), null);
+export const putWorkshop = (slot: Slot, d: { at: number }) => writeJson(wsFile(slot), d);
+
 // ---------- Backup file: everything in one download, and back ----------
 // ponytail: one JSON with pictures as base64, built in memory; fine to a few hundred MB, stream a zip past that.
 const PIC = /[0-9a-f-]{36}\.(?:png|jpg|webp|svg)/g;
@@ -183,12 +190,13 @@ export async function exportAll() {
     const p = await restoreFile(n);
     if (p) files[n] = fs.readFileSync(p).toString('base64');
   }
-  return { app: 'ammarc', version: 1, at: Date.now(), projects, memory: getMemory(), parts, files };
+  const workshop = Object.fromEntries(WORKSHOP_SLOTS.map((s) => [s, getWorkshop(s)]));
+  return { app: 'ammarc', version: 1, at: Date.now(), projects, memory: getMemory(), parts, workshop, files };
 }
 
 /** Puts a backup file back. Adds what is missing and keeps whichever copy of an idea is newer: it never deletes. */
 export async function importAll(data: unknown) {
-  const d = data as { app?: string; projects?: unknown[]; memory?: Memory; parts?: Part[]; files?: Record<string, string> };
+  const d = data as { app?: string; projects?: unknown[]; memory?: Memory; parts?: Part[]; workshop?: Record<string, { at: number } | null>; files?: Record<string, string> };
   if (d?.app !== 'ammarc') throw new Error('That is not an Ammarc backup file.');
   let pictures = 0, ideas = 0;
   for (const [name, b64] of Object.entries(d.files ?? {})) {
@@ -210,6 +218,10 @@ export async function importAll(data: unknown) {
   if (d.memory) {
     const m = getMemory(), add = <T extends { id: string }>(a: T[], b: T[] = []) => [...a, ...b.filter((x) => !a.some((y) => y.id === x.id))];
     await putMemory({ rules: add(m.rules, d.memory.rules), specs: add(m.specs, d.memory.specs), glossary: add(m.glossary, d.memory.glossary) });
+  }
+  for (const s of WORKSHOP_SLOTS) {
+    const w = d.workshop?.[s];
+    if (w && typeof w.at === 'number' && (getWorkshop(s)?.at ?? 0) < w.at) await putWorkshop(s, w);
   }
   const mine = getParts();
   const more = (d.parts ?? []).filter((x) => safeId(x.file) && !mine.some((y) => y.file === x.file));

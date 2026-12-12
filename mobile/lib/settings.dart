@@ -71,6 +71,11 @@ class _SettingsPageState extends State<SettingsPage> {
     final p = await SharedPreferences.getInstance();
     await p.remove('workshop.draft');
     await p.remove('workshop.draft.photo');
+    // An empty, newer table on the server too, or the next open would bring the old build back from there.
+    final now = DateTime.now().millisecondsSinceEpoch;
+    for (final slot in ['free', 'photo']) {
+      await Api.i.put('/api/workshop/$slot', {'at': now}).catchError((_) => null);
+    }
     _s.say(_t('Saved Workshop tables cleared.', 'انمسحت طاولات الورشة المحفوظة.'));
   }
 

@@ -109,6 +109,7 @@ class AppState extends ChangeNotifier {
   bool signInOn = false; // the server asks for a password
 
   Future<void> signOut() async {
+    await _flush(); // finish saving while still signed in: nothing he did is left behind
     await Api.i.logout();
     authed = false;
     notifyListeners();
@@ -119,6 +120,7 @@ class AppState extends ChangeNotifier {
     if (ok) {
       authed = true;
       notifyListeners();
+      if (_dirty) await _flush(); // a save that was turned away while signed out goes through now, before anything else opens
       await openLast();
       resumeRender();
     }

@@ -76,6 +76,7 @@ it('the backup file brings everything back after a wipe, with no cloud set up, a
     const project = { id: 'proj-0002', name: 'Tank', updatedAt: 5, versions: [{ id: 'v2abcdef', file: name, note: 'photo', parent: null, at: 1 }], current: 'v2abcdef', messages: [], scene: { elements: [], marks: [] } };
     await store.putProject(project as never);
     await store.learnRule('Tanks stay grey.');
+    await store.putWorkshop('free', { at: 7, a: { parts: ['pipe'] } } as never);
     const file = JSON.parse(JSON.stringify(await store.exportAll())); // what the phone downloads
 
     fs.rmSync(dir, { recursive: true, force: true }); // the wipe
@@ -87,6 +88,7 @@ it('the backup file brings everything back after a wipe, with no cloud set up, a
     expect(fresh.getProject('proj-0002')?.name).toBe('Tank');
     expect(fs.readFileSync(fresh.filePath(name)!)).toEqual(png);
     expect(fresh.getMemory().rules.some((r) => r.text === 'Tanks stay grey.')).toBe(true);
+    expect(fresh.getWorkshop('free')?.at).toBe(7); // his Workshop table comes back too
 
     await fresh.putProject({ ...project, name: 'Tank v2', updatedAt: 9 } as never); // newer work since the backup
     await fresh.importAll(file);

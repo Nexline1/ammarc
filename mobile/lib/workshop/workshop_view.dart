@@ -16,6 +16,7 @@ import 'package:flutter/services.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../api.dart';
 import '../brand.dart' as brand;
 import '../chat.dart' show ChatHome;
 import 'assembly.dart';
@@ -149,30 +150,50 @@ class _WorkshopViewState extends State<WorkshopView> with TickerProviderStateMix
   bool _loaded = false;
   String get _draftKey => widget.forPhoto ? 'workshop.draft.photo' : 'workshop.draft';
 
+  String get _slot => widget.forPhoto ? 'photo' : 'free';
+
   Future<void> _loadDraft() async {
-    final raw = (await SharedPreferences.getInstance()).getString(_draftKey);
-    if (raw == null || !mounted) return;
+    // This phone's copy and the server's: the newer wins, so a build follows him from phone to laptop and back.
+    final local = (await SharedPreferences.getInstance()).getString(_draftKey);
+    Map<String, dynamic>? j;
     try {
-      final j = jsonDecode(raw) as Map<String, dynamic>;
+      if (local != null) j = jsonDecode(local) as Map<String, dynamic>;
+    } catch (_) {}
+    try {
+      final remote = await Api.i.get('/api/workshop/$_slot');
+      if (remote is Map<String, dynamic> && ((remote['at'] as num?) ?? 0) > ((j?['at'] as num?) ?? 0)) j = remote;
+    } catch (_) {
+      // Offline: this phone's copy will do.
+    }
+    if (j == null || !mounted) return;
+    try {
       a.loadJson(j['a'] as Map<String, dynamic>);
       yaw = (j['yaw'] as num).toDouble();
       pitch = (j['pitch'] as num).toDouble();
       scale = (j['scale'] as num).toDouble();
       pan = Offset((j['px'] as num).toDouble(), (j['py'] as num).toDouble());
-      _saved = raw;
+      _saved = _body();
       setState(() {});
     } catch (_) {
       // An unreadable draft: start clean rather than not open.
     }
   }
 
+  String _body() => jsonEncode({'a': a.toJson(), 'yaw': yaw, 'pitch': pitch, 'scale': scale, 'px': pan.dx, 'py': pan.dy});
+
   Future<void> _saveDraft() async {
     // A guided build is the lesson's table, not his: it never overwrites his own build.
     if (!_loaded || guide != null) return;
-    final raw = jsonEncode({'a': a.toJson(), 'yaw': yaw, 'pitch': pitch, 'scale': scale, 'px': pan.dx, 'py': pan.dy});
-    if (raw == _saved) return;
-    _saved = raw;
-    await (await SharedPreferences.getInstance()).setString(_draftKey, raw);
+    final body = _body();
+    if (body == _saved) return;
+    _saved = body;
+    final j = jsonDecode(body) as Map<String, dynamic>..['at'] = DateTime.now().millisecondsSinceEpoch;
+    await (await SharedPreferences.getInstance()).setString(_draftKey, jsonEncode(j));
+    // Offline: forget that it was saved, so the 2-second autosave sends it again until the server has it.
+    Api.i.put('/api/workshop/$_slot', j).catchError((_) {
+      _saved = '';
+      return null;
+    });
   }
 
   Progress get progress => Progress(a, refusals);
