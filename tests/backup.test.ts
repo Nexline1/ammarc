@@ -63,3 +63,36 @@ it('learns a rule from a correction once, and keeps his own rules', async () => 
   expect(rules.filter((r) => r.id.startsWith('L'))).toHaveLength(40);
   expect(rules.filter((r) => !r.id.startsWith('L'))).toHaveLength(before); // seeded rules all still there
 });
+
+it('the backup file brings everything back after a wipe, with no cloud set up, and never overwrites newer work', async () => {
+  const { SUPABASE_URL, SUPABASE_SERVICE_KEY } = process.env;
+  delete process.env.SUPABASE_URL;
+  delete process.env.SUPABASE_SERVICE_KEY;
+  try {
+    vi.resetModules();
+    const store = await import('../server/store.ts');
+    const png = Buffer.from('another-png');
+    const name = await store.saveFile(png, 'png');
+    const project = { id: 'proj-0002', name: 'Tank', updatedAt: 5, versions: [{ id: 'v2abcdef', file: name, note: 'photo', parent: null, at: 1 }], current: 'v2abcdef', messages: [], scene: { elements: [], marks: [] } };
+    await store.putProject(project as never);
+    await store.learnRule('Tanks stay grey.');
+    const file = JSON.parse(JSON.stringify(await store.exportAll())); // what the phone downloads
+
+    fs.rmSync(dir, { recursive: true, force: true }); // the wipe
+    vi.resetModules();
+    const fresh = await import('../server/store.ts');
+    expect(fresh.getProject('proj-0002')).toBeNull();
+    const got = await fresh.importAll(file);
+    expect(got.ideas).toBeGreaterThanOrEqual(1);
+    expect(fresh.getProject('proj-0002')?.name).toBe('Tank');
+    expect(fs.readFileSync(fresh.filePath(name)!)).toEqual(png);
+    expect(fresh.getMemory().rules.some((r) => r.text === 'Tanks stay grey.')).toBe(true);
+
+    await fresh.putProject({ ...project, name: 'Tank v2', updatedAt: 9 } as never); // newer work since the backup
+    await fresh.importAll(file);
+    expect(fresh.getProject('proj-0002')?.name).toBe('Tank v2');
+    await expect(fresh.importAll({ hello: 1 })).rejects.toThrow('not an Ammarc backup');
+  } finally {
+    Object.assign(process.env, { SUPABASE_URL, SUPABASE_SERVICE_KEY });
+  }
+});

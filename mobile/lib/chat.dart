@@ -11,6 +11,7 @@ import 'editor.dart';
 import 'mic.dart';
 import 'models.dart';
 import 'raster.dart' hide ink;
+import 'settings.dart';
 import 'sheets.dart';
 import 'state.dart';
 import 'turn.dart';
@@ -631,12 +632,14 @@ class _IdeasState extends State<_Ideas> {
                   ),
               ]),
             ),
-            SwitchListTile(
-              secondary: Icon(darkMode ? Icons.dark_mode_rounded : Icons.light_mode_rounded, color: ink, size: 22),
-              title: Text(t('darkTheme'), style: TextStyle(fontWeight: FontWeight.w600, color: ink)),
-              value: darkMode,
-              activeThumbColor: copper,
-              onChanged: (v) => _s.setDark(v),
+            ListTile(
+              leading: Icon(Icons.settings_outlined, color: ink, size: 22),
+              title: Text(_s.lang == 'ar' ? 'الإعدادات والنسخ الاحتياطي' : 'Settings & backup', style: TextStyle(fontWeight: FontWeight.w600, color: ink)),
+              trailing: _s.cloudBackup ? null : Icon(Icons.cloud_off_rounded, size: 18, color: copper), // a nudge while nothing is copied
+              onTap: () {
+                Navigator.pop(context);
+                navKey.currentState?.push(MaterialPageRoute(builder: (_) => SettingsPage()));
+              },
             ),
             Divider(height: 1, color: line),
             ListTile(

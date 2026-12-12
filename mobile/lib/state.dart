@@ -80,6 +80,8 @@ class AppState extends ChangeNotifier {
     try {
       final st = await Api.i.get('/api/status') as Map;
       demo = st['mock'] == true;
+      cloudBackup = st['cloudBackup'] == true;
+      signInOn = st['auth'] == true;
       authed = st['auth'] != true || st['authed'] == true || await _probe();
       notifyListeners();
       if (authed!) {
@@ -101,6 +103,15 @@ class AppState extends ChangeNotifier {
     } catch (_) {
       return false;
     }
+  }
+
+  bool cloudBackup = false; // the server copies everything to Supabase as it is made
+  bool signInOn = false; // the server asks for a password
+
+  Future<void> signOut() async {
+    await Api.i.logout();
+    authed = false;
+    notifyListeners();
   }
 
   Future<bool> login(String pw) async {

@@ -90,6 +90,13 @@ class Api {
     return true;
   }
 
+  /// Sign out: the server forgets the cookie on this browser; the phone app drops the one it kept.
+  Future<void> logout() async {
+    await _http.post(u('/api/logout'), headers: _headers()).catchError((_) => http.Response('', 0));
+    _cookie = null;
+    await (await SharedPreferences.getInstance()).remove('cookie');
+  }
+
   /// A long call the phone may walk away from: start a job on the server, then poll it. Switching apps, a call or a
   /// dropped connection only pauses the polling; the work carries on on the server and is picked up on return.
   Future<dynamic> job(String kind, Map<String, dynamic> body, {String? id, void Function(String b64)? onPartial}) async {

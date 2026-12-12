@@ -122,7 +122,9 @@ class _EditorState extends State<Editor> {
               Container(
                 decoration: BoxDecoration(color: warmPaper, border: Border(top: BorderSide(color: line))),
                 padding: EdgeInsets.fromLTRB(8, 6, 8, 0),
-                child: Column(mainAxisSize: MainAxisSize.min, children: [
+                // Same column as the chat and the start screen: on a wide screen the tools and the box stay
+                // a comfortable width in the middle instead of stretching edge to edge.
+                child: Center(child: ConstrainedBox(constraints: BoxConstraints(maxWidth: 760), child: Column(mainAxisSize: MainAxisSize.min, children: [
                   AnimatedSize(
                     duration: Duration(milliseconds: 180),
                     curve: Curves.easeOutCubic,
@@ -134,7 +136,7 @@ class _EditorState extends State<Editor> {
                           ]),
                   ),
                   _Prompt(input: input, onSend: _send, busy: busy),
-                ]),
+                ]))),
               ),
             ]),
           ),
@@ -260,7 +262,7 @@ class _BrushSizes extends StatelessWidget {
                   width: [10.0, 16.0, 24.0][i], height: [10.0, 16.0, 24.0][i],
                   decoration: BoxDecoration(
                     shape: BoxShape.circle,
-                    color: Color(0xFFE5262E).withValues(alpha: _s.brushSize == i ? 0.85 : 0.3),
+                    color: (_s.tool == Tool.eraser ? Color(0xFF2F6FED) : Color(0xFFE5262E)).withValues(alpha: _s.brushSize == i ? 0.85 : 0.3),
                     border: _s.brushSize == i ? Border.all(color: ink, width: 2) : null,
                   ),
                 ),

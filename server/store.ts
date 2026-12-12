@@ -168,3 +168,51 @@ export function takeSlot(kind: 'images' | 'claude', cap: number, now = new Date(
   writeJson(USAGE, u).catch((e: Error) => console.error(e.message)); // the count is best effort
   return true;
 }
+
+// ---------- Backup file: everything in one download, and back ----------
+// ponytail: one JSON with pictures as base64, built in memory; fine to a few hundred MB, stream a zip past that.
+const PIC = /[0-9a-f-]{36}\.(?:png|jpg|webp|svg)/g;
+export async function exportAll() {
+  const projects = fs.readdirSync(PROJECTS).filter((f) => f.endsWith('.json'))
+    .map((f) => readJson<Project | null>(path.join(PROJECTS, f), null)).filter((p): p is Project => !!p);
+  const parts = getParts();
+  // Every picture on this disk, plus any the projects name that only the cloud copy still has.
+  const names = new Set([...fs.readdirSync(FILES).filter(safeId), ...(JSON.stringify([projects, parts]).match(PIC) ?? [])]);
+  const files: Record<string, string> = {};
+  for (const n of names) {
+    const p = await restoreFile(n);
+    if (p) files[n] = fs.readFileSync(p).toString('base64');
+  }
+  return { app: 'ammarc', version: 1, at: Date.now(), projects, memory: getMemory(), parts, files };
+}
+
+/** Puts a backup file back. Adds what is missing and keeps whichever copy of an idea is newer: it never deletes. */
+export async function importAll(data: unknown) {
+  const d = data as { app?: string; projects?: unknown[]; memory?: Memory; parts?: Part[]; files?: Record<string, string> };
+  if (d?.app !== 'ammarc') throw new Error('That is not an Ammarc backup file.');
+  let pictures = 0, ideas = 0;
+  for (const [name, b64] of Object.entries(d.files ?? {})) {
+    const p = filePath(name);
+    if (!p || fs.existsSync(p)) continue;
+    const buf = Buffer.from(b64, 'base64');
+    fs.writeFileSync(p, buf);
+    await backup(`files/${name}`, buf);
+    pictures++;
+  }
+  for (const raw of d.projects ?? []) {
+    const p = Project.safeParse(raw);
+    if (!p.success) continue;
+    const here = getProject(p.data.id);
+    if (here && here.updatedAt >= p.data.updatedAt) continue;
+    await putProject(p.data);
+    ideas++;
+  }
+  if (d.memory) {
+    const m = getMemory(), add = <T extends { id: string }>(a: T[], b: T[] = []) => [...a, ...b.filter((x) => !a.some((y) => y.id === x.id))];
+    await putMemory({ rules: add(m.rules, d.memory.rules), specs: add(m.specs, d.memory.specs), glossary: add(m.glossary, d.memory.glossary) });
+  }
+  const mine = getParts();
+  const more = (d.parts ?? []).filter((x) => safeId(x.file) && !mine.some((y) => y.file === x.file));
+  if (more.length) await writeJson(PARTS, [...mine, ...more].slice(0, 300));
+  return { ideas, pictures, parts: more.length };
+}

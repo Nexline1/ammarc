@@ -61,8 +61,9 @@ app.post('/api/login', express.json(), async (req, res) => {
   res.status(401).json({ error: 'Wrong password' });
 });
 
-app.get('/api/status', (req, res) => res.json({ mock: MOCK, auth: !!PASSWORD, authed: authed(req), brand: BRAND }));
+app.get('/api/status', (req, res) => res.json({ mock: MOCK, auth: !!PASSWORD, authed: authed(req), brand: BRAND, cloudBackup: store.backedUp }));
 
+app.post('/api/logout', (_req, res) => (res.setHeader('Set-Cookie', 'arm=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0'), res.json({ ok: true })));
 app.use(['/api', '/files'], (req, res, next) => (authed(req) ? next() : res.status(401).json({ error: 'Sign in first' })));
 downloads(app); // /app and /app/Ammarc.apk stay public: the phone app holds no secrets
 
@@ -85,6 +86,16 @@ function spend(kind: 'images' | 'claude') {
 
 const json = express.json({ limit: '60mb' });
 const body = <T extends z.ZodType>(schema: T, req: Request): z.infer<T> => schema.parse(req.body);
+
+// ---------- Backup file (Settings → Backup) ----------
+app.get('/api/backup', async (_req, res) => {
+  const day = new Date().toISOString().slice(0, 10);
+  res.setHeader('Content-Disposition', `attachment; filename="ammarc-backup-${day}.json"`);
+  res.json(await store.exportAll());
+});
+app.post('/api/backup', express.json({ limit: '1gb' }), async (req, res) => {
+  try { res.json(await store.importAll(req.body)); } catch (e) { res.status(400).json({ error: (e as Error).message }); }
+});
 
 // ---------- Files ----------
 app.get('/files/:name', async (req, res) => {
