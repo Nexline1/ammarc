@@ -13,6 +13,7 @@ import 'brand.dart';
 import 'editor.dart';
 import 'mic.dart';
 import 'models.dart';
+import 'projects.dart';
 import 'raster.dart' hide ink;
 import 'settings.dart';
 import 'sheets.dart';
@@ -681,6 +682,14 @@ class _IdeasState extends State<_Ideas> {
                 openWorkshop(context);
               },
             ),
+            ListTile(
+              leading: Icon(Icons.folder_outlined, color: ink, size: 22),
+              title: Text(_s.lang == 'ar' ? 'المشاريع' : 'Projects', style: TextStyle(fontWeight: FontWeight.w600, color: ink)),
+              onTap: () {
+                Navigator.pop(context);
+                navKey.currentState?.push(MaterialPageRoute(builder: (_) => ProjectsPage()));
+              },
+            ),
             Padding(padding: EdgeInsets.fromLTRB(16, 12, 16, 6), child: Text(t('ideas'), style: TextStyle(fontSize: 13, color: muted, fontWeight: FontWeight.w600))),
             Expanded(
               child: ListView(children: [
@@ -692,6 +701,8 @@ class _IdeasState extends State<_Ideas> {
                     selectedColor: ink,
                     shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
                     title: Text(p.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 15, color: ink)),
+                    subtitle: p.folder == null ? null : Text(p.folder!, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12, color: muted)),
+                    onLongPress: () => moveIdeaSheet(context, p), // hold: put it in a project
                     onTap: () {
                       Navigator.pop(context);
                       _s.openId(p.id).catchError((Object e) => _s.oops(e));
