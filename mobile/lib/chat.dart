@@ -365,6 +365,18 @@ class _Bubble extends StatelessWidget {
         Expanded(
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             if (m.text.isNotEmpty) SelectableText(m.text, textDirection: dirOf(m.text), style: TextStyle(fontSize: 16, height: 1.5, color: ink)),
+            if (m.peek != null) ...[
+              // "This one?": his picture with the object Ammarc thinks he means outlined. Nothing is drawn until he answers.
+              SizedBox(height: 10),
+              ClipRRect(
+                borderRadius: BorderRadius.circular(18),
+                child: Container(
+                  constraints: BoxConstraints(maxHeight: 320),
+                  color: bubble,
+                  child: Image.network(Api.i.fileUrl(m.peek!), headers: Api.i.imageHeaders, fit: BoxFit.contain),
+                ),
+              ),
+            ],
             if (v != null) ...[
               SizedBox(height: 10),
               _Picture(v: v),

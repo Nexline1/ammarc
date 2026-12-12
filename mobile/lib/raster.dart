@@ -348,6 +348,24 @@ void paintTags(Canvas c, Scene s, double short) {
 
 // ---------- images ----------
 
+/// The picture with the object(s) Claude means picked out: the rest dimmed, a bright outline round each box.
+Future<ui.Image> outlined(ui.Image base, List<List<double>> boxes) {
+  final w = base.width, h = base.height, short = math.min(w, h).toDouble();
+  return _record(w, h, (c) {
+    c.drawImage(base, Offset.zero, Paint());
+    final rects = [for (final b in boxes) RRect.fromRectAndRadius(Rect.fromLTRB(b[0] / 100 * w, b[1] / 100 * h, b[2] / 100 * w, b[3] / 100 * h).inflate(short * 0.015), Radius.circular(short * 0.02))];
+    final hole = Path()..fillType = PathFillType.evenOdd..addRect(Rect.fromLTWH(0, 0, w.toDouble(), h.toDouble()));
+    for (final r in rects) {
+      hole.addRRect(r);
+    }
+    c.drawPath(hole, Paint()..color = const Color(0x73000000));
+    for (final r in rects) {
+      c.drawRRect(r, Paint()..color = const Color(0xFFFFFFFF)..style = PaintingStyle.stroke..strokeWidth = short * 0.009);
+      c.drawRRect(r, Paint()..color = const Color(0xFFE8682A)..style = PaintingStyle.stroke..strokeWidth = short * 0.005);
+    }
+  });
+}
+
 Future<ui.Image> _record(int w, int h, void Function(Canvas c) paint) {
   final rec = ui.PictureRecorder();
   paint(Canvas(rec));
@@ -416,8 +434,11 @@ Future<Float32List?> regionMask(Scene scene, String region, int w, int h, {List<
       c.drawPath(Path()..addPolygon(elementQuad(e), true), white);
       c.restore();
     }
+    // The object's box, a little larger: the blend back into the photo happens outside the object, so no rim
+    // or ghost of it is left at the edge.
+    final pad = short * 0.025;
     for (final b in boxes) {
-      c.drawRect(Rect.fromLTRB(b[0] / 100 * w, b[1] / 100 * h, b[2] / 100 * w, b[3] / 100 * h), white);
+      c.drawRect(Rect.fromLTRB(b[0] / 100 * w - pad, b[1] / 100 * h - pad, b[2] / 100 * w + pad, b[3] / 100 * h + pad), white);
     }
     for (final m in marks) {
       if ((m.type == 'pen' || m.type == 'erase') && m.width != null) {

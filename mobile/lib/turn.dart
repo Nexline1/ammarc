@@ -95,6 +95,13 @@ Future<void> runTurn(String sentence, {String? shown, bool autoFix = false}) asy
 
     switch (plan['action']) {
       case 'reply':
+        final guess = _boxes(plan);
+        if (guess.isNotEmpty) {
+          // "This one?": his picture with Claude's best guess outlined, before anything is drawn.
+          _s.update(() => _s.busy = _s.t('thinking'));
+          final peek = await Api.i.upload(await png(await outlined(base, guess)));
+          if (here()) _s.edit((p) => p.messages.lastWhere((m) => m.role == 'agent').peek = peek, undoable: false); // on the question itself
+        }
         if (assumptions.isEmpty && !locates(scene)) _askWhere(sentence); // "where?" (a question with choices waits for his tap instead)
         return;
       case 'make_part':

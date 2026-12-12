@@ -54,6 +54,19 @@ export function mockPlan(req: TurnRequest): Plan {
     reply: say('Demo mode: editing only the marked area.', 'وضع التجربة: أعدّل المنطقة المحددة فقط.'),
   };
   if (door && !doorEl) plan.assumptions.push({ text: say('Hinge on the left', 'المفصلة يسار'), alt: say('Put the hinge on the right', 'خل المفصلة يمين') });
+  // The object his marks pick: a box round the marked spot stands in for the object Claude would find.
+  const pts = regionMarks.flatMap((m) => m.points);
+  if (pts.length) {
+    const short = Math.min(req.w, req.h) * 0.08;
+    const xs = pts.map((p) => p[0]), ys = pts.map((p) => p[1]);
+    const box = { x0: (Math.min(...xs) - short) / req.w * 100, y0: (Math.min(...ys) - short) / req.h * 100, x1: (Math.max(...xs) + short) / req.w * 100, y1: (Math.max(...ys) + short) / req.h * 100 };
+    plan.remove_boxes = [{ x0: Math.max(0, box.x0), y0: Math.max(0, box.y0), x1: Math.min(100, box.x1), y1: Math.min(100, box.y1) }];
+    // "this" with only a dot or arrow: confirm the object first (Claude does this when two objects could fit).
+    if (has(s, /\b(this|that)\b|هذا|هذي|ذا/) && regionMarks.every((m) => m.type === 'point' || m.type === 'arrow')) {
+      const named = s.replace(/\b(this|that)\b|هذا|هذي|ذا/i, say('the object at the dot', 'الشي اللي عند النقطة'));
+      return { ...plan, action: 'reply', reply: say('Demo: this one?', 'تجربة: هذا؟'), assumptions: [{ text: say('Yes', 'إيه'), alt: named }, { text: say('The one next to it', 'اللي جنبه'), alt: say(`${named}, the one next to it`, `${named}، اللي جنبه`) }] };
+    }
+  }
   return plan;
 }
 

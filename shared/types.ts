@@ -68,7 +68,7 @@ export const Plan = z.object({
   part_name: z.string().describe('for make_part: the part to create, else ""'),
   remove_boxes: z.array(z.object({ x0: z.number(), y0: z.number(), x1: z.number(), y1: z.number() }))
     .default([]) // the 1.5.0 Android app sends plans without it
-    .describe('for each object he wants removed: a box around the WHOLE object in % of the image (0–100), including the parts his strokes missed; [] when nothing is removed'),
+    .describe('for each existing object the change is about (pointed at, circled, erased, or named): a box around the WHOLE object in % of the image (0–100), including the parts his marks missed (and its shadow when removing); [] for whole-image changes or a new object in empty space'),
 });
 export type Plan = z.infer<typeof Plan>;
 
@@ -150,6 +150,7 @@ export const Message = z.object({
   rule: z.string().optional(),
   fix: z.string().optional(),
   version: z.string().optional(), // the picture this message shows (the phone app's chat view)
+  peek: z.string().optional(), // a picture file shown with a question ("This one?"), not a version of his idea
 });
 export type Message = z.infer<typeof Message>;
 export const Project = z.object({

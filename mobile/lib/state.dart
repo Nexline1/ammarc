@@ -270,8 +270,8 @@ class AppState extends ChangeNotifier {
     if (_dirty) _flush();
   }
 
-  void addMessage(String role, String text, {List<Chip2>? chips, String? rule, String? fix, String? version}) => edit((p) {
-        p.messages.add(Message(id: uid(), role: role, text: text, chips: chips, rule: rule, fix: fix, version: version));
+  void addMessage(String role, String text, {List<Chip2>? chips, String? rule, String? fix, String? version, String? peek}) => edit((p) {
+        p.messages.add(Message(id: uid(), role: role, text: text, chips: chips, rule: rule, fix: fix, version: version, peek: peek));
         if (p.messages.length > 200) p.messages.removeAt(0);
       }, undoable: false);
 
