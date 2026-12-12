@@ -13,7 +13,7 @@ export function mockPlan(req: TurnRequest): Plan {
   const say = (en: string, a: string) => (ar ? a : en);
   const base: Plan = {
     action: 'edit', region: 'whole', expand_pct: 0, change: s, items: [], preserve: [], style: 'photo',
-    assumptions: [], reply: '', rule_suggestion: '', part_name: '', remove_boxes: [],
+    assumptions: [], reply: '', rule_suggestion: '', part_name: '', remove_boxes: [], confirm: false, see_through: 0,
   };
 
   if (has(s, /^(no|not|wrong)\b|^(لا|غلط|مو كذا)/)) base.rule_suggestion = say(`When I say "${s}", apply it literally.`, `لما أقول "${s}" نفّذها حرفيًا.`);
@@ -67,6 +67,8 @@ export function mockPlan(req: TurnRequest): Plan {
       return { ...plan, action: 'reply', reply: say('Demo: this one?', 'تجربة: هذا؟'), assumptions: [{ text: say('Yes', 'إيه'), alt: named }, { text: say('The one next to it', 'اللي جنبه'), alt: say(`${named}, the one next to it`, `${named}، اللي جنبه`) }] };
     }
   }
+  if (has(s, /transparen|see.?through|glass|شفاف|من خلال/)) Object.assign(plan, { see_through: 0.5, confirm: true, reply: say("Demo: I'll draw it solid, then make it 50% see-through.", 'تجربة: أرسمه، وبعدين أخليه شفاف ٥٠٪.') });
+  if (has(s, /\d+\s*(cm|mm|سم|ملم)/)) Object.assign(plan, { confirm: true, reply: say("Demo: I'll make it that size, all round.", 'تجربة: أسويه بهالمقاس من كل جهة.') });
   return plan;
 }
 

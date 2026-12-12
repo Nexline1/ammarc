@@ -66,6 +66,10 @@ export const Plan = z.object({
   reply: z.string().describe('1–2 short sentences to him, in his language'),
   rule_suggestion: z.string().describe('a reusable rule when he corrected a previous result, else ""'),
   part_name: z.string().describe('for make_part: the part to create, else ""'),
+  see_through: z.number().min(0).max(0.9).default(0)
+    .describe('0 normally. For a see-through / transparent / glass-like object he wants to see behind: 0.35–0.6 (how much of what is behind shows). Describe the object as solid in change; the app blends it over the photo.'),
+  confirm: z.boolean().default(false)
+    .describe('true when getting it wrong would waste a render: a size or gap, see-through, a target that is not obvious, or a big change to the whole picture. The app then shows your reply with Go / Change before drawing.'),
   remove_boxes: z.array(z.object({ x0: z.number(), y0: z.number(), x1: z.number(), y1: z.number() }))
     .default([]) // the 1.5.0 Android app sends plans without it
     .describe('for each existing object the change is about (pointed at, circled, erased, or named): a box around the WHOLE object in % of the image (0–100), including the parts his marks missed (and its shadow when removing); [] for whole-image changes or a new object in empty space'),

@@ -111,7 +111,7 @@ Future<Uint8List> slidesOf(Project p, {required bool rtl, Map<String, dynamic>? 
   String? lastAsk;
   final title = (pitch?['title'] as String?)?.trim().isNotEmpty == true ? pitch!['title'] as String : p.name;
   final day = DateTime.now().toIso8601String().substring(0, 10);
-  final foot = 'Ammarc · $day';
+  final foot = 'Ammarc · $day · ${rtl ? 'صورة توضيحية، مو تصميم هندسي' : 'Illustration, not an engineered design'}';
   shots.add(await slide(title: title, caption: rtl ? 'فكرة تحسين' : 'Improvement idea', rtl: rtl, footer: foot));
   var n = 0;
   for (final m in p.messages) {

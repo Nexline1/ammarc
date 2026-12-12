@@ -65,7 +65,7 @@ class Chip2 {
 class Message {
   Message({required this.id, required this.role, required this.text, this.chips, this.rule, this.fix, this.version, this.peek});
   final String id, role, text;
-  final List<Chip2>? chips;
+  List<Chip2>? chips; // cleared once a Go / Change is answered
   final String? rule, fix;
   String? peek; // a picture shown with a question ("This one?"): not a version of the idea
   String? version; // the picture this message shows in the chat

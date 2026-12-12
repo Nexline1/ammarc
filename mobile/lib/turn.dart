@@ -48,6 +48,8 @@ bool _autoFixing = false;
 Future<void> runTurn(String sentence, {String? shown, bool autoFix = false}) async {
   sentence = sentence.trim();
   if (sentence.isEmpty || _s.busy != null) return;
+  final answer = RegExp(r'^__(go|change):(\w+)$').firstMatch(sentence);
+  if (answer != null) return _answer(answer.group(1)!, answer.group(2)!);
   _s.project ??= _s.newProject();
   final lang = _ar.hasMatch(sentence) ? 'ar' : 'en';
   final pid = _s.project!.id;
@@ -85,13 +87,25 @@ Future<void> runTurn(String sentence, {String? shown, bool autoFix = false}) asy
     }) as Map<String, dynamic>;
     if (!here()) return;
     final plan = res['plan'] as Map<String, dynamic>;
+    // "I'll … Go?": before a render is spent, while he is new to it (his first 20 pictures) and whenever the planner
+    // says a wrong picture is likely (a size, see-through, an unclear target). Not right after he answered "This one?".
+    final prefs = await SharedPreferences.getInstance();
+    final drawing = plan['action'] == 'edit' || plan['action'] == 'generate';
+    final confirm = drawing && !autoFix && !_justAnswered && (plan['confirm'] == true || (prefs.getInt('rendersDone') ?? 0) < 20);
+    _justAnswered = false;
     // A question's choices read short (the choice), a guess's alternative reads as the alternative itself.
     final asking = plan['action'] == 'reply';
     final assumptions = [for (final a in plan['assumptions'] as List) Chip2(asking && (a['text'] as String).isNotEmpty ? a['text'] as String : a['alt'] as String, a['alt'] as String)];
     final rule = plan['rule_suggestion'] as String? ?? '';
     // A correction is learned on the server straight away (res['learned']); he only hears that it was.
     final learned = res['learned'] == true;
-    reply((plan['reply'] as String?)?.isNotEmpty == true ? plan['reply'] as String : '…', chips: assumptions.isEmpty ? null : assumptions, rule: rule.isEmpty || learned ? null : rule);
+    final key = confirm ? uid().replaceAll('-', '') : '';
+    final ar = _s.lang == 'ar';
+    final chips = [
+      if (confirm) ...[Chip2(ar ? 'يلا، ارسم' : 'Go', '__go:$key'), Chip2(ar ? 'غيّر' : 'Change', '__change:$key')],
+      ...assumptions,
+    ];
+    reply((plan['reply'] as String?)?.isNotEmpty == true ? plan['reply'] as String : '…', chips: chips.isEmpty ? null : chips, rule: rule.isEmpty || learned ? null : rule);
     if (learned) _s.say(_s.t('ruleLearned'));
 
     switch (plan['action']) {
@@ -103,6 +117,7 @@ Future<void> runTurn(String sentence, {String? shown, bool autoFix = false}) asy
           final peek = await Api.i.upload(await png(await outlined(base, guess)));
           if (here()) _s.edit((p) => p.messages.lastWhere((m) => m.role == 'agent').peek = peek, undoable: false); // on the question itself
         }
+        if (guess.isNotEmpty) _justAnswered = true; // his "Yes" to "This one?" goes straight to drawing
         if (assumptions.isEmpty && !locates(scene)) _askWhere(sentence); // "where?" (a question with choices waits for his tap instead)
         return;
       case 'make_part':
@@ -111,7 +126,63 @@ Future<void> runTurn(String sentence, {String? shown, bool autoFix = false}) asy
         reply(_s.t('partMade'));
         return;
     }
+    if (confirm) {
+      final guess = _boxes(plan);
+      if (guess.isNotEmpty) {
+        final peek = await Api.i.upload(await png(await outlined(base, guess)));
+        if (here()) _s.edit((p) => p.messages.lastWhere((m) => m.role == 'agent').peek = peek, undoable: false);
+      }
+      _waiting[key] = (sentence: sentence, plan: plan, lang: lang, scene: scene, base: base, pid: pid);
+      return; // nothing is drawn until he taps Go
+    }
     await _render(sentence, plan, lang, scene, base, reply, here);
+  } catch (e) {
+    await (await SharedPreferences.getInstance()).remove(_pendingKey);
+    reply(friendlyError(e));
+  } finally {
+    _s.update(() {
+      _s.busy = null;
+      _s.preview = null;
+    });
+  }
+}
+
+/// "5 cm wider than the tube" → "+5 cm"; "make it 80 cm" → "80 cm"; no figure → null.
+String? sizeLabel(String s) {
+  final m = RegExp(r'(\d+(?:[.,]\d+)?)\s*(cm|mm|m\b|سم|ملم|سنتي|متر)', caseSensitive: false).firstMatch(s);
+  if (m == null) return null;
+  final unit = const {'سم': 'cm', 'سنتي': 'cm', 'ملم': 'mm', 'متر': 'm'}[m.group(2)] ?? m.group(2)!.toLowerCase();
+  final more = RegExp(r'wider|bigger|larger|longer|taller|more|أوسع|أكبر|أطول|زيادة', caseSensitive: false).hasMatch(s);
+  final less = RegExp(r'narrower|smaller|shorter|less|أضيق|أصغر|أقصر', caseSensitive: false).hasMatch(s);
+  return '${more ? '+' : less ? '−' : ''}${m.group(1)} $unit';
+}
+
+bool _justAnswered = false;
+final _waiting = <String, ({String sentence, Map<String, dynamic> plan, String lang, Scene scene, ui.Image base, String pid})>{};
+
+/// His answer to "I'll … Go?": Go draws exactly the plan he saw; Change drops it and waits for his words.
+Future<void> _answer(String kind, String key) async {
+  final w = _waiting.remove(key);
+  final ar = _s.lang == 'ar';
+  _s.edit((p) {
+    for (final m in p.messages.where((m) => m.chips?.any((c) => c.send.endsWith(':$key')) ?? false)) {
+      m.chips = m.chips!.where((c) => !c.send.startsWith('__')).toList();
+    }
+  }, undoable: false);
+  final pid = _s.project?.id;
+  void reply(String text, {List<Chip2>? chips, String? rule, String? fix}) {
+    if (_s.project?.id == pid) _s.addMessage('agent', text, chips: chips, rule: rule, fix: fix);
+  }
+
+  if (w == null || w.pid != pid) return _s.say(ar ? 'أرسل طلبك مرة ثانية.' : 'Please send that again.');
+  if (kind == 'change') {
+    _s.addMessage('user', ar ? 'غيّر' : 'Change');
+    return reply(ar ? 'تمام. قل شنو تبي بالضبط.' : 'OK. Tell me what you want instead.');
+  }
+  _s.addMessage('user', ar ? 'يلا، ارسم' : 'Go');
+  _s.update(() => _s.busy = _s.t('rendering'));
+  try {
+    await _render(w.sentence, w.plan, w.lang, w.scene, w.base, reply, () => _s.project?.id == pid);
   } catch (e) {
     await (await SharedPreferences.getInstance()).remove(_pendingKey);
     reply(friendlyError(e));
@@ -201,7 +272,7 @@ Future<void> _render(String sentence, Map<String, dynamic> plan, String lang, Sc
       onPartial: (b64) {
     if (here() && _s.busy != null) _s.update(() => _s.preview = base64Decode(b64));
   }) as Map;
-  await _finish(pending, await _pasted(res['b64'] as String, w, h, basePx, masks), base, here, reply);
+  await _finish(pending, await _pasted(res['b64'] as String, w, h, basePx, masks, plan), base, here, reply);
 }
 
 const _pendingKey = 'pendingRender';
@@ -211,9 +282,10 @@ List<List<double>> _boxes(Map<String, dynamic> plan) => [
         [for (final k in ['x0', 'y0', 'x1', 'y1']) ((b as Map)[k] as num).toDouble().clamp(0.0, 100.0)]
     ];
 
-Future<ui.Image> _pasted(String b64, int w, int h, Uint8List basePx, Masks? masks) async {
+Future<ui.Image> _pasted(String b64, int w, int h, Uint8List basePx, Masks? masks, Map plan) async {
   final result = await scaled(await decode(base64Decode(b64)), w, h);
-  return masks == null ? result : fromRgba(pasteBack(basePx, await rgba(result), masks.soft, masks.ring), w, h);
+  final see = (plan['see_through'] as num? ?? 0).toDouble();
+  return masks == null ? result : fromRgba(pasteBack(basePx, await rgba(result), masks.soft, masks.ring, see), w, h);
 }
 
 /// A picture that was still being made when the app closed: wait for it and put it in the chat. Called at start-up.
@@ -249,7 +321,7 @@ Future<void> resumeRender() async {
       if (region != null) masks = buildMasks(region, w, h, expand, math.max(4, (short * 0.012).round()));
     }
     final res = await Api.i.poll(pending['job'] as String) as Map;
-    await _finish(pending, await _pasted(res['b64'] as String, w, h, await rgba(base), masks), base, here, reply);
+    await _finish(pending, await _pasted(res['b64'] as String, w, h, await rgba(base), masks, plan), base, here, reply);
   } catch (e) {
     await prefs.remove(_pendingKey);
     reply(friendlyError(e));
@@ -277,6 +349,8 @@ Future<void> _finish(Map<String, dynamic> pending, ui.Image last, ui.Image base,
     _s.busy = _s.t('saving');
   });
   final file = await Api.i.upload(finalPng);
+  final prefs0 = await SharedPreferences.getInstance();
+  await prefs0.setInt('rendersDone', (prefs0.getInt('rendersDone') ?? 0) + 1); // the "Go?" step tapers off after 20
   await (await SharedPreferences.getInstance()).remove(_pendingKey); // safe on the server now
   if (!here()) return;
   final v = Version(id: uid(), file: file, note: sentence.substring(0, math.min(140, sentence.length)), parent: parent, at: DateTime.now().millisecondsSinceEpoch);
@@ -287,7 +361,8 @@ Future<void> _finish(Map<String, dynamic> pending, ui.Image last, ui.Image base,
     p.versions.add(v);
     p.current = v.id;
     // The reply Claude wrote for this turn now carries the picture it made.
-    final m = p.messages.lastWhere((m) => m.role == 'agent', orElse: () => Message(id: '', role: 'agent', text: ''));
+    // (After his "Go" the last message is his, so the picture gets its own bubble below it.)
+    final m = p.messages.isNotEmpty && p.messages.last.role == 'agent' ? p.messages.last : Message(id: '', role: 'agent', text: '');
     if (m.id.isEmpty) {
       p.messages.add(Message(id: uid(), role: 'agent', text: '', version: v.id));
     } else {
@@ -296,6 +371,14 @@ Future<void> _finish(Map<String, dynamic> pending, ui.Image last, ui.Image base,
     p.scene.elements.removeWhere((e) => used.contains(e.uid));
     p.scene.marks.removeWhere((m) => used.contains(m.uid));
     if (!keepScale) p.scene.pxPerCm = null;
+    // The image model can't hold an exact size, so the size he asked for is drawn on as a blue dimension label
+    // (shown in exports "with my marks and sizes"); he can drag or delete it like any of his own.
+    final size = sizeLabel(sentence);
+    final box = _boxes(plan).firstOrNull;
+    if (size != null && box != null && masked) {
+      final y = (math.min(100.0, box[3] + 3) / 100) * last.height;
+      p.scene.marks.add(Mark(uid: uid(), type: 'dimension', points: [[box[0] / 100 * last.width, y], [box[2] / 100 * last.width, y]], text: size));
+    }
   });
   _s.update(() => _s.tool = Tool.select);
   _check(sentence, plan, base, last, lang, reply);

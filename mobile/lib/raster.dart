@@ -114,7 +114,10 @@ Masks buildMasks(Float32List region, int w, int h, int expand, int feather) {
 }
 
 /// Composite the model's result into the original. Where soft = 0 the output is the original, byte for byte.
-Uint8List pasteBack(Uint8List base, Uint8List result, Float32List soft, [Float32List? ring]) {
+/// [seeThrough] (0–0.9) lets the original show through the new object: the model only draws solid things, so
+/// "see-through" is done here, by blending, not asked of it.
+Uint8List pasteBack(Uint8List base, Uint8List result, Float32List soft, [Float32List? ring, double seeThrough = 0]) {
+  final keep = 1 - seeThrough.clamp(0.0, 0.9);
   final off = [0.0, 0.0, 0.0];
   if (ring != null) {
     var n = 0;
@@ -133,7 +136,7 @@ Uint8List pasteBack(Uint8List base, Uint8List result, Float32List soft, [Float32
   }
   final out = Uint8List(base.length);
   for (var p = 0, i = 0; p < soft.length; p++, i += 4) {
-    final m = soft[p];
+    final m = soft[p] * keep;
     if (m == 0) {
       out[i] = base[i];
       out[i + 1] = base[i + 1];
