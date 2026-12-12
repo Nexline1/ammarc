@@ -27,7 +27,7 @@ Future<void> _sheet(BuildContext context, String title, Widget Function(BuildCon
       builder: (c) => ListenableBuilder(
         listenable: _s,
         builder: (c, _) => Directionality(
-          textDirection: _s.lang == 'ar' ? TextDirection.rtl : TextDirection.ltr,
+          textDirection: TextDirection.ltr,
           child: SizedBox(
             height: MediaQuery.of(c).size.height * height,
             child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [

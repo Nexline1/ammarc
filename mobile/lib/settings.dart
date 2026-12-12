@@ -50,7 +50,7 @@ class _SettingsPageState extends State<SettingsPage> {
   }
 
   Future<void> _restore() async {
-    final pick = await FilePicker.pickFiles(type: FileType.custom, allowedExtensions: ['json'], withData: true);
+    final pick = await FilePicker.platform.pickFiles(type: FileType.custom, allowedExtensions: ['json'], withData: true);
     final data = pick?.files.single.bytes;
     if (data == null) return;
     setState(() => busy = 'restore');
@@ -90,7 +90,7 @@ class _SettingsPageState extends State<SettingsPage> {
   Widget build(BuildContext context) => ListenableBuilder(
         listenable: _s,
         builder: (context, _) => Directionality(
-          textDirection: _s.lang == 'ar' ? TextDirection.rtl : TextDirection.ltr,
+          textDirection: TextDirection.ltr,
           child: Scaffold(
             backgroundColor: warmPaper,
             appBar: AppBar(
