@@ -70,7 +70,7 @@ class _Splash extends StatelessWidget {
   Widget build(BuildContext context) => Scaffold(
         backgroundColor: warmPaper,
         body: Center(
-          child: Row(mainAxisSize: MainAxisSize.min, children: [
+          child: Row(mainAxisSize: MainAxisSize.min, textDirection: TextDirection.ltr /* same as the loading page in Arabic too */, children: [
             SnapMark(size: 108, tile: true), // the tile is paper on paper: only its clear space shows
             SizedBox(width: 2),
             Text('Ammarc', style: display(46)),

@@ -133,7 +133,10 @@ class AppState extends ChangeNotifier {
   Future<void> openLast() async {
     await refreshProjects();
     final last = (await SharedPreferences.getInstance()).getString('project');
-    final id = projects.where((p) => p.id == last).firstOrNull?.id ?? projects.firstOrNull?.id;
+    // Only the idea this device had open. A new phone or browser starts on the start screen: falling back to the
+    // newest idea would open whatever someone else is working on right now, and two devices editing one idea
+    // overwrite each other.
+    final id = projects.where((p) => p.id == last).firstOrNull?.id;
     open(id == null ? newProject() : Project.fromJson(await Api.i.get('/api/projects/$id')));
   }
 
