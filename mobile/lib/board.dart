@@ -192,6 +192,9 @@ class _BoardViewState extends State<BoardView> {
         _addMark('pen', [[w.dx, w.dy]], width: short * brushShare[s.brushSize]);
       case Tool.point:
         _addMark('point', [[w.dx, w.dy]]);
+      case Tool.select:
+        HapticFeedback.selectionClick();
+        pickAt(w.dx, w.dy); // the whole object under his finger gets outlined; his next sentence is about it
       case Tool.text:
         final text = await _ask(context, s.t('note'));
         if (text != null && text.trim().isNotEmpty) _addMark('text', [[w.dx, w.dy]], text: text.trim());

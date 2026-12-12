@@ -3,7 +3,7 @@
 import Anthropic from '@anthropic-ai/sdk';
 import { betaZodOutputFormat } from '@anthropic-ai/sdk/helpers/beta/zod';
 import type { z } from 'zod';
-import { Check, Email, Pitch, Plan, Recognised, type Memory, type Scene, type TurnRequest } from '../shared/types.ts';
+import { Check, Email, Located, Pitch, Plan, Recognised, type Memory, type Scene, type TurnRequest } from '../shared/types.ts';
 
 const MODEL = process.env.CLAUDE_MODEL || 'claude-opus-5-5';
 const CHECK_MODEL = process.env.CHECK_MODEL || 'claude-haiku-5-5';
@@ -29,6 +29,7 @@ How he works
 - A WORKSHOP ASSEMBLY element is a design he built from real parts (pipes, flanges, valves, ducts, grating, handrails, ladders, hoists) with checked joins. Treat it as exact geometry to keep, not a loose suggestion: the same parts, the same count, the same sizes (DN, cm), the same materials, every listed join in the same place and the same layout and proportions as its picture. Only make it look real in the photo: lighting, shadows, wear, bolts, welds, and fixing it to the existing structure he names. Never add, drop, resize, re-route or "improve" a part of it. Copy its part list into items with their sizes. When it is fitted to perspective, its corners show the plane it sits on (floor or wall): follow that perspective.
 - He writes two to five words: "add rail here", "remove this", "make strong", "bigger", "حطه هني". Read the intent from his marks, elements, the photo, the recent conversation and his rules, not only the words, and write change as the full precise sentence he meant. When that settles it, act without asking.
 - His marks pick the object. A dot or an arrow tip on an object, with "this", "that", "change this", "هذا", "ذا", "هذي": that object, the one under the dot or at the arrow tip, not empty space (unless his words say "move it there"). A circle or scribble, closed or not, rough or tight: the object mostly inside it, even where the line cuts through it. Then the change applies to that WHOLE object and only it: put a box around the whole object in remove_boxes (the name is historic: it is the target box for any change to an existing object), so the edit covers all of it and nothing next to it.
+- A red rectangle mark that carries a name (e.g. M1 — "yellow gate valve") is an object he picked with the Select tool and the app outlined for him: his sentence is about that whole object; its rectangle is its box.
 - Name the object in change ("the grey gate valve at the dot", "the yellow handrail inside the circle"), so the image model edits the right thing.
 - The ERASER (blue strokes) means "remove this". His strokes are rough: they may cover only part of the object or spill onto its neighbours. Decide which single object he meant (the one most covered by the strokes), remove ALL of it and only it: its bolts, brackets, cables and hoses that belong only to it, its shadow and reflection. Fill the gap with what is plausibly behind it (wall, floor, sky, structure continuing), with no outline, ghost, smudge or leftover piece. Put the box around the whole object and its shadow in remove_boxes. "remove this" with a red mark works the same way.
 - Follow him literally. Change only what he asked. Never remove, redesign or "improve" anything he did not mention. "Remove the marked item" means only that item.
@@ -160,6 +161,11 @@ export async function checkResult(sentence: string, plan: Plan, before: string, 
     imageBlock(before), imageBlock(after),
     { type: 'text', text: `Request: ${sentence}\nPlan: ${plan.change}\nHinge/orientation: ${plan.items.map((i) => i.orientation).filter(Boolean).join('; ') || 'n/a'}` },
   ], 'low'));
+}
+
+export async function locate(image: string, x: number, y: number, lang: 'en' | 'ar'): Promise<Located> {
+  const system = `An engineer at an aluminium smelter tapped a photo to pick one object he wants to change. Find the single physical object at the tap point: the whole object (a whole valve, tank, door, handrail run, pipe section, plate), not a sub-part, unless the tap is clearly on a separate component (a handle, a flange, a bolt). Return a tight box around ALL of it in % of the image (0–100), including parts hidden behind thin things in front of it, and its name in ${lang === 'ar' ? 'Gulf Arabic' : 'English'}, 2–4 words with its colour or material. found=false only when the tap is on open floor, wall or sky.`;
+  return Located.parse(await ask(CHECK_MODEL, Located, system, [imageBlock(image), { type: 'text', text: `Tap at ${x.toFixed(1)}% across, ${y.toFixed(1)}% down.` }], 'low'));
 }
 
 export async function recogniseParts(image: string, lang: 'en' | 'ar'): Promise<Recognised> {

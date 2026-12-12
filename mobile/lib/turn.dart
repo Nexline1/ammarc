@@ -5,6 +5,7 @@ import 'dart:math' as math;
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
+import 'package:flutter/services.dart' show HapticFeedback;
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'api.dart';
@@ -119,6 +120,36 @@ Future<void> runTurn(String sentence, {String? shown, bool autoFix = false}) asy
       _s.busy = null;
       _s.preview = null;
     });
+  }
+}
+
+/// Select tool: he taps a thing on the photo; Claude finds the whole object there and it is outlined, named,
+/// and becomes the target of his next sentence. One picked object at a time: a new tap replaces it.
+Future<void> pickAt(double x, double y) async {
+  if (_s.busy != null) return;
+  final ar = _s.lang == 'ar';
+  _s.update(() => _s.busy = ar ? 'أدوّر عليه…' : 'Finding it…');
+  try {
+    final base = await currentBase();
+    final r = await Api.i.post('/api/locate', {'image': await forClaude(base), 'x': x / base.width * 100, 'y': y / base.height * 100, 'lang': _s.lang}) as Map;
+    if (r['found'] != true) {
+      _s.update(() => _s.hint = ar ? 'ما فيه شي هني. اضغط على القطعة نفسها.' : 'Nothing to pick there. Tap on the part itself.');
+      return;
+    }
+    final W = base.width.toDouble(), H = base.height.toDouble();
+    double at(String k, double d) => ((r[k] as num).toDouble().clamp(0.0, 100.0)) / 100 * d;
+    final x0 = at('x0', W), y0 = at('y0', H), x1 = at('x1', W), y1 = at('y1', H);
+    final name = (r['name'] as String?)?.trim() ?? '';
+    _s.edit((p) {
+      p.scene.marks.removeWhere((m) => m.uid.startsWith('pick'));
+      p.scene.marks.add(Mark(uid: 'pick${uid()}', type: 'pen', points: [[x0, y0], [x1, y0], [x1, y1], [x0, y1], [x0, y0]], text: name.isEmpty ? null : name));
+    });
+    HapticFeedback.lightImpact();
+    _s.update(() => _s.hint = ar ? 'اخترت: $name. قل وش تبي تغيّر فيه.' : 'Picked: $name. Now say what to change.');
+  } catch (e) {
+    _s.oops(e);
+  } finally {
+    _s.update(() => _s.busy = null);
   }
 }
 

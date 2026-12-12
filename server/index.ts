@@ -3,7 +3,7 @@ import { createHmac, timingSafeEqual } from 'node:crypto';
 import path from 'node:path';
 import express, { type NextFunction, type Request, type Response } from 'express';
 import { z } from 'zod';
-import { CheckRequest, CutoutRequest, RecogniseRequest, EmailRequest, Memory, PitchRequest, Plan, Project, RenderRequest, TurnRequest, BRAND } from '../shared/types.ts';
+import { CheckRequest, LocateRequest, CutoutRequest, RecogniseRequest, EmailRequest, Memory, PitchRequest, Plan, Project, RenderRequest, TurnRequest, BRAND } from '../shared/types.ts';
 import { compilePrompt } from './compile.ts';
 import * as store from './store.ts';
 import * as mock from './mock.ts';
@@ -222,6 +222,12 @@ app.get('/api/jobs/:id', (req, res) => {
   if (!j) return res.status(404).json({ error: 'gone' });
   const seen = Number(req.query.seen ?? -1);
   res.json({ state: j.state, n: j.n, partial: j.n > seen ? j.partial : undefined, result: j.result, error: j.error });
+});
+
+app.post('/api/locate', rate, json, async (req, res) => {
+  const l = body(LocateRequest, req);
+  spend('claude');
+  res.json(claude ? await claude.locate(l.image, l.x, l.y, l.lang) : mock.mockLocate(l.x, l.y, l.lang));
 });
 
 app.post('/api/check', rate, json, async (req, res) => {

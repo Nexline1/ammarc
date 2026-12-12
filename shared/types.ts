@@ -108,6 +108,14 @@ export const RenderRequest = z.object({
 });
 export type RenderRequest = z.infer<typeof RenderRequest>;
 
+// Select tool: the object under his tap.
+export const LocateRequest = z.object({ image: DataUrl, x: z.number().min(0).max(100), y: z.number().min(0).max(100), lang: Lang });
+export const Located = z.object({
+  found: z.boolean().describe('false when the tap is on empty floor, wall or sky with no distinct object'),
+  name: z.string().describe('2–4 words in his language naming the object, e.g. "yellow gate valve"'),
+  x0: z.number(), y0: z.number(), x1: z.number(), y1: z.number(),
+});
+export type Located = z.infer<typeof Located>;
 export const CheckRequest = z.object({ sentence: z.string().max(2000), plan: Plan, before: DataUrl, after: DataUrl, lang: Lang });
 export const PitchRequest = z.object({ lang: Lang, history: z.array(ChatLine).max(20), before: DataUrl.nullable(), after: DataUrl.nullable() });
 export const Email = z.object({ subject: z.string(), body: z.string() });

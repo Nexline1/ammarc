@@ -79,6 +79,9 @@ export async function* mockRender(image: string): AsyncGenerator<RenderEvent> {
   await wait(400 + Number(process.env.MOCK_RENDER_MS || 0)); yield { type: 'image', b64 }; // MOCK_RENDER_MS: a slow render, to test leaving the app mid-picture
 }
 
+export const mockLocate = (x: number, y: number, lang: 'en' | 'ar') =>
+  ({ found: true, name: lang === 'ar' ? 'الشي المحدد' : 'the tapped object', x0: Math.max(0, x - 12), y0: Math.max(0, y - 10), x1: Math.min(100, x + 12), y1: Math.min(100, y + 10) });
+
 export const mockCheck = (): Check => ({ ok: true, issue: '', fix: '' });
 
 export const mockPitch = (lang: 'en' | 'ar', history: { role: string; text: string }[]): Pitch => {
