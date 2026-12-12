@@ -1,6 +1,6 @@
 // Demo mode (no API keys): a rule-based stand-in for Claude and an echo renderer.
 // It exercises the full flow; it says nothing about real image quality.
-import type { Check, Email, Pitch, Plan, Recognised, RenderEvent, TurnRequest } from '../shared/types.ts';
+import type { PartFromPhoto, Check, Email, Pitch, Plan, Recognised, RenderEvent, TurnRequest } from '../shared/types.ts';
 
 const AR = /[؀-ۿ]/;
 const has = (s: string, re: RegExp) => re.test(s.toLowerCase());
@@ -70,6 +70,21 @@ export function mockPlan(req: TurnRequest): Plan {
   if (has(s, /transparen|see.?through|glass|شفاف|من خلال/)) Object.assign(plan, { see_through: 0.5, see_through_existing: !elements.length, confirm: true, change: elements.length ? s : 'Remove the marked object and show what is behind it', reply: say("Demo: I'll draw it solid, then make it 50% see-through.", 'تجربة: أرسمه، وبعدين أخليه شفاف ٥٠٪.') });
   if (has(s, /[\d٠-٩]+\s*(cm|mm|سم|ملم)/)) Object.assign(plan, { confirm: true, reply: say("Demo: I'll make it that size, all round.", 'تجربة: أسويه بهالمقاس من كل جهة.') });
   return plan;
+}
+
+/** Demo: a pump-like box on a base with an inlet and an outlet, so snapping can be tried without a key. */
+export function mockPartFromPhoto(hint: string, lang: 'en' | 'ar'): PartFromPhoto {
+  const ar = lang === 'ar';
+  return {
+    can_make: true, reply: ar ? 'تجربة: سويت لك مضخة كقطعة.' : 'Demo: made a pump as a part.', en: 'Demo pump', ar: 'مضخة تجربة',
+    w: 120, h: 70, d: 50,
+    shapes: [
+      { shape: 'box', axis: 'y', at: [0, 4, 0], size: [120, 8, 50], colour: 'grey' },
+      { shape: 'cylinder', axis: 'x', at: [-20, 38, 0], size: [44, 60, 0], colour: 'blue' },
+      { shape: 'box', axis: 'y', at: [38, 32, 0], size: [40, 40, 36], colour: 'green' },
+    ],
+    nozzles: [{ side: 'left', across: 0.5, up: 0.55, dn: 'DN100' }, { side: 'right', across: 0.5, up: 0.8, dn: 'DN100' }],
+  };
 }
 
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));

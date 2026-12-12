@@ -3,7 +3,7 @@
 import Anthropic from '@anthropic-ai/sdk';
 import { betaZodOutputFormat } from '@anthropic-ai/sdk/helpers/beta/zod';
 import type { z } from 'zod';
-import { Check, Email, Located, Pitch, Plan, Recognised, type Memory, type Scene, type TurnRequest } from '../shared/types.ts';
+import { Check, Email, Located, PartFromPhoto, Pitch, Plan, Recognised, type Memory, type Scene, type TurnRequest } from '../shared/types.ts';
 
 const MODEL = process.env.CLAUDE_MODEL || 'claude-opus-5-5';
 const CHECK_MODEL = process.env.CHECK_MODEL || 'claude-haiku-5-5';
@@ -170,6 +170,17 @@ export async function checkResult(sentence: string, plan: Plan, before: string, 
 export async function locate(image: string, x: number, y: number, lang: 'en' | 'ar'): Promise<Located> {
   const system = `An engineer at an aluminium smelter tapped a photo to pick one object he wants to change. Find the single physical object at the tap point: the whole object (a whole valve, tank, door, handrail run, pipe section, plate), not a sub-part, unless the tap is clearly on a separate component (a handle, a flange, a bolt). Return a tight box around ALL of it in % of the image (0–100), including parts hidden behind thin things in front of it, and its name in ${lang === 'ar' ? 'Gulf Arabic' : 'English'}, 2–4 words with its colour or material. found=false only when the tap is on open floor, wall or sky.`;
   return Located.parse(await ask(CHECK_MODEL, Located, system, [imageBlock(image), { type: 'text', text: `Tap at ${x.toFixed(1)}% across, ${y.toFixed(1)}% down.` }], 'low'));
+}
+
+/** His machine, from a photo, as Workshop shapes + pipe connections (the app turns these into a snappable part). */
+export async function partFromPhoto(image: string, hint: string, lang: 'en' | 'ar'): Promise<PartFromPhoto> {
+  const system = `An engineer at an aluminium smelter photographed a machine or piece of equipment (a pump, motor, fan, tank, hopper, cabinet, compressor, valve body) to use it as a part in his Workshop, a drawing table where parts are simple, clean, flat-shaded shapes at real size and pipes snap on.
+Model it the Workshop way: 3 to 16 boxes and cylinders that give its real silhouette (body, motor, base frame, legs, housing, hood, guard), in its real colours. Real size in cm: use his hint when he gives one, otherwise judge from things you know (a door ~200 cm, a handrail ~110 cm, a DN100 pipe ~11 cm across). The part stands on the floor (y = 0 is the floor, y up) centred on x = 0, z = 0; w, h, d are its overall size and every shape stays inside -w/2..w/2, 0..h, -d/2..d/2. Its longest horizontal side runs along x.
+nozzles: every pipe connection you can SEE (inlet, outlet, flanged nozzle), on the side face it leaves from (Workshop pipes run level, so one pointing up goes on the side it is nearest, high up: up near 1), with its size by eye (DN50 ~6 cm, DN100 ~11 cm, DN150 ~17 cm across). No guessed hidden ones. A machine with no pipe connections has none.
+can_make=false when the photo shows no single clear piece of equipment (a whole room, a person, a blur); then say so in reply and suggest a closer photo of just the machine.
+en: 1–3 words in English; ar: the same in Gulf Arabic; reply: one short sentence in ${lang === 'ar' ? 'Gulf Arabic' : 'simple English'}.`;
+  const text = hint ? `His note about it: "${hint}"` : 'No size note from him.';
+  return PartFromPhoto.parse(await ask(MODEL, PartFromPhoto, system, [imageBlock(image), { type: 'text', text }], 'medium'));
 }
 
 export async function recogniseParts(image: string, lang: 'en' | 'ar'): Promise<Recognised> {

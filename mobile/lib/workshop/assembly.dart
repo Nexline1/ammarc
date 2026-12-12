@@ -198,23 +198,35 @@ class Assembly {
 
   Map<String, Object> toJson() => {
         'next': _next,
-        'parts': [for (final p in parts.values) p.toJson()],
-        'joins': [for (final j in joins) [j.a.uid, j.a.port, j.b.uid, j.b.port]],
+        'parts': [for (final p in parts.values) p.toJson(), ..._unknown],
+        'joins': [for (final j in joins) [j.a.uid, j.a.port, j.b.uid, j.b.port], ..._unknownJoins],
       };
+
+  final _unknown = <Map<String, dynamic>>[], _unknownJoins = <List<String>>[];
 
   void loadJson(Map<String, dynamic> j) {
     parts.clear();
     joins.clear();
+    _unknown.clear();
+    _unknownJoins.clear();
     _next = j['next'] as int;
     for (final p in j['parts'] as List) {
       final m = p as Map<String, dynamic>;
-      if (!partsById.containsKey(m['part'])) continue; // a saved part this version doesn't have: skip, don't crash
+      // A saved part this phone doesn't have (yet): kept as it was and saved back untouched, never dropped.
+      if (!partsById.containsKey(m['part'])) {
+        _unknown.add(m);
+        continue;
+      }
       final pl = Placed.fromJson(m);
       parts[pl.uid] = pl;
     }
     for (final x in j['joins'] as List) {
       final l = (x as List).cast<String>();
-      if (parts.containsKey(l[0]) && parts.containsKey(l[2])) joins.add(Join(End(l[0], l[1]), End(l[2], l[3])));
+      if (parts.containsKey(l[0]) && parts.containsKey(l[2])) {
+        joins.add(Join(End(l[0], l[1]), End(l[2], l[3])));
+      } else if (_unknown.any((u) => u['uid'] == l[0] || u['uid'] == l[2])) {
+        _unknownJoins.add(l);
+      }
     }
   }
 }

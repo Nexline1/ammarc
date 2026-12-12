@@ -2,7 +2,7 @@
 import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import { Memory, Project } from '../shared/types.ts';
+import { CustomPart, Memory, Project } from '../shared/types.ts';
 
 export const DATA_DIR = path.resolve(process.env.DATA_DIR || 'data');
 const FILES = path.join(DATA_DIR, 'files');
@@ -176,6 +176,14 @@ const wsFile = (slot: Slot) => path.join(DATA_DIR, `workshop-${slot}.json`);
 export const getWorkshop = (slot: Slot) => readJson<{ at: number } | null>(wsFile(slot), null);
 export const putWorkshop = (slot: Slot, d: { at: number }) => writeJson(wsFile(slot), d);
 
+// ---------- His own Workshop parts (from photos): merged by id, never deleted (hidden), so a placed one still draws ----------
+const MODELS = path.join(DATA_DIR, 'workshop-models.json');
+export const getModels = (): CustomPart[] => readJson<CustomPart[]>(MODELS, []);
+export function putModel(m: CustomPart) {
+  const rest = getModels().filter((x) => x.id !== m.id);
+  return writeJson(MODELS, [...rest, m].slice(-200));
+}
+
 // ---------- Backup file: everything in one download, and back ----------
 // ponytail: one JSON with pictures as base64, built in memory; fine to a few hundred MB, stream a zip past that.
 const PIC = /[0-9a-f-]{36}\.(?:png|jpg|webp|svg)/g;
@@ -191,12 +199,12 @@ export async function exportAll() {
     if (p) files[n] = fs.readFileSync(p).toString('base64');
   }
   const workshop = Object.fromEntries(WORKSHOP_SLOTS.map((s) => [s, getWorkshop(s)]));
-  return { app: 'ammarc', version: 1, at: Date.now(), projects, memory: getMemory(), parts, workshop, files };
+  return { app: 'ammarc', version: 1, at: Date.now(), projects, memory: getMemory(), parts, workshop, models: getModels(), files };
 }
 
 /** Puts a backup file back. Adds what is missing and keeps whichever copy of an idea is newer: it never deletes. */
 export async function importAll(data: unknown) {
-  const d = data as { app?: string; projects?: unknown[]; memory?: Memory; parts?: Part[]; workshop?: Record<string, { at: number } | null>; files?: Record<string, string> };
+  const d = data as { app?: string; projects?: unknown[]; memory?: Memory; parts?: Part[]; models?: unknown[]; workshop?: Record<string, { at: number } | null>; files?: Record<string, string> };
   if (d?.app !== 'ammarc') throw new Error('That is not an Ammarc backup file.');
   let pictures = 0, ideas = 0;
   for (const [name, b64] of Object.entries(d.files ?? {})) {
@@ -206,6 +214,10 @@ export async function importAll(data: unknown) {
     fs.writeFileSync(p, buf);
     await backup(`files/${name}`, buf);
     pictures++;
+  }
+  for (const raw of d.models ?? []) {
+    const m = CustomPart.safeParse(raw);
+    if (m.success && !getModels().some((x) => x.id === m.data.id && x.at >= m.data.at)) await putModel(m.data);
   }
   for (const raw of d.projects ?? []) {
     const p = Project.safeParse(raw);

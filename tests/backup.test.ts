@@ -98,3 +98,25 @@ it('the backup file brings everything back after a wipe, with no cloud set up, a
     Object.assign(process.env, { SUPABASE_URL, SUPABASE_SERVICE_KEY });
   }
 });
+
+it('his own Workshop parts come back after a wipe, and a backup file carries them', async () => {
+  vi.resetModules();
+  const store = await import('../server/store.ts');
+  const pump = { id: 'my-pump-1234', en: 'Pump', ar: 'مضخة', w: 120, h: 70, d: 50, shapes: [{ shape: 'box', axis: 'y', at: [0, 35, 0], size: [120, 70, 50], colour: 'blue' }], nozzles: [], hidden: false, at: 1 } as const;
+  await store.putModel(pump as never);
+  await store.putModel({ ...pump, en: 'Feed pump', at: 2 } as never); // same id: replaced, not doubled
+  expect(store.getModels().map((m) => m.en)).toEqual(['Feed pump']);
+  const file = await store.exportAll();
+  fs.rmSync(dir, { recursive: true, force: true });
+  vi.resetModules();
+  const fresh = await import('../server/store.ts');
+  await fresh.restore();
+  expect(fresh.getModels()[0]?.en).toBe('Feed pump');
+  await fresh.importAll(file);
+  expect(fresh.getModels().length).toBe(1);
+});
+
+it('a cylinder written as [diameter, length, 0] is a valid part', async () => {
+  const { CustomPart } = await import('../shared/types.ts');
+  expect(CustomPart.safeParse({ id: 'my-pump-5678', en: 'Pump', ar: 'مضخة', w: 100, h: 50, d: 50, shapes: [{ shape: 'cylinder', axis: 'x', at: [0, 25, 0], size: [40, 80, 0], colour: 'blue' }], nozzles: [] }).success).toBe(true);
+});

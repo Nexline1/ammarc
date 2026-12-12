@@ -41,14 +41,15 @@ class Port {
 }
 
 class PartDef {
-  const PartDef({required this.id, required this.en, required this.ar, required this.family, required this.sizes, required this.label, required this.build, required this.ports});
+  const PartDef({required this.id, required this.en, required this.ar, required this.family, required this.sizes, required this.label, required this.build, required this.ports, this.first});
   final String id, en, ar;
   final Family family;
   final List<String> sizes; // the sizes he can pick; the first is the default... see [defaultSize]
   final String Function(String size) label; // "DN100 · 200 cm"
   final Mesh Function(String size) build;
   final List<Port> Function(String size) ports;
-  String get defaultSize => sizes.contains('DN100') ? 'DN100' : sizes.first;
+  final String? first; // his own parts: the size seen in the photo
+  String get defaultSize => first ?? (sizes.contains('DN100') ? 'DN100' : sizes.first);
 }
 
 // ---------- pipe size tables (ISO 4200, EN 1092-1 PN16, EN 558 series 14) ----------
@@ -451,7 +452,10 @@ final parts = <PartDef>[
 ];
 
 final partsById = {for (final p in parts) p.id: p};
-PartDef partById(String id) => partsById[id]!;
+/// An id this phone doesn't know yet (his own part, still loading) draws as a plain grey box instead of crashing.
+PartDef partById(String id) => partsById[id] ?? PartDef(
+      id: id, en: 'Part', ar: 'قطعة', family: Family.pipework, sizes: const ['as built'], label: (_) => '',
+      build: (_) => Mesh(box(const V3(0, 20, 0), const V3(40, 40, 40), galvanised)), ports: (_) => const []);
 
 /// Ports drawn as rings for checking and for snapping: colour by state.
 const portIdle = Color(0xFF16191D), portOk = Color(0xFF1FA85A), portBad = Color(0xFFD63B2F);

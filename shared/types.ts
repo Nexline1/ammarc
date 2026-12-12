@@ -115,6 +115,46 @@ export const RenderRequest = z.object({
 export type RenderRequest = z.infer<typeof RenderRequest>;
 
 // Select tool: the object under his tap.
+// ---------- His own Workshop part, from a photo ----------
+// Claude reads the photo as a few simple shapes (the Workshop's own drawing style) plus the pipe connections;
+// the app builds it like any built-in part, so elbows, valves and flanges snap to it.
+const Colour = z.enum(['grey', 'aluminium', 'blue', 'green', 'yellow', 'orange', 'red', 'black', 'copper', 'white']);
+const Num = z.number().min(-1000).max(1000);
+export const Shape = z.object({
+  shape: z.enum(['box', 'cylinder']),
+  axis: z.enum(['x', 'y', 'z']).default('y').describe('cylinder only: the direction its length runs (y = upright)'),
+  at: z.array(Num).length(3).describe('centre [x, y, z] in cm; y is up, the floor is y = 0, the part is centred on x = 0, z = 0'),
+  size: z.array(z.number().min(0).max(2000)).length(3).describe('box: [width x, height y, depth z] cm. cylinder: [diameter, length, 0]'),
+  colour: Colour,
+});
+export const Nozzle = z.object({
+  side: z.enum(['left', 'right', 'front', 'back']).describe('left = -x, right = +x, front = +z, back = -z'),
+  across: z.number().min(0).max(1).describe('where along that face, 0 = one end, 1 = the other'),
+  up: z.number().min(0).max(1).describe('height on the face, 0 = bottom, 1 = top'),
+  dn: z.enum(['DN50', 'DN100', 'DN150']),
+});
+export const CustomPart = z.object({
+  id: z.string().regex(/^my-[a-z0-9-]{4,40}$/),
+  en: z.string().min(1).max(40),
+  ar: z.string().min(1).max(40),
+  w: z.number().min(5).max(2000), h: z.number().min(5).max(2000), d: z.number().min(5).max(2000),
+  shapes: z.array(Shape).min(1).max(24),
+  nozzles: z.array(Nozzle).max(6),
+  hidden: z.boolean().default(false),
+  at: z.number().default(0),
+});
+export type CustomPart = z.infer<typeof CustomPart>;
+export const PartFromPhoto = z.object({
+  can_make: z.boolean().describe('false when the photo has no single clear machine or part to model'),
+  reply: z.string().describe('one short sentence to him: what you made, or why you cannot'),
+  en: z.string().max(40), ar: z.string().max(40),
+  w: z.number().min(5).max(2000), h: z.number().min(5).max(2000), d: z.number().min(5).max(2000),
+  shapes: z.array(Shape).max(24),
+  nozzles: z.array(Nozzle).max(6),
+});
+export type PartFromPhoto = z.infer<typeof PartFromPhoto>;
+export const PartFromPhotoRequest = z.object({ image: DataUrl, hint: z.string().max(120).default(''), lang: Lang });
+
 export const LocateRequest = z.object({ image: DataUrl, x: z.number().min(0).max(100), y: z.number().min(0).max(100), lang: Lang });
 export const Located = z.object({
   found: z.boolean().describe('false when the tap is on empty floor, wall or sky with no distinct object'),

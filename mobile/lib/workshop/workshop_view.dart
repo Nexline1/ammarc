@@ -13,6 +13,7 @@ import 'package:flutter/gestures.dart' show PointerSignalEvent, PointerScrollEve
 import 'package:flutter/material.dart';
 import 'package:flutter/physics.dart';
 import 'package:flutter/services.dart';
+import 'package:image_picker/image_picker.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -23,7 +24,9 @@ import 'assembly.dart';
 import 'builds.dart';
 import 'gallery.dart' show PartPainter;
 import 'iso.dart';
+import 'my_parts.dart';
 import 'parts.dart';
+import '../raster.dart' show decode, forClaude;
 
 const _ink = outlineInk;
 
@@ -137,7 +140,15 @@ class _WorkshopViewState extends State<WorkshopView> with TickerProviderStateMix
       if (mounted) setState(() => done = d);
     });
     // Saving starts only once the draft is in, or a quick open-and-close would save an empty table over it.
-    _loadDraft();
+    // His own parts go in first (this phone's copy is instant), so a table holding one opens with it.
+    loadMyPartsLocal().catchError((_) {}).whenComplete(() {
+      _loadDraft();
+      loadMyPartsRemote().then((changed) {
+        if (!changed || !mounted) return;
+        _meshes.clear();
+        setState(() => a.loadJson(a.toJson())); // parts that were waiting for their shape now draw
+      }).catchError((_) {});
+    });
   }
 
   // ---------- autosave: his build is never lost on close, a crash or a call ----------
@@ -886,7 +897,7 @@ class _WorkshopViewState extends State<WorkshopView> with TickerProviderStateMix
             tab(0, t('PARTS', 'القطع')),
             tab(1, t('BUILDS', 'التركيبات')),
             Spacer(),
-            Text(libTab == 0 ? '${(guide == null ? parts : guide!.parts).length}' : '${done.length}/5', style: brand.mono(11, color: brand.graphiteSoft)),
+            Text(libTab == 0 ? '${guide == null ? parts.length + myParts.length : guide!.parts.length}' : '${done.length}/5', style: brand.mono(11, color: brand.graphiteSoft)),
           ]),
         ),
         SizedBox(
@@ -904,13 +915,14 @@ class _WorkshopViewState extends State<WorkshopView> with TickerProviderStateMix
             padding: EdgeInsets.fromLTRB(10, 2, 10, 12),
             children: libTab == 0
                 ? [
-                    for (final p in guide == null ? parts : [for (final (id, _) in guide!.parts) partById(id)])
+                    if (guide == null) _myPartTile(),
+                    for (final p in guide == null ? [...myParts, ...parts] : [for (final (id, _) in guide!.parts) partById(id)])
                       Draggable<String>(
                         data: p.id,
                         affinity: Axis.vertical, // sideways = scroll the strip; upwards = carry the part onto the paper
                         feedback: SizedBox(width: 90, height: 90, child: CustomPaint(painter: PartPainter(p.build(p.defaultSize), IsoView.frontRight))),
                         childWhenDragging: Opacity(opacity: 0.35, child: _tile(p.id, ar ? p.ar : p.en)),
-                        child: GestureDetector(onTap: () => addPart(p.id), child: _tile(p.id, ar ? p.ar : p.en)),
+                        child: GestureDetector(onTap: () => addPart(p.id), onLongPress: p.id.startsWith('my-') ? () => _removeMyPart(p) : null, child: _tile(p.id, ar ? p.ar : p.en)),
                       ),
                   ]
                 : [
@@ -926,6 +938,102 @@ class _WorkshopViewState extends State<WorkshopView> with TickerProviderStateMix
       ])),
       ),
     );
+  }
+
+  // ---------- his own parts, from a photo ----------
+  Widget _myPartTile() => GestureDetector(
+        onTap: _makeMyPart,
+        child: Container(
+          width: 88,
+          margin: EdgeInsets.symmetric(horizontal: 4),
+          decoration: BoxDecoration(color: brand.copper.withValues(alpha: 0.08), borderRadius: BorderRadius.circular(12), border: Border.all(color: brand.copper, width: 1.5)),
+          child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
+            Icon(Icons.add_a_photo_outlined, color: brand.copper, size: 28),
+            SizedBox(height: 6),
+            Text(t('My part', 'قطعتي'), style: brand.ui(11, weight: 700, color: brand.copper)),
+            Text(t('from a photo', 'من صورة'), style: brand.ui(10, color: brand.graphiteSoft)),
+          ]),
+        ),
+      );
+
+  /// Photo → Claude reads it as Workshop shapes + its pipe connections → he sees it → Keep adds it to his tray.
+  Future<void> _makeMyPart() async {
+    final src = await showModalBottomSheet<ImageSource>(
+      context: context,
+      builder: (c) => SafeArea(child: Column(mainAxisSize: MainAxisSize.min, children: [
+        ListTile(title: Text(t('Add your own part', 'أضف قطعتك'), style: brand.ui(16, weight: 700)), subtitle: Text(t('A photo of one machine: a pump, motor, fan, tank. It becomes a part you can connect pipes to.', 'صورة لماكينة وحدة: مضخة، موتور، مروحة، خزان. تصير قطعة تقدر توصل فيها أنابيب.'))),
+        ListTile(leading: Icon(Icons.photo_camera_outlined), title: Text(t('Take a photo', 'صوّر')), onTap: () => Navigator.pop(c, ImageSource.camera)),
+        ListTile(leading: Icon(Icons.photo_outlined), title: Text(t('Choose a photo', 'اختر صورة')), onTap: () => Navigator.pop(c, ImageSource.gallery)),
+      ])),
+    );
+    if (src == null || !mounted) return;
+    final x = await ImagePicker().pickImage(source: src);
+    if (x == null || !mounted) return;
+    final hint = TextEditingController();
+    final go = await showDialog<bool>(
+      context: context,
+      builder: (c) => AlertDialog(
+        title: Text(t('How big is it?', 'كم حجمها؟')),
+        content: TextField(controller: hint, autofocus: true, decoration: InputDecoration(hintText: t('e.g. about 2 m long, 1 m tall (optional)', 'مثلاً طولها ٢ متر وارتفاعها متر (اختياري)'))),
+        actions: [TextButton(onPressed: () => Navigator.pop(c, false), child: Text(t('Cancel', 'إلغاء'))), FilledButton(onPressed: () => Navigator.pop(c, true), child: Text(t('Make part', 'سوّ القطعة')))],
+      ),
+    );
+    if (go != true || !mounted) return;
+    _say(t('Making your part…', 'أسوي قطعتك…'));
+    Map<String, dynamic> spec;
+    try {
+      final image = await forClaude(await decode(await x.readAsBytes(), maxEdge: 1536));
+      spec = Map<String, dynamic>.from(await Api.i.post('/api/part-from-photo', {'image': image, 'hint': hint.text.trim(), 'lang': ar ? 'ar' : 'en'}) as Map);
+    } catch (e) {
+      if (mounted) _say(t("Couldn't make it. Check the connection and try again.", 'ما قدرت أسويها. تأكد من الاتصال وجرّب مرة ثانية.'), bad: true);
+      return;
+    }
+    if (!mounted) return;
+    if (spec['can_make'] != true || (spec['shapes'] as List).isEmpty) return _say(spec['reply'] as String? ?? '', bad: true);
+    spec
+      ..remove('can_make')
+      ..['id'] = 'my-${DateTime.now().millisecondsSinceEpoch.toRadixString(36)}'
+      ..['hidden'] = false;
+    final def = customPart(spec);
+    final keep = await showDialog<bool>(
+      context: context,
+      builder: (c) => AlertDialog(
+        title: Text(ar ? def.ar : def.en),
+        content: Column(mainAxisSize: MainAxisSize.min, children: [
+          SizedBox(width: 260, height: 200, child: CustomPaint(painter: PartPainter(def.build(def.defaultSize), IsoView.frontRight))),
+          SizedBox(height: 8),
+          Text(def.label(def.defaultSize), style: brand.mono(12, color: brand.graphiteSoft)),
+          SizedBox(height: 6),
+          Text(spec['reply'] as String? ?? '', style: brand.ui(14)),
+        ]),
+        actions: [TextButton(onPressed: () => Navigator.pop(c, false), child: Text(t('Try again', 'جرّب مرة ثانية'))), FilledButton(onPressed: () => Navigator.pop(c, true), child: Text(t('Keep', 'احفظها')))],
+      ),
+    );
+    if (keep != true || !mounted) {
+      if (keep == false && mounted) _makeMyPart();
+      return;
+    }
+    await saveMyPart(spec);
+    if (!mounted) return;
+    setState(() {});
+    addPart(def.id);
+    _say(t('Added to your parts. Pipes snap to its green rings.', 'انضافت لقطعك. الأنابيب تركب على الحلقات.'));
+  }
+
+  /// Long-press one of his parts: hide it from the tray. It stays defined, so any already on a table still draws.
+  Future<void> _removeMyPart(PartDef p) async {
+    final yes = await showDialog<bool>(
+      context: context,
+      builder: (c) => AlertDialog(
+        title: Text(t('Remove "${p.en}" from your parts?', 'تشيل «${p.ar}» من قطعك؟')),
+        content: Text(t('Any already on a table stay.', 'اللي على الطاولة تبقى.')),
+        actions: [TextButton(onPressed: () => Navigator.pop(c, false), child: Text(t('Cancel', 'إلغاء'))), FilledButton(onPressed: () => Navigator.pop(c, true), child: Text(t('Remove', 'شيل')))],
+      ),
+    );
+    final spec = specOf(p.id);
+    if (yes != true || spec == null) return;
+    await saveMyPart({...spec, 'hidden': true});
+    if (mounted) setState(() {});
   }
 
   Widget _tile(String partId, String label, {double width = 88, bool ticked = false, bool on = false}) {

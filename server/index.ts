@@ -3,7 +3,7 @@ import { createHmac, timingSafeEqual } from 'node:crypto';
 import path from 'node:path';
 import express, { type NextFunction, type Request, type Response } from 'express';
 import { z } from 'zod';
-import { CheckRequest, LocateRequest, CutoutRequest, RecogniseRequest, EmailRequest, Memory, PitchRequest, Plan, Project, RenderRequest, TurnRequest, BRAND } from '../shared/types.ts';
+import { CheckRequest, CustomPart, PartFromPhotoRequest, LocateRequest, CutoutRequest, RecogniseRequest, EmailRequest, Memory, PitchRequest, Plan, Project, RenderRequest, TurnRequest, BRAND } from '../shared/types.ts';
 import { compilePrompt } from './compile.ts';
 import * as store from './store.ts';
 import * as mock from './mock.ts';
@@ -222,6 +222,18 @@ app.get('/api/jobs/:id', (req, res) => {
   if (!j) return res.status(404).json({ error: 'gone' });
   const seen = Number(req.query.seen ?? -1);
   res.json({ state: j.state, n: j.n, partial: j.n > seen ? j.partial : undefined, result: j.result, error: j.error });
+});
+
+// His own Workshop parts. Photo → shapes is one Claude call; saving is separate, after he has seen it.
+app.get('/api/models', (_req, res) => res.json(store.getModels()));
+app.post('/api/models', json, async (req, res) => {
+  await store.putModel(body(CustomPart, req));
+  res.json({ ok: true });
+});
+app.post('/api/part-from-photo', rate, json, async (req, res) => {
+  const r = body(PartFromPhotoRequest, req);
+  spend('claude');
+  res.json(claude ? await claude.partFromPhoto(r.image, r.hint, r.lang) : mock.mockPartFromPhoto(r.hint, r.lang));
 });
 
 app.post('/api/locate', rate, json, async (req, res) => {
