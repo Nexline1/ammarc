@@ -560,5 +560,23 @@
       ],
       "live": true
     }
+  },
+  {
+    "id": "see-the-hole",
+    "note": "His real ask on a plate already in the picture: see_through_existing, change shows what is behind it.",
+    "sentence": "reduce the transparency of the plate so I can see the hole behind it",
+    "photo": true,
+    "history": [],
+    "scene": {},
+    "expect": {
+      "action": [
+        "edit",
+        "reply"
+      ],
+      "includes": [
+        "behind"
+      ],
+      "live": true
+    }
   }
 ]

@@ -114,10 +114,10 @@ Masks buildMasks(Float32List region, int w, int h, int expand, int feather) {
 }
 
 /// Composite the model's result into the original. Where soft = 0 the output is the original, byte for byte.
-/// [seeThrough] (0–0.9) lets the original show through the new object: the model only draws solid things, so
-/// "see-through" is done here, by blending, not asked of it.
-Uint8List pasteBack(Uint8List base, Uint8List result, Float32List soft, [Float32List? ring, double seeThrough = 0]) {
-  final keep = 1 - seeThrough.clamp(0.0, 0.9);
+/// [mix] (0–1) is how much of the model's result goes in. The model only draws solid things, so "see-through"
+/// is a blend done here: a new object at 1 − see, or (for one already in the photo) the model's view behind it at see.
+Uint8List pasteBack(Uint8List base, Uint8List result, Float32List soft, [Float32List? ring, double mix = 1]) {
+  final keep = mix.clamp(0.0, 1.0);
   final off = [0.0, 0.0, 0.0];
   if (ring != null) {
     var n = 0;

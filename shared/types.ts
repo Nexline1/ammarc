@@ -68,6 +68,8 @@ export const Plan = z.object({
   part_name: z.string().describe('for make_part: the part to create, else ""'),
   see_through: z.number().min(0).max(0.9).default(0)
     .describe('0 normally. For a see-through / transparent / glass-like object he wants to see behind: 0.35–0.6 (how much of what is behind shows). Describe the object as solid in change; the app blends it over the photo.'),
+  see_through_existing: z.boolean().default(false)
+    .describe('true when the see-through object is ALREADY in the photo: then change removes it and shows what is behind it (the hole, the pipe), and the app keeps part of the object on top.'),
   confirm: z.boolean().default(false)
     .describe('true when getting it wrong would waste a render: a size or gap, see-through, a target that is not obvious, or a big change to the whole picture. The app then shows your reply with Go / Change before drawing.'),
   remove_boxes: z.array(z.object({ x0: z.number(), y0: z.number(), x1: z.number(), y1: z.number() }))

@@ -87,11 +87,10 @@ Future<void> runTurn(String sentence, {String? shown, bool autoFix = false}) asy
     }) as Map<String, dynamic>;
     if (!here()) return;
     final plan = res['plan'] as Map<String, dynamic>;
-    // "I'll … Go?": before a render is spent, while he is new to it (his first 20 pictures) and whenever the planner
-    // says a wrong picture is likely (a size, see-through, an unclear target). Not right after he answered "This one?".
-    final prefs = await SharedPreferences.getInstance();
+    // "I'll … Go?": only when the planner says a wrong picture is likely (a size, see-through, an unclear target);
+    // clear edits just draw. Not right after he answered "This one?".
     final drawing = plan['action'] == 'edit' || plan['action'] == 'generate';
-    final confirm = drawing && !autoFix && !_justAnswered && (plan['confirm'] == true || (prefs.getInt('rendersDone') ?? 0) < 20);
+    final confirm = drawing && !autoFix && !_justAnswered && plan['confirm'] == true;
     _justAnswered = false;
     // A question's choices read short (the choice), a guess's alternative reads as the alternative itself.
     final asking = plan['action'] == 'reply';
@@ -132,7 +131,7 @@ Future<void> runTurn(String sentence, {String? shown, bool autoFix = false}) asy
         final peek = await Api.i.upload(await png(await outlined(base, guess)));
         if (here()) _s.edit((p) => p.messages.lastWhere((m) => m.role == 'agent').peek = peek, undoable: false);
       }
-      _waiting[key] = (sentence: sentence, plan: plan, lang: lang, scene: scene, base: base, pid: pid);
+      _waiting[key] = (sentence: sentence, plan: plan, lang: lang, scene: scene, base: base, pid: pid, at: _s.project!.current);
       return; // nothing is drawn until he taps Go
     }
     await _render(sentence, plan, lang, scene, base, reply, here);
@@ -149,6 +148,7 @@ Future<void> runTurn(String sentence, {String? shown, bool autoFix = false}) asy
 
 /// "5 cm wider than the tube" → "+5 cm"; "make it 80 cm" → "80 cm"; no figure → null.
 String? sizeLabel(String s) {
+  s = s.replaceAllMapped(RegExp('[٠-٩]'), (d) => '${d[0]!.codeUnitAt(0) - 0x660}'); // ٥ → 5
   final m = RegExp(r'(\d+(?:[.,]\d+)?)\s*(cm|mm|m\b|سم|ملم|سنتي|متر)', caseSensitive: false).firstMatch(s);
   if (m == null) return null;
   final unit = const {'سم': 'cm', 'سنتي': 'cm', 'ملم': 'mm', 'متر': 'm'}[m.group(2)] ?? m.group(2)!.toLowerCase();
@@ -158,7 +158,7 @@ String? sizeLabel(String s) {
 }
 
 bool _justAnswered = false;
-final _waiting = <String, ({String sentence, Map<String, dynamic> plan, String lang, Scene scene, ui.Image base, String pid})>{};
+final _waiting = <String, ({String sentence, Map<String, dynamic> plan, String lang, Scene scene, ui.Image base, String pid, String? at})>{};
 
 /// His answer to "I'll … Go?": Go draws exactly the plan he saw; Change drops it and waits for his words.
 Future<void> _answer(String kind, String key) async {
@@ -174,7 +174,8 @@ Future<void> _answer(String kind, String key) async {
     if (_s.project?.id == pid) _s.addMessage('agent', text, chips: chips, rule: rule, fix: fix);
   }
 
-  if (w == null || w.pid != pid) return _s.say(ar ? 'أرسل طلبك مرة ثانية.' : 'Please send that again.');
+  // The picture changed since he saw the plan (undo, another edit): drawing it now would use an old base.
+  if (w == null || w.pid != pid || w.at != _s.project?.current) return _s.say(ar ? 'أرسل طلبك مرة ثانية.' : 'Please send that again.');
   if (kind == 'change') {
     _s.addMessage('user', ar ? 'غيّر' : 'Change');
     return reply(ar ? 'تمام. قل شنو تبي بالضبط.' : 'OK. Tell me what you want instead.');
@@ -284,8 +285,9 @@ List<List<double>> _boxes(Map<String, dynamic> plan) => [
 
 Future<ui.Image> _pasted(String b64, int w, int h, Uint8List basePx, Masks? masks, Map plan) async {
   final result = await scaled(await decode(base64Decode(b64)), w, h);
-  final see = (plan['see_through'] as num? ?? 0).toDouble();
-  return masks == null ? result : fromRgba(pasteBack(basePx, await rgba(result), masks.soft, masks.ring, see), w, h);
+  final see = (plan['see_through'] as num? ?? 0).toDouble().clamp(0.0, 0.9);
+  final mix = see == 0 ? 1.0 : plan['see_through_existing'] == true ? see : 1 - see;
+  return masks == null ? result : fromRgba(pasteBack(basePx, await rgba(result), masks.soft, masks.ring, mix), w, h);
 }
 
 /// A picture that was still being made when the app closed: wait for it and put it in the chat. Called at start-up.
@@ -349,8 +351,6 @@ Future<void> _finish(Map<String, dynamic> pending, ui.Image last, ui.Image base,
     _s.busy = _s.t('saving');
   });
   final file = await Api.i.upload(finalPng);
-  final prefs0 = await SharedPreferences.getInstance();
-  await prefs0.setInt('rendersDone', (prefs0.getInt('rendersDone') ?? 0) + 1); // the "Go?" step tapers off after 20
   await (await SharedPreferences.getInstance()).remove(_pendingKey); // safe on the server now
   if (!here()) return;
   final v = Version(id: uid(), file: file, note: sentence.substring(0, math.min(140, sentence.length)), parent: parent, at: DateTime.now().millisecondsSinceEpoch);
@@ -377,6 +377,7 @@ Future<void> _finish(Map<String, dynamic> pending, ui.Image last, ui.Image base,
     final box = _boxes(plan).firstOrNull;
     if (size != null && box != null && masked) {
       final y = (math.min(100.0, box[3] + 3) / 100) * last.height;
+      p.scene.marks.removeWhere((m) => m.type == 'dimension' && m.text == size); // asking again doesn't stack labels
       p.scene.marks.add(Mark(uid: uid(), type: 'dimension', points: [[box[0] / 100 * last.width, y], [box[2] / 100 * last.width, y]], text: size));
     }
   });
@@ -388,6 +389,8 @@ Future<void> _check(String sentence, Map<String, dynamic> plan, ui.Image before,
   try {
     final c = await Api.i.post('/api/check', {'sentence': sentence, 'plan': plan, 'before': await forClaude(before), 'after': await forClaude(after), 'lang': lang}) as Map;
     if (c['ok'] == true || (c['issue'] as String? ?? '').isEmpty) return;
+    // A see-through blend is made after the model, so the check (which compares against the solid plan) can't judge it.
+    if ((plan['see_through'] as num? ?? 0) > 0) return;
     final fix = (c['fix'] as String?) ?? '';
     // A visible mistake is fixed once without asking him: he shouldn't have to spot it and ask again.
     // The fixed picture isn't checked a second time; if it's still off, the issue shows with a Fix it button.

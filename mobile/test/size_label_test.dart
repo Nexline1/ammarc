@@ -16,5 +16,6 @@ void main() {
     final base = Uint8List.fromList([0, 0, 0, 255]), result = Uint8List.fromList([200, 200, 200, 255]);
     expect(pasteBack(base, result, Float32List.fromList([1]))[0], 200);
     expect(pasteBack(base, result, Float32List.fromList([1]), null, 0.5)[0], 100);
+    expect(sizeLabel('أوسع ٥ سم'), '+5 cm');
   });
 }
