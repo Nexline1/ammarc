@@ -95,7 +95,7 @@ Future<void> runTurn(String sentence, {String? shown, bool autoFix = false}) asy
 
     switch (plan['action']) {
       case 'reply':
-        if (!locates(scene)) _askWhere(sentence); // the one allowed question: where?
+        if (assumptions.isEmpty && !locates(scene)) _askWhere(sentence); // "where?" (a question with choices waits for his tap instead)
         return;
       case 'make_part':
         _s.update(() => _s.busy = _s.t('rendering'));

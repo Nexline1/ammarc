@@ -137,10 +137,7 @@ class _WorkshopViewState extends State<WorkshopView> with TickerProviderStateMix
       if (mounted) setState(() => done = d);
     });
     // Saving starts only once the draft is in, or a quick open-and-close would save an empty table over it.
-    _loadDraft().whenComplete(() {
-      _loaded = true;
-      if (mounted) _autosave = Timer.periodic(const Duration(seconds: 2), (_) => _saveDraft());
-    });
+    _loadDraft();
   }
 
   // ---------- autosave: his build is never lost on close, a crash or a call ----------
@@ -152,20 +149,30 @@ class _WorkshopViewState extends State<WorkshopView> with TickerProviderStateMix
 
   String get _slot => widget.forPhoto ? 'photo' : 'free';
 
+  /// This phone's copy opens at once; the server's copy (from another device) replaces it only if it is newer
+  /// and he hasn't touched the table in the meantime. A slow or sleeping server never blocks him or his autosave.
   Future<void> _loadDraft() async {
-    // This phone's copy and the server's: the newer wins, so a build follows him from phone to laptop and back.
-    final local = (await SharedPreferences.getInstance()).getString(_draftKey);
-    Map<String, dynamic>? j;
+    Map<String, dynamic>? local;
     try {
-      if (local != null) j = jsonDecode(local) as Map<String, dynamic>;
+      final raw = (await SharedPreferences.getInstance()).getString(_draftKey);
+      if (raw != null) local = jsonDecode(raw) as Map<String, dynamic>;
     } catch (_) {}
+    if (local != null) _apply(local);
+    _loaded = true;
+    if (mounted) _autosave = Timer.periodic(const Duration(seconds: 2), (_) => _saveDraft());
     try {
-      final remote = await Api.i.get('/api/workshop/$_slot');
-      if (remote is Map<String, dynamic> && ((remote['at'] as num?) ?? 0) > ((j?['at'] as num?) ?? 0)) j = remote;
+      final remote = await Api.i.get('/api/workshop/$_slot').timeout(const Duration(seconds: 20));
+      final untouched = _body() == _saved || (local == null && a.parts.isEmpty);
+      if (remote is Map<String, dynamic> && remote['a'] != null && ((remote['at'] as num?) ?? 0) > ((local?['at'] as num?) ?? 0) && untouched) {
+        _apply(remote);
+      }
     } catch (_) {
-      // Offline: this phone's copy will do.
+      // Offline or slow: this phone's copy will do.
     }
-    if (j == null || !mounted) return;
+  }
+
+  void _apply(Map<String, dynamic> j) {
+    if (!mounted) return;
     try {
       a.loadJson(j['a'] as Map<String, dynamic>);
       yaw = (j['yaw'] as num).toDouble();
@@ -870,7 +877,9 @@ class _WorkshopViewState extends State<WorkshopView> with TickerProviderStateMix
     return Container(
       decoration: BoxDecoration(color: brand.paperRaised, border: Border(top: BorderSide(color: brand.paperLine, width: 1.5))),
       padding: EdgeInsets.only(bottom: MediaQuery.paddingOf(context).bottom),
-      child: Column(mainAxisSize: MainAxisSize.min, children: [
+      child: Center(
+        // The same middle column as the chat and the editor: on a wide screen the tray doesn't run edge to edge.
+        child: ConstrainedBox(constraints: BoxConstraints(maxWidth: 760), child: Column(mainAxisSize: MainAxisSize.min, children: [
         Padding(
           padding: EdgeInsets.symmetric(horizontal: 12),
           child: Row(children: [
@@ -914,7 +923,8 @@ class _WorkshopViewState extends State<WorkshopView> with TickerProviderStateMix
           ),
           ),
         ),
-      ]),
+      ])),
+      ),
     );
   }
 

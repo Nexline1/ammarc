@@ -109,7 +109,8 @@ class AppState extends ChangeNotifier {
   bool signInOn = false; // the server asks for a password
 
   Future<void> signOut() async {
-    await _flush(); // finish saving while still signed in: nothing he did is left behind
+    // Finish saving while still signed in (offline: give up after 8 s; the save stays pending and goes on next sign-in).
+    await _flush().timeout(Duration(seconds: 8), onTimeout: () {});
     await Api.i.logout();
     authed = false;
     notifyListeners();

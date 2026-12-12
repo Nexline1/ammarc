@@ -76,7 +76,7 @@ Future<ui.Image> slide({required String title, String? caption, ui.Image? pictur
   c.drawColor(Color(0xFFF7F3EA), BlendMode.src);
   final dir = rtl ? TextDirection.rtl : TextDirection.ltr;
   TextPainter text(String s, double size, FontWeight weight, Color color, double width, {int lines = 4}) =>
-      TextPainter(text: TextSpan(text: s, style: TextStyle(fontSize: size, fontWeight: weight, color: color, height: 1.25)), textDirection: dir, textAlign: rtl ? TextAlign.right : TextAlign.left, maxLines: lines, ellipsis: '…')
+      TextPainter(text: TextSpan(text: s, style: TextStyle(fontFamily: 'Inter', fontFamilyFallback: const ['IBM Plex Sans Arabic', 'Noto Sans Arabic'], fontSize: size, fontWeight: weight, color: color, height: 1.25)), textDirection: dir, textAlign: rtl ? TextAlign.right : TextAlign.left, maxLines: lines, ellipsis: '…')
         ..layout(maxWidth: width);
 
   final textW = picture == null ? w - pad * 2 : 640.0;
