@@ -5,7 +5,10 @@ import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 
+import 'package:share_plus/share_plus.dart';
+
 import 'api.dart';
+import 'clip.dart';
 import 'brand.dart';
 import 'editor.dart';
 import 'mic.dart';
@@ -348,7 +351,7 @@ class _Bubble extends StatelessWidget {
               margin: EdgeInsets.only(top: v != null ? 6 : 0, left: 48),
               padding: EdgeInsets.symmetric(horizontal: 16, vertical: 10),
               decoration: BoxDecoration(color: bubble, borderRadius: BorderRadius.circular(22)),
-              child: Text(m.text, textDirection: dirOf(m.text), style: TextStyle(fontSize: 16, height: 1.4, color: ink)),
+              child: SelectableText(m.text, textDirection: dirOf(m.text), style: TextStyle(fontSize: 16, height: 1.4, color: ink)),
             ),
         ]),
       );
@@ -418,6 +421,8 @@ class _Picture extends StatelessWidget {
   @override
   Widget build(BuildContext context) => GestureDetector(
         onTap: () => openEditor(context, version: v.id),
+        onLongPress: () => _pictureMenu(context, v), // hold it (or right-click on a computer): copy, share, save
+        onSecondaryTap: () => _pictureMenu(context, v),
         child: ClipRRect(
           borderRadius: BorderRadius.circular(18),
           child: Container(
@@ -430,6 +435,56 @@ class _Picture extends StatelessWidget {
           ),
         ),
       );
+}
+
+/// Copy or share any picture in the chat, his own photos and sketches as much as Ammarc's.
+void _pictureMenu(BuildContext context, Version v) {
+  final ar = _s.lang == 'ar';
+  Future<Uint8List> get() => Api.i.bytes(Api.i.fileUrl(v.file));
+  Future<void> share() async {
+    final name = 'ammarc-${v.id.substring(0, 8)}.${v.file.split('.').last}';
+    final mime = name.endsWith('.png') ? 'image/png' : name.endsWith('.webp') ? 'image/webp' : name.endsWith('.svg') ? 'image/svg+xml' : 'image/jpeg';
+    await SharePlus.instance.share(ShareParams(files: [XFile.fromData(await get(), mimeType: mime, name: name)], fileNameOverrides: [name]));
+  }
+
+  showModalBottomSheet<void>(
+    context: context,
+    backgroundColor: warmPaper,
+    builder: (c) => SafeArea(
+      child: Column(mainAxisSize: MainAxisSize.min, children: [
+        ListTile(
+          leading: Icon(Icons.copy_rounded, color: ink),
+          title: Text(ar ? 'انسخ الصورة' : 'Copy picture', style: TextStyle(color: ink, fontWeight: FontWeight.w600)),
+          onTap: () async {
+            Navigator.pop(c);
+            try {
+              // The clipboard takes PNG only: a photo is redrawn as PNG first.
+              final ok = !v.file.endsWith('.svg') && await copyImage(get().then((b) async => v.file.endsWith('.png') ? b : png(await decode(b))));
+              ok ? _s.say(ar ? 'انسخت.' : 'Copied.') : await share();
+            } catch (e) {
+              _s.oops(e);
+            }
+          },
+        ),
+        ListTile(
+          leading: Icon(Icons.ios_share_rounded, color: ink),
+          title: Text(ar ? 'شارك أو احفظ' : 'Share or save', style: TextStyle(color: ink, fontWeight: FontWeight.w600)),
+          onTap: () {
+            Navigator.pop(c);
+            share().catchError((Object e) => _s.oops(e));
+          },
+        ),
+        ListTile(
+          leading: Icon(Icons.draw_outlined, color: ink),
+          title: Text(_s.t('markIt'), style: TextStyle(color: ink, fontWeight: FontWeight.w600)),
+          onTap: () {
+            Navigator.pop(c);
+            openEditor(context, version: v.id);
+          },
+        ),
+      ]),
+    ),
+  );
 }
 
 /// While a turn runs: what Ammarc is doing, and the picture as it streams in.
