@@ -71,7 +71,10 @@ Future<void> runTurn(String sentence, {String? shown, bool autoFix = false}) asy
     final w = base.width, h = base.height;
     final empty = project.version!.note == 'blank' && scene.elements.isEmpty && scene.marks.isEmpty;
     final overlay = await compose(base, scene, marks: 'all', tags: true);
+    final first = project.messages.where((m) => m.role == 'user' && m.text.trim().isNotEmpty).firstOrNull;
     final history = [
+      // How the idea started (its purpose), even when that is older than the last few messages.
+      if (first != null && project.messages.length > 10) {'role': 'user', 'text': '(how this idea started) ${first.text.substring(0, math.min(600, first.text.length))}'},
       for (final m in project.messages.sublist(math.max(0, project.messages.length - 9), project.messages.length - 1)) {'role': m.role, 'text': m.text.substring(0, math.min(1000, m.text.length))}
     ];
     final res = await Api.i.job('turn', {
@@ -81,7 +84,9 @@ Future<void> runTurn(String sentence, {String? shown, bool autoFix = false}) asy
     }) as Map<String, dynamic>;
     if (!here()) return;
     final plan = res['plan'] as Map<String, dynamic>;
-    final assumptions = [for (final a in plan['assumptions'] as List) Chip2(a['alt'] as String, a['alt'] as String)];
+    // A question's choices read short (the choice), a guess's alternative reads as the alternative itself.
+    final asking = plan['action'] == 'reply';
+    final assumptions = [for (final a in plan['assumptions'] as List) Chip2(asking && (a['text'] as String).isNotEmpty ? a['text'] as String : a['alt'] as String, a['alt'] as String)];
     final rule = plan['rule_suggestion'] as String? ?? '';
     // A correction is learned on the server straight away (res['learned']); he only hears that it was.
     final learned = res['learned'] == true;
