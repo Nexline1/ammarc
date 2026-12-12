@@ -40,7 +40,7 @@ class AmmarcApp extends StatelessWidget {
             navigatorKey: navKey,
             debugShowCheckedModeBanner: false,
             theme: brandTheme(),
-            builder: (context, child) => Directionality(textDirection: s.lang == 'ar' ? TextDirection.rtl : TextDirection.ltr, child: child!),
+            builder: (context, child) => Directionality(textDirection: TextDirection.ltr /* layout stays LTR in Arabic too; Arabic text still reads right-to-left */, child: child!),
             // Splash, sign-in and the app cross-fade into each other instead of cutting.
             home: AnimatedSwitcher(
               duration: Duration(milliseconds: MediaQuery.maybeDisableAnimationsOf(context) == true ? 0 : 420),

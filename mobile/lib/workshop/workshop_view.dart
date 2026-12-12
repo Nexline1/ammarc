@@ -659,7 +659,7 @@ class _WorkshopViewState extends State<WorkshopView> with TickerProviderStateMix
     if (guide != null) _noticeStep();
     final sel = selected == null ? null : a.parts[selected];
     return Directionality(
-      textDirection: ar ? TextDirection.rtl : TextDirection.ltr,
+      textDirection: TextDirection.ltr,
       child: Scaffold(
         backgroundColor: brand.warmPaper,
         body: SafeArea(
@@ -1413,7 +1413,7 @@ extension on _WorkshopViewState {
       showDragHandle: true,
       isScrollControlled: true,
       builder: (c) => Directionality(
-        textDirection: ar ? TextDirection.rtl : TextDirection.ltr,
+        textDirection: TextDirection.ltr,
         child: SafeArea(
           child: Padding(
             padding: EdgeInsets.fromLTRB(16, 0, 16, 12),
