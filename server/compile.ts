@@ -34,6 +34,10 @@ export function compilePrompt(plan: Plan, scene: Scene): string {
     for (const p of plan.preserve) lines.push(`- ${p}`);
   }
 
+  if (plan.see_through > 0 && !plan.see_through_existing) lines.push('', 'Draw the new object fully SOLID and opaque, with crisp edges; transparency is added afterwards.');
+  if (plan.remove_boxes.length && /remov|eras|delet|take (it )?(out|away)|get rid|شيل|امسح|احذف|أزل|ازل/i.test(plan.change)) {
+    lines.push('', 'REMOVAL: take the object out completely, with its shadow and anything attached only to it. Continue the background naturally through the area. No outline, ghost, smudge, blur patch or leftover piece where it was.');
+  }
   lines.push('', `STYLE: ${STYLE[plan.style]}`);
   lines.push('Do not add text, labels, dimension lines, arrows, watermarks or red marks. Do not add anything that was not asked for.');
   return lines.join('\n');

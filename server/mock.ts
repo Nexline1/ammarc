@@ -1,6 +1,6 @@
 // Demo mode (no API keys): a rule-based stand-in for Claude and an echo renderer.
 // It exercises the full flow; it says nothing about real image quality.
-import type { Check, Email, Pitch, Plan, Recognised, RenderEvent, TurnRequest } from '../shared/types.ts';
+import type { PartFromPhoto, Check, Email, Pitch, Plan, Recognised, RenderEvent, TurnRequest } from '../shared/types.ts';
 
 const AR = /[؀-ۿ]/;
 const has = (s: string, re: RegExp) => re.test(s.toLowerCase());
@@ -13,7 +13,7 @@ export function mockPlan(req: TurnRequest): Plan {
   const say = (en: string, a: string) => (ar ? a : en);
   const base: Plan = {
     action: 'edit', region: 'whole', expand_pct: 0, change: s, items: [], preserve: [], style: 'photo',
-    assumptions: [], reply: '', rule_suggestion: '', part_name: '',
+    assumptions: [], reply: '', rule_suggestion: '', part_name: '', remove_boxes: [], confirm: false, see_through: 0, see_through_existing: false,
   };
 
   if (has(s, /^(no|not|wrong)\b|^(لا|غلط|مو كذا)/)) base.rule_suggestion = say(`When I say "${s}", apply it literally.`, `لما أقول "${s}" نفّذها حرفيًا.`);
@@ -54,7 +54,37 @@ export function mockPlan(req: TurnRequest): Plan {
     reply: say('Demo mode: editing only the marked area.', 'وضع التجربة: أعدّل المنطقة المحددة فقط.'),
   };
   if (door && !doorEl) plan.assumptions.push({ text: say('Hinge on the left', 'المفصلة يسار'), alt: say('Put the hinge on the right', 'خل المفصلة يمين') });
+  // The object his marks pick: a box round the marked spot stands in for the object Claude would find.
+  const pts = regionMarks.flatMap((m) => m.points);
+  if (pts.length) {
+    const short = Math.min(req.w, req.h) * 0.08;
+    const xs = pts.map((p) => p[0]), ys = pts.map((p) => p[1]);
+    const box = { x0: (Math.min(...xs) - short) / req.w * 100, y0: (Math.min(...ys) - short) / req.h * 100, x1: (Math.max(...xs) + short) / req.w * 100, y1: (Math.max(...ys) + short) / req.h * 100 };
+    plan.remove_boxes = [{ x0: Math.max(0, box.x0), y0: Math.max(0, box.y0), x1: Math.min(100, box.x1), y1: Math.min(100, box.y1) }];
+    // "this" with only a dot or arrow: confirm the object first (Claude does this when two objects could fit).
+    if (has(s, /\b(this|that)\b|هذا|هذي|ذا/) && regionMarks.every((m) => m.type === 'point' || m.type === 'arrow')) {
+      const named = s.replace(/\b(this|that)\b|هذا|هذي|ذا/i, say('the object at the dot', 'الشي اللي عند النقطة'));
+      return { ...plan, action: 'reply', reply: say('Demo: this one?', 'تجربة: هذا؟'), assumptions: [{ text: say('Yes', 'إيه'), alt: named }, { text: say('The one next to it', 'اللي جنبه'), alt: say(`${named}, the one next to it`, `${named}، اللي جنبه`) }] };
+    }
+  }
+  if (has(s, /transparen|see.?through|glass|شفاف|من خلال/)) Object.assign(plan, { see_through: 0.5, see_through_existing: !elements.length, confirm: true, change: elements.length ? s : 'Remove the marked object and show what is behind it', reply: say("Demo: I'll draw it solid, then make it 50% see-through.", 'تجربة: أرسمه، وبعدين أخليه شفاف ٥٠٪.') });
+  if (has(s, /[\d٠-٩]+\s*(cm|mm|سم|ملم)/)) Object.assign(plan, { confirm: true, reply: say("Demo: I'll make it that size, all round.", 'تجربة: أسويه بهالمقاس من كل جهة.') });
   return plan;
+}
+
+/** Demo: a pump-like box on a base with an inlet and an outlet, so snapping can be tried without a key. */
+export function mockPartFromPhoto(hint: string, lang: 'en' | 'ar'): PartFromPhoto {
+  const ar = lang === 'ar';
+  return {
+    can_make: true, reply: ar ? 'تجربة: سويت لك مضخة كقطعة.' : 'Demo: made a pump as a part.', en: 'Demo pump', ar: 'مضخة تجربة',
+    w: 120, h: 70, d: 50,
+    shapes: [
+      { shape: 'box', axis: 'y', at: [0, 4, 0], size: [120, 8, 50], colour: 'grey' },
+      { shape: 'cylinder', axis: 'x', at: [-20, 38, 0], size: [44, 60, 0], colour: 'blue' },
+      { shape: 'box', axis: 'y', at: [38, 32, 0], size: [40, 40, 36], colour: 'green' },
+    ],
+    nozzles: [{ side: 'left', across: 0.5, up: 0.55, dn: 'DN100' }, { side: 'right', across: 0.5, up: 0.8, dn: 'DN100' }],
+  };
 }
 
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -63,8 +93,18 @@ export async function* mockRender(image: string): AsyncGenerator<RenderEvent> {
   const b64 = image.slice(image.indexOf(',') + 1);
   await wait(500); yield { type: 'partial', b64 };
   await wait(500); yield { type: 'partial', b64 };
-  await wait(400); yield { type: 'image', b64 };
+  await wait(400 + Number(process.env.MOCK_RENDER_MS || 0)); yield { type: 'image', b64 }; // MOCK_RENDER_MS: a slow render, to test leaving the app mid-picture
 }
+
+// Demo: a rounded blob round the tap stands in for the object's traced outline.
+export const mockLocate = (x: number, y: number, lang: 'en' | 'ar') => ({
+  found: true, name: lang === 'ar' ? 'الشي المحدد' : 'the tapped object',
+  x0: Math.max(0, x - 12), y0: Math.max(0, y - 10), x1: Math.min(100, x + 12), y1: Math.min(100, y + 10),
+  outline: Array.from({ length: 24 }, (_, i) => {
+    const t = (i / 24) * 2 * Math.PI, r = 1 + 0.25 * Math.sin(3 * t);
+    return [Math.min(100, Math.max(0, x + 12 * r * Math.cos(t))), Math.min(100, Math.max(0, y + 6 * r * Math.sin(t)))];
+  }),
+});
 
 export const mockCheck = (): Check => ({ ok: true, issue: '', fix: '' });
 

@@ -8,6 +8,7 @@ import 'package:flutter_svg/flutter_svg.dart';
 import 'package:share_plus/share_plus.dart';
 
 import 'api.dart';
+import 'export.dart';
 import 'brand.dart' show warmPaper, paperDeep, paperRaised, copperTint;
 import 'models.dart';
 import 'raster.dart';
@@ -55,13 +56,13 @@ Future<void> showIdeas(BuildContext context) {
             selected: p.id == _s.project?.id,
             leading: ClipRRect(
               borderRadius: BorderRadius.circular(10),
-              child: SizedBox(width: 48, height: 48, child: p.thumb == null ? ColoredBox(color: paperDeep) : Image.network(Api.i.fileUrl(p.thumb!), headers: Api.i.cookie, fit: BoxFit.cover)),
+              child: SizedBox(width: 48, height: 48, child: p.thumb == null ? ColoredBox(color: paperDeep) : Image.network(Api.i.fileUrl(p.thumb!), headers: Api.i.imageHeaders, fit: BoxFit.cover)),
             ),
             title: Text(p.name, maxLines: 1, overflow: TextOverflow.ellipsis),
             subtitle: Text(_ago(p.updatedAt)),
             onTap: () {
               Navigator.pop(c);
-              _s.openId(p.id).catchError((Object e) => _s.say('$e'));
+              _s.openId(p.id).catchError((Object e) => _s.oops(e));
             },
           ),
       ]));
@@ -86,13 +87,13 @@ Future<void> showElements(BuildContext context, {VoidCallback? onAdded}) async {
       _catalog = [for (final i in j['items'] as List) CatalogItem.fromJson(i)];
       _cats = [for (final c in j['categories'] as List) c as Map<String, dynamic>];
     } catch (e) {
-      return _s.say('$e');
+      return _s.oops(e);
     }
   }
   if (!context.mounted) return;
   return _sheet(context, _s.t('elements'), (c) => _Elements(onPick: (i) {
         Navigator.pop(c);
-        addCatalog(i).then((_) => onAdded?.call()).catchError((Object e) => _s.say('$e'));
+        addCatalog(i).then((_) => onAdded?.call()).catchError((Object e) => _s.oops(e));
       }));
 }
 
@@ -171,7 +172,7 @@ Future<void> showVersions(BuildContext context) => _sheet(context, _s.t('version
             selected: v.id == p.current,
             selectedTileColor: copperTint,
             shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-            leading: ClipRRect(borderRadius: BorderRadius.circular(10), child: SizedBox(width: 56, height: 56, child: Image.network(Api.i.fileUrl(v.file), headers: Api.i.cookie, fit: BoxFit.cover))),
+            leading: ClipRRect(borderRadius: BorderRadius.circular(10), child: SizedBox(width: 56, height: 56, child: Image.network(Api.i.fileUrl(v.file), headers: Api.i.imageHeaders, fit: BoxFit.cover))),
             title: Text(v.note == 'photo' || v.note == 'blank' ? _s.t('original') : v.note, maxLines: 2, overflow: TextOverflow.ellipsis),
             subtitle: Text(_ago(v.at)),
             onTap: () {
@@ -291,7 +292,7 @@ Future<void> saveRule(String text) async {
     await Api.i.put('/api/memory', mem);
     _s.say(_s.t('ruleSaved'));
   } catch (e) {
-    _s.say('$e');
+    _s.oops(e);
   }
 }
 
@@ -314,7 +315,21 @@ class _Share extends StatefulWidget {
 class _ShareState extends State<_Share> {
   static const keys = ['title', 'hazard', 'consequence', 'solution'];
   late final fields = {for (final k in keys) k: TextEditingController(text: (_s.project?.pitch?[k] as String?) ?? '')};
-  bool drafting = false, mailing = false;
+  bool drafting = false, mailing = false, saving = false, withMarks = true;
+  Format format = Format.png;
+
+  Future<void> save() async {
+    setState(() => saving = true);
+    try {
+      final pic = await compose(await currentBase(), _s.project!.scene, marks: withMarks ? 'annotations' : 'none');
+      final (bytes, name, mime) = await exportAs(format, picture: pic, project: _s.project!, rtl: _s.lang == 'ar', pitch: {for (final k in keys) k: fields[k]!.text});
+      await SharePlus.instance.share(ShareParams(files: [XFile.fromData(bytes, mimeType: mime, name: name)], fileNameOverrides: [name]));
+    } catch (e) {
+      _s.oops(e);
+    } finally {
+      if (mounted) setState(() => saving = false);
+    }
+  }
 
   void _keep() => _s.edit((p) => p.pitch = {for (final k in keys) k: fields[k]!.text}, undoable: false);
 
@@ -337,7 +352,7 @@ class _ShareState extends State<_Share> {
       }
       _keep();
     } catch (e) {
-      _s.say('$e');
+      _s.oops(e);
     } finally {
       if (mounted) setState(() => drafting = false);
     }
@@ -366,7 +381,7 @@ class _ShareState extends State<_Share> {
         ),
       );
     } catch (e) {
-      _s.say('$e');
+      _s.oops(e);
     } finally {
       if (mounted) setState(() => mailing = false);
     }
@@ -376,7 +391,35 @@ class _ShareState extends State<_Share> {
   Widget build(BuildContext context) {
     final t = _s.t;
     return ListView(padding: EdgeInsets.fromLTRB(16, 0, 16, 24), children: [
-      FilledButton.icon(onPressed: () => _sharePicture().catchError((Object e) => _s.say('$e')), icon: Icon(Icons.image_outlined), label: Text(t('shareImage'))),
+      Text(_s.lang == 'ar' ? 'احفظ بصيغة' : 'Save as', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: Theme.of(context).hintColor)),
+      SizedBox(height: 8),
+      Wrap(spacing: 8, runSpacing: 8, children: [
+        for (final (f, label, hint) in [
+          (Format.png, 'PNG', _s.lang == 'ar' ? 'أعلى جودة' : 'Best quality'),
+          (Format.jpg, 'JPG', _s.lang == 'ar' ? 'ملف أصغر' : 'Smaller file'),
+          (Format.pdf, 'PDF', _s.lang == 'ar' ? 'للطباعة والإيميل' : 'Print & email'),
+          (Format.slides, _s.lang == 'ar' ? 'شرائح' : 'Slides', _s.lang == 'ar' ? 'كل الخطوات، PDF عرض' : 'Every step, as a deck'),
+        ])
+          ChoiceChip(
+            label: Text('$label · $hint'),
+            selected: format == f,
+            onSelected: (_) => setState(() => format = f),
+          ),
+      ]),
+      if (format != Format.slides)
+        SwitchListTile(
+          contentPadding: EdgeInsets.zero,
+          title: Text(_s.lang == 'ar' ? 'مع علاماتي والقياسات' : 'With my marks and sizes'),
+          value: withMarks,
+          onChanged: (v) => setState(() => withMarks = v),
+        )
+      else
+        SizedBox(height: 12),
+      FilledButton.icon(
+        onPressed: saving ? null : save,
+        icon: saving ? SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2)) : Icon(Icons.download_rounded),
+        label: Text(saving ? (_s.lang == 'ar' ? 'يجهّز…' : 'Preparing…') : (_s.lang == 'ar' ? 'احفظ أو شارك' : 'Save or share')),
+      ),
       if (lastExploded != null) ...[
         SizedBox(height: 8),
         OutlinedButton.icon(
@@ -396,7 +439,7 @@ class _ShareState extends State<_Share> {
           child: TextField(controller: fields[k], minLines: k == 'title' ? 1 : 2, maxLines: 5, onChanged: (_) => _keep(), decoration: InputDecoration(labelText: t(k), border: OutlineInputBorder())),
         ),
       SizedBox(height: 14),
-      OutlinedButton.icon(onPressed: () => _sharePicture(text: pitchText).catchError((Object e) => _s.say('$e')), icon: Icon(Icons.ios_share_rounded), label: Text(t('sharePitch'))),
+      OutlinedButton.icon(onPressed: () => _sharePicture(text: pitchText).catchError((Object e) => _s.oops(e)), icon: Icon(Icons.ios_share_rounded), label: Text(t('sharePitch'))),
       SizedBox(height: 8),
       OutlinedButton.icon(onPressed: mailing ? null : email, icon: Icon(Icons.mail_outline_rounded), label: Text(t('email'))),
     ]);

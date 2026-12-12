@@ -3,7 +3,7 @@ import { createHmac, timingSafeEqual } from 'node:crypto';
 import path from 'node:path';
 import express, { type NextFunction, type Request, type Response } from 'express';
 import { z } from 'zod';
-import { CheckRequest, CutoutRequest, RecogniseRequest, EmailRequest, Memory, PitchRequest, Plan, Project, RenderRequest, TurnRequest, BRAND } from '../shared/types.ts';
+import { CheckRequest, CustomPart, PartFromPhotoRequest, LocateRequest, CutoutRequest, RecogniseRequest, EmailRequest, Memory, PitchRequest, Plan, Project, RenderRequest, TurnRequest, BRAND } from '../shared/types.ts';
 import { compilePrompt } from './compile.ts';
 import * as store from './store.ts';
 import * as mock from './mock.ts';
@@ -61,8 +61,9 @@ app.post('/api/login', express.json(), async (req, res) => {
   res.status(401).json({ error: 'Wrong password' });
 });
 
-app.get('/api/status', (req, res) => res.json({ mock: MOCK, auth: !!PASSWORD, authed: authed(req), brand: BRAND }));
+app.get('/api/status', (req, res) => res.json({ mock: MOCK, auth: !!PASSWORD, authed: authed(req), brand: BRAND, cloudBackup: store.backedUp }));
 
+app.post('/api/logout', (_req, res) => (res.setHeader('Set-Cookie', 'arm=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0'), res.json({ ok: true })));
 app.use(['/api', '/files'], (req, res, next) => (authed(req) ? next() : res.status(401).json({ error: 'Sign in first' })));
 downloads(app); // /app and /app/Ammarc.apk stay public: the phone app holds no secrets
 
@@ -86,19 +87,43 @@ function spend(kind: 'images' | 'claude') {
 const json = express.json({ limit: '60mb' });
 const body = <T extends z.ZodType>(schema: T, req: Request): z.infer<T> => schema.parse(req.body);
 
+// ---------- Workshop tables ----------
+const slot = (s: string) => (store.WORKSHOP_SLOTS as readonly string[]).includes(s) ? (s as (typeof store.WORKSHOP_SLOTS)[number]) : null;
+app.get('/api/workshop/:slot', (req, res) => {
+  const s = slot(req.params.slot);
+  return s ? res.json(store.getWorkshop(s)) : res.status(404).json({ error: 'No such table' });
+});
+app.put('/api/workshop/:slot', json, async (req, res) => {
+  const s = slot(req.params.slot), at = Number(req.body?.at);
+  if (!s || !Number.isFinite(at)) return res.status(400).json({ error: 'Bad table' });
+  if ((store.getWorkshop(s)?.at ?? 0) > at) return res.json({ ok: true, kept: 'newer' }); // an older device never overwrites newer work
+  await store.putWorkshop(s, req.body);
+  res.json({ ok: true });
+});
+
+// ---------- Backup file (Settings → Backup) ----------
+app.get('/api/backup', async (_req, res) => {
+  const day = new Date().toISOString().slice(0, 10);
+  res.setHeader('Content-Disposition', `attachment; filename="ammarc-backup-${day}.json"`);
+  res.json(await store.exportAll());
+});
+app.post('/api/backup', express.json({ limit: '1gb' }), async (req, res) => {
+  try { res.json(await store.importAll(req.body)); } catch (e) { res.status(400).json({ error: (e as Error).message }); }
+});
+
 // ---------- Files ----------
-app.get('/files/:name', (req, res) => {
-  const p = store.filePath(req.params.name);
+app.get('/files/:name', async (req, res) => {
+  const p = await store.restoreFile(req.params.name);
   if (!p) return res.status(404).end();
   res.setHeader('Cache-Control', 'private, max-age=31536000, immutable');
   res.setHeader('Content-Security-Policy', "default-src 'none'; style-src 'unsafe-inline'"); // an SVG opened directly can't run anything
   // dotfiles: 'allow' because DATA_DIR may sit in a dot-folder; the name itself is already validated by safeId.
   res.sendFile(p, { dotfiles: 'allow' }, (err) => err && !res.headersSent && res.status(404).end());
 });
-app.post('/api/files', json, (req, res) => {
+app.post('/api/files', json, async (req, res) => {
   const { dataUrl } = body(z.object({ dataUrl: z.string().regex(/^data:image\/(png|jpeg|webp);base64,/) }), req);
   const ext = dataUrl.startsWith('data:image/png') ? 'png' : dataUrl.startsWith('data:image/webp') ? 'webp' : 'jpg';
-  res.json({ file: store.saveFile(Buffer.from(dataUrl.slice(dataUrl.indexOf(',') + 1), 'base64'), ext) });
+  res.json({ file: await store.saveFile(Buffer.from(dataUrl.slice(dataUrl.indexOf(',') + 1), 'base64'), ext) });
 });
 
 // ---------- Projects + memory ----------
@@ -107,15 +132,18 @@ app.get('/api/projects/:id', (req, res) => {
   const p = store.getProject(req.params.id);
   return p ? res.json(p) : res.status(404).json({ error: 'Not found' });
 });
-app.put('/api/projects/:id', json, (req, res) => {
+app.put('/api/projects/:id', json, async (req, res) => {
   const p = body(Project, req);
   if (p.id !== req.params.id) return res.status(400).json({ error: 'id mismatch' });
-  store.putProject(p);
+  // A late, older save must never overwrite a newer one (it would drop the newest pictures from the chat).
+  const had = store.getProject(p.id);
+  if (had && had.updatedAt > p.updatedAt) return res.json({ ok: true, stale: true });
+  await store.putProject(p);
   res.json({ ok: true });
 });
 app.get('/api/memory', (_req, res) => res.json(store.getMemory()));
-app.put('/api/memory', json, (req, res) => {
-  store.putMemory(body(Memory, req));
+app.put('/api/memory', json, async (req, res) => {
+  await store.putMemory(body(Memory, req));
   res.json({ ok: true });
 });
 
@@ -140,6 +168,78 @@ app.post('/api/render', rate, json, async (req, res) => {
     send({ type: 'error', message: (e as Error).message });
   }
   res.end();
+});
+
+// ---------- Jobs: long calls the phone can walk away from ----------
+// The phone starts a job and polls it. Switching apps, a call or a dropped connection only pauses the polling;
+// the work carries on here and the result waits (30 minutes) until the phone comes back for it.
+type Job = { state: 'running' | 'done' | 'error'; n: number; partial?: string; result?: unknown; error?: string; at: number };
+const jobs = new Map<string, Job>();
+const JOB_RUNNERS = {
+  turn: (b: unknown) => {
+    const turn = TurnRequest.parse(b);
+    spend('claude');
+    return async () => {
+      const plan = claude ? await claude.planTurn(turn, store.getMemory()) : mock.mockPlan(turn);
+      const saving = plan.rule_suggestion ? store.learnRule(plan.rule_suggestion) : null; // null: nothing new to learn
+      const learned = saving ? await saving.then(() => true, () => false) : false;
+      return { plan, prompt: compilePrompt(plan, turn.scene), learned };
+    };
+  },
+  render: (b: unknown, job: Job) => {
+    const r = RenderRequest.parse(b);
+    spend('images');
+    return async () => {
+      const events = images ? images.render(r.plan, compilePrompt(r.plan, r.scene), r.image, r.mask, r.refs, r.size) : mock.mockRender(r.image);
+      let final: string | undefined;
+      for await (const ev of events) {
+        if (ev.type === 'error') throw new Error(ev.message);
+        if (ev.type === 'partial') (job.partial = ev.b64, job.n++);
+        else final = ev.b64;
+      }
+      if (!final) throw new Error('No image came back.');
+      return { b64: final };
+    };
+  },
+};
+app.post('/api/jobs/:kind', rate, json, (req, res) => {
+  const kind = req.params.kind as keyof typeof JOB_RUNNERS;
+  const id = String(req.body?.id ?? '');
+  if (!(kind in JOB_RUNNERS) || !store.safeId(id)) return res.status(400).json({ error: 'Invalid request' });
+  if (jobs.has(id)) return res.json({ id }); // a retried start (the first one did arrive): same job, not a second bill
+  for (const [k, j] of jobs) if (Date.now() - j.at > 30 * 60_000) jobs.delete(k);
+  const job: Job = { state: 'running', n: 0, at: Date.now() };
+  const run = JOB_RUNNERS[kind](req.body.body, job); // bad input and spend caps answer now, before the job exists
+  jobs.set(id, job);
+  run().then(
+    (r) => Object.assign(job, { state: 'done', result: r, partial: undefined }),
+    (e: Error) => (console.error(`job ${kind}: ${e.message}`), Object.assign(job, { state: 'error', error: e.message, partial: undefined })),
+  );
+  res.json({ id });
+});
+app.get('/api/jobs/:id', (req, res) => {
+  const j = jobs.get(req.params.id);
+  if (!j) return res.status(404).json({ error: 'gone' });
+  const seen = Number(req.query.seen ?? -1);
+  res.json({ state: j.state, n: j.n, partial: j.n > seen ? j.partial : undefined, result: j.result, error: j.error });
+});
+
+// His own Workshop parts. Photo → shapes is one Claude call; saving is separate, after he has seen it.
+app.get('/api/models', (_req, res) => res.json(store.getModels()));
+app.post('/api/models', json, async (req, res) => {
+  await store.putModel(body(CustomPart, req));
+  res.json({ ok: true });
+});
+app.post('/api/part-from-photo', rate, json, async (req, res) => {
+  const r = body(PartFromPhotoRequest, req);
+  spend('claude');
+  res.json(claude ? await claude.partFromPhoto(r.image, r.hint, r.lang) : mock.mockPartFromPhoto(r.hint, r.lang));
+});
+
+app.post('/api/locate', rate, json, async (req, res) => {
+  const l = body(LocateRequest, req);
+  spend('claude');
+  res.json(claude ? await claude.locate(l.image, l.x, l.y, l.lang) : mock.mockLocate(l.x, l.y, l.lang));
 });
 
 app.post('/api/check', rate, json, async (req, res) => {
@@ -179,20 +279,20 @@ app.post('/api/recognise', rate, json, async (req, res) => {
 app.get('/api/catalog', (_req, res) => res.json({ categories: CATEGORIES, items: ITEMS }));
 
 app.get('/api/parts',(_req, res) => res.json(store.getParts()));
-app.post('/api/parts', json, (req, res) => {
-  store.addPart(body(z.object({ file: z.string(), name: z.string().min(1).max(60) }), req));
+app.post('/api/parts', json, async (req, res) => {
+  await store.addPart(body(z.object({ file: z.string(), name: z.string().min(1).max(60) }), req));
   res.json({ ok: true });
 });
-app.delete('/api/parts/:file', (req, res) => {
-  store.removePart(req.params.file);
+app.delete('/api/parts/:file', async (req, res) => {
+  await store.removePart(req.params.file);
   res.json({ ok: true });
 });
 app.post('/api/part', rate, json, async (req, res) => {
   const { plan } = body(z.object({ plan: Plan }), req);
   spend('images');
   const name = (plan.part_name || plan.items[0]?.what || 'Part').slice(0, 60);
-  const file = images ? store.saveFile(await images.makePart(plan), 'png') : store.saveFile(Buffer.from(mock.mockPartSvg(name)), 'svg');
-  store.addPart({ file, name });
+  const file = images ? await store.saveFile(await images.makePart(plan), 'png') : await store.saveFile(Buffer.from(mock.mockPartSvg(name)), 'svg');
+  await store.addPart({ file, name });
   res.json({ file, name });
 });
 
@@ -236,6 +336,12 @@ app.use((err: Error, _req: Request, res: Response, _next: NextFunction) => {
   if (status === 500) console.error(err.message);
   if (!res.headersSent) res.status(status).json({ error: status === 400 ? 'Invalid request' : err.message });
 });
+
+if (store.backedUp) {
+  console.log(`Backup: restored ${await store.restore()} project files from Supabase`);
+  setInterval(store.ping, 24 * 3600 * 1000).unref();
+}
+else if (process.env.RENDER) console.error('No SUPABASE_URL / SUPABASE_SERVICE_KEY: pictures and projects are lost on every restart.');
 
 app.listen(PORT, HOST, () => {
   console.log(`${BRAND.name} on http://localhost:${PORT}${MOCK ? '  (demo mode: no API keys)' : ''}`);

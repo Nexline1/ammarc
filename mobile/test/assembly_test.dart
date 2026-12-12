@@ -72,4 +72,29 @@ void main() {
     expect(a.check(End(hoist.uid, 'top'), End(trolley.uid, 'eye')).ok, isTrue); // the right way
     expect(a.check(End(door.uid, 'frame'), End(duct.uid, 'side')).ok, isTrue);
   });
+
+  test('new parts join: a pipe off a tee branch, a blind flange closing a ball valve', () {
+    final a = Assembly();
+    final tee = a.add('pipe-tee', const V3(0, 0, 0));
+    final pipe = a.add('pipe-straight', const V3(300, 0, 300));
+    final v = a.join(End(pipe.uid, 'a'), End(tee.uid, 'branch')); // the pipe turns a quarter to meet the side branch
+    expect(v.ok, isTrue);
+    expect(near(pipe.worldPos(pipe.port('a')), tee.worldPos(tee.port('branch'))), isTrue);
+    final valve = a.add('ball-valve', const V3(-300, 0, 0));
+    final blind = a.add('blind-flange', const V3(-500, 0, 0));
+    expect(a.join(End(blind.uid, 'face'), End(valve.uid, 'a')).ok, isTrue);
+    expect(a.join(End(valve.uid, 'b'), End(pipe.uid, 'b')).ok, isFalse); // a valve flange won't take a plain pipe end
+  });
+
+  test('a sling hangs between the hoist and the tank; a stair hangs off a grating edge', () {
+    final a = Assembly();
+    final hoist = a.add('chain-hoist', const V3(0, 300, 0));
+    final sling = a.add('wire-sling', const V3(200, 200, 0));
+    final tank = a.add('steel-tank', const V3(-400, 0, 0));
+    expect(a.join(End(sling.uid, 'top'), End(hoist.uid, 'load')).ok, isTrue);
+    expect(a.join(End(tank.uid, 'lug1'), End(sling.uid, 'load')).ok, isTrue);
+    final deck = a.add('grating-panel', const V3(0, 300, 600));
+    final stair = a.add('stair-flight', const V3(300, 0, 600));
+    expect(a.join(End(stair.uid, 'top'), End(deck.uid, 's')).ok, isTrue);
+  });
 }

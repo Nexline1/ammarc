@@ -66,6 +66,11 @@ String _noun(String partId) => const {
       'pipe-elbow-90': 'elbow',
       'flange-pair': 'flange',
       'gate-valve': 'valve',
+      'ball-valve': 'valve',
+      'pipe-tee': 'tee',
+      'blind-flange': 'blind flange',
+      'pipe-short': 'pipe',
+      'check-valve': 'valve',
       'steel-tank': 'tank nozzle',
       'duct-straight': 'duct',
       'duct-elbow': 'duct elbow',
@@ -193,21 +198,35 @@ class Assembly {
 
   Map<String, Object> toJson() => {
         'next': _next,
-        'parts': [for (final p in parts.values) p.toJson()],
-        'joins': [for (final j in joins) [j.a.uid, j.a.port, j.b.uid, j.b.port]],
+        'parts': [for (final p in parts.values) p.toJson(), ..._unknown],
+        'joins': [for (final j in joins) [j.a.uid, j.a.port, j.b.uid, j.b.port], ..._unknownJoins],
       };
+
+  final _unknown = <Map<String, dynamic>>[], _unknownJoins = <List<String>>[];
 
   void loadJson(Map<String, dynamic> j) {
     parts.clear();
     joins.clear();
+    _unknown.clear();
+    _unknownJoins.clear();
     _next = j['next'] as int;
     for (final p in j['parts'] as List) {
-      final pl = Placed.fromJson(p as Map<String, dynamic>);
+      final m = p as Map<String, dynamic>;
+      // A saved part this phone doesn't have (yet): kept as it was and saved back untouched, never dropped.
+      if (!partsById.containsKey(m['part'])) {
+        _unknown.add(m);
+        continue;
+      }
+      final pl = Placed.fromJson(m);
       parts[pl.uid] = pl;
     }
     for (final x in j['joins'] as List) {
       final l = (x as List).cast<String>();
-      joins.add(Join(End(l[0], l[1]), End(l[2], l[3])));
+      if (parts.containsKey(l[0]) && parts.containsKey(l[2])) {
+        joins.add(Join(End(l[0], l[1]), End(l[2], l[3])));
+      } else if (_unknown.any((u) => u['uid'] == l[0] || u['uid'] == l[2])) {
+        _unknownJoins.add(l);
+      }
     }
   }
 }
@@ -256,7 +275,10 @@ String? _pairRule(Placed pa, Port a, Placed pb, Port b) {
       if (ta == PortType.hook) {
         String k(Placed p, Port port) => '${p.partId}.${port.id}';
         final s = {k(pa, a), k(pb, b)};
-        final ok = (s.contains('chain-hoist.top') && s.contains('beam-trolley.eye')) || (s.contains('chain-hoist.load') && s.any((x) => x.startsWith('steel-tank.lug')));
+        final lug = s.any((x) => x.startsWith('steel-tank.lug'));
+        final ok = (s.contains('chain-hoist.top') && s.contains('beam-trolley.eye')) ||
+            (s.contains('chain-hoist.load') && (lug || s.contains('wire-sling.top'))) ||
+            (s.contains('wire-sling.load') && lug);
         return ok ? null : reasonK;
       }
       return null;
@@ -269,6 +291,15 @@ const partMaterial = {
   'pipe-elbow-90': 'galvanised steel 90° elbow',
   'flange-pair': 'steel flange pair (PN16), bolted',
   'gate-valve': 'cast-steel gate valve with handwheel',
+  'ball-valve': 'steel flanged ball valve with a yellow quarter-turn lever',
+  'pipe-tee': 'galvanised steel equal tee',
+  'blind-flange': 'steel blind flange (PN16), bolted',
+  'pipe-short': 'short galvanised steel pipe',
+  'check-valve': 'dark steel flanged swing check valve with a yellow flow arrow',
+  'duct-tee': 'galvanised sheet-steel duct tee',
+  'duct-fan': 'inline duct fan with a blue motor',
+  'stair-flight': 'galvanised steel stair flight with grating treads and yellow stringers',
+  'wire-sling': 'steel wire rope sling with a red shackle',
   'duct-straight': 'galvanised sheet-steel duct',
   'duct-elbow': 'galvanised sheet-steel duct elbow',
   'inspection-door': 'galvanised steel inspection door with a small glass window',

@@ -1,7 +1,7 @@
 name: mobile
 on:
   push:
-    paths: ['mobile/**', '.github/workflows/mobile.yml', 'src/**']
+    paths: ['mobile/**', '.github/workflows/mobile.yml', 'src/**', 'server/**', 'shared/**']
   workflow_dispatch:
     inputs:
       url:
@@ -61,7 +61,7 @@ jobs:
         run: |
           npm ci
           npm run build
-          MOCK=1 PORT=5180 nohup npx tsx server/index.ts > server.log 2>&1 &
+          MOCK=1 MOCK_RENDER_MS=8000 PORT=5180 nohup npx tsx server/index.ts > server.log 2>&1 &   # slow renders: the test leaves the app mid-picture
           for i in $(seq 60); do curl -sf http://localhost:5180/api/status && break; sleep 1; done
       - name: Enable KVM
         run: |

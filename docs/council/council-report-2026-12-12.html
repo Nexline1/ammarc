@@ -1,0 +1,55 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Council: what Ammarc should improve next</title>
+<style>
+body{font:16px/1.55 system-ui,-apple-system,"Segoe UI",sans-serif;color:#23211d;background:#fff;max-width:820px;margin:40px auto;padding:0 20px}
+h1{font-size:26px;letter-spacing:-.01em;margin:0 0 6px}h2{font-size:18px;margin:28px 0 8px}
+.q{color:#6b655a;margin-bottom:24px}.v{border:1px solid #e6dfd2;border-radius:14px;padding:18px 22px;background:#fbf8f2}
+.first{border-left:4px solid #c8632b;padding:10px 16px;background:#fff6ef;border-radius:8px;margin-top:14px}
+table{border-collapse:collapse;width:100%;font-size:14px;margin-top:8px}td,th{border:1px solid #eee;padding:6px 8px;text-align:center}th{background:#f6f3ec}
+td.y{background:#e7f5ea}td.n{background:#fbeaea}td.m{background:#fff6dc}
+details{border:1px solid #eee;border-radius:10px;padding:10px 14px;margin:8px 0}summary{cursor:pointer;font-weight:600}
+footer{color:#8a8376;font-size:13px;margin:36px 0}
+</style></head><body>
+<h1>What should Ammarc improve next?</h1>
+<p class="q">Design, layout, friction and value, for one user: Ammar, a smelter engineer who pitches safety fixes to his boss. Five advisors, anonymous peer review, then a verdict.</p>
+
+<div class="v">
+<h2 style="margin-top:0">Verdict</h2>
+<p><b>Agreed by all five:</b> confirm before spending a render, using one plain sentence and the target outlined, with no render cost. Do in code what the image model can't: the app draws "+5 cm" itself, and see-through comes from blending the rendered part over the original. Losing work to the disk wipe kills trust, so set up Supabase. Make getting back from a miss cheap.</p>
+<p><b>Clashes, resolved:</b></p>
+<ul>
+<li>Confirm every edit, or keep taps low? Confirm while trust is built, and whenever a size, see-through or target is at stake. Skip it when the plan is confident.</li>
+<li>Three variants, or the cost? One render plus a retry.</li>
+<li>Cut the Workshop? No. You want it as his art place, and that outranks the advisors.</li>
+</ul>
+<p><b>Blind spots the reviews caught:</b></p>
+<ul>
+<li>Put "illustrative, not an engineered design" on everything that reaches the boss.</li>
+<li>Ask him for one reference size so "5 cm" can be computed.</li>
+<li>Sit with Ammar for 30 minutes with his real photos.</li>
+<li>Plant photos may be sensitive.</li>
+</ul>
+<div class="first"><b>First thing:</b> the "I'll: … Go?" card with the target outlined, before rendering.</div>
+</div>
+
+<h2>Who aligned</h2>
+<table><tr><th></th><th>Confirm before render</th><th>Size/see-through in code</th><th>Fix storage first</th><th>Cut extras</th><th>Grow scope</th></tr>
+<tr><td>Contrarian</td><td class="y">every edit</td><td class="y">yes</td><td class="y">day 1</td><td class="y">yes</td><td class="n">no</td></tr>
+<tr><td>First Principles</td><td class="y">first 2 weeks</td><td class="y">yes</td><td class="m">#3</td><td class="y">yes</td><td class="n">no</td></tr>
+<tr><td>Expansionist</td><td class="y">yes</td><td class="y">yes</td><td class="m">#6</td><td class="n">no</td><td class="y">pitch pack, boss board</td></tr>
+<tr><td>Outsider</td><td class="y">yes</td><td class="y">yes</td><td class="y">first</td><td class="y">fewer tools</td><td class="n">no</td></tr>
+<tr><td>Executor</td><td class="y">yes</td><td class="y">yes (router)</td><td class="m">#5</td><td class="y">yes</td><td class="n">no</td></tr></table>
+
+<details><summary>Contrarian</summary><p>The core promise is wrong: precise intent hits a generative model. Make the plan card plus thumbnail the default for every edit. Use a hard refusal list with real alternatives (a "+5 cm" overlay, opacity in code). Show before/after plus 3 variants. Fix the wipe on day 1. Hide the extras until 80% of results are accepted. Log accept, retry and abandon. Failure mode: features grow, the hit rate stays at about 50%, and he goes back to Paint.</p></details>
+<details><summary>First Principles</summary><p>The product is a picture his boss believes. Show the plan before rendering, as the default for 2 weeks. Turn units into a handle with an app-drawn label, so the code does the geometry. Make failure cheap: "Not this", and an undo that survives the wipe. Add preset chips. Hide the extras. Log misses.</p></details>
+<details><summary>Expansionist</summary><p>It's a get-the-idea-approved machine. Add a before/after slider with a "what changed" caption, plan preview, and dimensions as annotation. Build a one-tap pitch pack (risk fixed, cost/effort). Add a mic and verb chips. Persist storage. Upside: a shared board where the boss approves ideas across the plant.</p></details>
+<details><summary>Outsider</summary><p>Every reported problem is the same one: his words and the picture don't match, and nothing tells him why. Show the plan with Yes/Change. Add a "Not what I asked" button with three reasons. Draw dimension arrows instead of numbers. Add Gulf Arabic phrase chips tested on his real sentences. Fix the wipe first. Cut the toolbar to Select plus a sentence.</p></details>
+<details><summary>Executor</summary><p>An "I understood" card (1 day). An intent router in code: the cm overlay, see-through by alpha-blend, and one question for wider/narrower (1–2 days). Variants. Before/after as the default result. Persist storage. Log failures as a regression set. Cut new parts and formats until these land.</p></details>
+<details><summary>Peer review highlights</summary><ul>
+<li>Strongest: B, the Outsider (twice); E, First Principles (twice); A, the Executor (once).</li>
+<li>Biggest blind spot: D, the Expansionist (4 of 5 reviewers). It grows scope while the hit rate is poor.</li>
+<li>Missed by all five: cost and latency per render; a preview that costs no render; a watermark; asking for one reference size; watching Ammar use it; privacy; skipping the confirm when confident.</li>
+</ul></details>
+<footer>LLM Council · 2026-12-12 · Ammarc (armature/) · full transcript: council-transcript-2026-12-12.md</footer>
+</body></html>

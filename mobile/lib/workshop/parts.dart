@@ -41,14 +41,15 @@ class Port {
 }
 
 class PartDef {
-  const PartDef({required this.id, required this.en, required this.ar, required this.family, required this.sizes, required this.label, required this.build, required this.ports});
+  const PartDef({required this.id, required this.en, required this.ar, required this.family, required this.sizes, required this.label, required this.build, required this.ports, this.first});
   final String id, en, ar;
   final Family family;
   final List<String> sizes; // the sizes he can pick; the first is the default... see [defaultSize]
   final String Function(String size) label; // "DN100 · 200 cm"
   final Mesh Function(String size) build;
   final List<Port> Function(String size) ports;
-  String get defaultSize => sizes.contains('DN100') ? 'DN100' : sizes.first;
+  final String? first; // his own parts: the size seen in the photo
+  String get defaultSize => first ?? (sizes.contains('DN100') ? 'DN100' : sizes.first);
 }
 
 // ---------- pipe size tables (ISO 4200, EN 1092-1 PN16, EN 558 series 14) ----------
@@ -59,6 +60,7 @@ double flangeOd(String dn) => const {'DN50': 16.5, 'DN100': 22.0, 'DN150': 28.5}
 double flangeLen(String dn) => const {'DN50': 9.0, 'DN100': 11.0, 'DN150': 12.0}[dn]!;
 double valveF(String dn) => const {'DN50': 15.0, 'DN100': 19.0, 'DN150': 21.0}[dn]!;
 double valveH(String dn) => const {'DN50': 32.0, 'DN100': 45.0, 'DN150': 58.0}[dn]!;
+double teeC(String dn) => const {'DN50': 6.4, 'DN100': 10.5, 'DN150': 14.3}[dn]!; // ASME B16.9 centre to end
 double wheelD(String dn) => const {'DN50': 16.0, 'DN100': 25.0, 'DN150': 32.0}[dn]!;
 int boltCount(String dn) => dn == 'DN50' ? 4 : 8;
 
@@ -315,9 +317,145 @@ final parts = <PartDef>[
       const Port('nozzle', PortType.flangeFace, 'DN100', V3(112, 60, 0), _px),
     ],
   ),
+  // 15 ── equal tee (the branch leaves sideways, +z)
+  PartDef(
+    id: 'pipe-tee', en: 'Pipe tee', ar: 'تي أنبوب', family: Family.pipework, sizes: _dn,
+    label: (dn) => '$dn · equal tee',
+    build: (dn) {
+      final c = teeC(dn), r = od(dn) / 2;
+      return Mesh([
+        ...cylinder(V3(-c, 0, 0), V3(c, 0, 0), r, galvanised, sides: 16),
+        ...cylinder(V3(0, 0, r * 0.6), V3(0, 0, c), r, galvanised, sides: 16, caps: false),
+        ...cylinder(V3(0, 0, c - 0.01), V3(0, 0, c), r, galvanised, sides: 16).skip(17),
+      ]);
+    },
+    ports: (dn) => [
+      Port('a', PortType.pipeEnd, dn, V3(-teeC(dn), 0, 0), _nx),
+      Port('b', PortType.pipeEnd, dn, V3(teeC(dn), 0, 0), _px),
+      Port('branch', PortType.pipeEnd, dn, V3(0, 0, teeC(dn)), _pz),
+    ],
+  ),
+  // 16 ── ball valve (quarter-turn lever)
+  PartDef(
+    id: 'ball-valve', en: 'Ball valve', ar: 'محبس كروي', family: Family.pipework, sizes: _dn,
+    label: (dn) => '$dn · quarter-turn lever',
+    build: (dn) {
+      final f = valveF(dn) / 2, r = od(dn) / 2;
+      final half = [...flangeDisc(f - 2.0, f, dn, galvanised, bolts: false)];
+      return Mesh([
+        ..._mirrorFaces(half),
+        ...half,
+        ...cylinder(V3(-f + 2, 0, 0), V3(f - 2, 0, 0), r * 1.15, galvanised, sides: 16),
+        ...cylinder(V3(-r * 0.9, 0, 0), V3(r * 0.9, 0, 0), r * 1.6, tone(galvanised, -0.04), sides: 18), // the ball housing
+        ...cylinder(V3(0, r * 1.5, 0), V3(0, r * 2.4, 0), 1.3, copper, sides: 8), // stem
+        ...box(V3(f * 0.9, r * 2.5, 0), V3(f * 2.6, 1.2, 3.2), safetyYellow), // lever, along the pipe = open
+      ]);
+    },
+    ports: (dn) => [Port('a', PortType.flangeFace, dn, V3(-valveF(dn) / 2, 0, 0), _nx), Port('b', PortType.flangeFace, dn, V3(valveF(dn) / 2, 0, 0), _px)],
+  ),
+  // 17 ── blind flange (closes a line)
+  PartDef(
+    id: 'blind-flange', en: 'Blind flange', ar: 'فلنجة عمياء', family: Family.pipework, sizes: _dn,
+    label: (dn) => '$dn · PN16 · closes the line',
+    build: (dn) => Mesh(flangeDisc(0, 2.4, dn, galvanised)),
+    ports: (dn) => [Port('face', PortType.flangeFace, dn, const V3(0, 0, 0), _nx)],
+  ),
+  // 18 ── short pipe
+  PartDef(
+    id: 'pipe-short', en: 'Short pipe', ar: 'أنبوب قصير', family: Family.pipework, sizes: _dn,
+    label: (dn) => '$dn · 50 cm',
+    build: (dn) => Mesh(tube(const V3(-25, 0, 0), const V3(25, 0, 0), od(dn) / 2, galvanised)),
+    ports: (dn) => [Port('a', PortType.pipeEnd, dn, const V3(-25, 0, 0), _nx), Port('b', PortType.pipeEnd, dn, const V3(25, 0, 0), _px)],
+  ),
+  // 19 ── swing check valve (flow one way: the cap's arrow)
+  PartDef(
+    id: 'check-valve', en: 'Check valve', ar: 'محبس عدم رجوع', family: Family.pipework, sizes: _dn,
+    label: (dn) => '$dn · swing check · one way',
+    build: (dn) {
+      final f = valveF(dn) / 2, r = od(dn) / 2;
+      final body = tone(galvanised, -0.18);
+      final half = [...flangeDisc(f - 2.0, f, dn, body, bolts: false)];
+      return Mesh([
+        ..._mirrorFaces(half),
+        ...half,
+        ...cylinder(V3(-f + 2, 0, 0), V3(f - 2, 0, 0), r * 1.3, body, sides: 16),
+        ...box(V3(0, r * 1.35, 0), V3(f * 1.3, r * 0.9, r * 2.0), body), // the cover over the swinging disc
+        ...box(V3(0, r * 1.85, 0), V3(f * 0.9, 0.6, 1.2), safetyYellow), // flow arrow on the cover
+        ...box(V3(f * 0.45, r * 1.85, 0), V3(1.6, 0.6, 3.2), safetyYellow),
+      ]);
+    },
+    ports: (dn) => [Port('a', PortType.flangeFace, dn, V3(-valveF(dn) / 2, 0, 0), _nx), Port('b', PortType.flangeFace, dn, V3(valveF(dn) / 2, 0, 0), _px)],
+  ),
+  // 20 ── duct tee (branch off the side, +z)
+  PartDef(
+    id: 'duct-tee', en: 'Duct tee', ar: 'تي دكت', family: Family.ductwork, sizes: const ['600x600'],
+    label: (_) => '60 × 60 · side branch',
+    build: (_) => Mesh([
+      ...bar(const V3(0, 0, 0), const V3(114, 60, 60), aluminium, slice: 60),
+      ...box(const V3(0, 0, 44), const V3(60, 60, 28), aluminium),
+      ...box(const V3(-58.5, 0, 0), const V3(3, 66, 66), tone(aluminium, -0.06)),
+      ...box(const V3(58.5, 0, 0), const V3(3, 66, 66), tone(aluminium, -0.06)),
+      ...box(const V3(0, 0, 58.5), const V3(66, 66, 3), tone(aluminium, -0.06)),
+      Face([const V3(-60.01, -28, 28), const V3(-60.01, -28, -28), const V3(-60.01, 28, -28), const V3(-60.01, 28, 28)], ductInside, normal: _nx),
+      Face([const V3(60.01, -28, -28), const V3(60.01, -28, 28), const V3(60.01, 28, 28), const V3(60.01, 28, -28)], ductInside, normal: _px),
+      Face([const V3(-28, -28, 60.01), const V3(28, -28, 60.01), const V3(28, 28, 60.01), const V3(-28, 28, 60.01)], ductInside, normal: _pz),
+    ]),
+    ports: (_) => [
+      const Port('a', PortType.ductOpening, '600x600', V3(-60, 0, 0), _nx),
+      const Port('b', PortType.ductOpening, '600x600', V3(60, 0, 0), _px),
+      const Port('branch', PortType.ductOpening, '600x600', V3(0, 0, 60), _pz),
+    ],
+  ),
+  // 21 ── inline duct fan
+  PartDef(
+    id: 'duct-fan', en: 'Inline fan', ar: 'مروحة دكت', family: Family.ductwork, sizes: const ['600x600'],
+    label: (_) => '60 × 60 · 70 cm · 3 kW',
+    build: (_) => Mesh([
+      ...box(const V3(0, 0, 0), const V3(64, 68, 68), tone(galvanised, -0.05)), // casing
+      ...box(const V3(-33.5, 0, 0), const V3(3, 66, 66), tone(aluminium, -0.06)),
+      ...box(const V3(33.5, 0, 0), const V3(3, 66, 66), tone(aluminium, -0.06)),
+      ...cylinder(const V3(0, 34, 0), const V3(0, 56, 0), 13, const Color(0xFF2F6FA8), sides: 18), // motor
+      ...cylinder(const V3(0, 56, 0), const V3(0, 58, 0), 10, tone(galvanised, -0.2), sides: 18), // fan cowl
+      ...box(const V3(0, 34.5, 22), const V3(14, 1, 10), safetyYellow), // terminal box
+      Face([const V3(-35.01, -28, 28), const V3(-35.01, -28, -28), const V3(-35.01, 28, -28), const V3(-35.01, 28, 28)], ductInside, normal: _nx),
+      Face([const V3(35.01, -28, -28), const V3(35.01, -28, 28), const V3(35.01, 28, 28), const V3(35.01, 28, -28)], ductInside, normal: _px),
+    ]),
+    ports: (_) => [const Port('a', PortType.ductOpening, '600x600', V3(-35, 0, 0), _nx), const Port('b', PortType.ductOpening, '600x600', V3(35, 0, 0), _px)],
+  ),
+  // 22 ── stair flight (hangs off a platform edge like the ladder; walks down towards +z)
+  PartDef(
+    id: 'stair-flight', en: 'Stair flight', ar: 'درج', family: Family.platform, sizes: const ['80'],
+    label: (_) => '300 cm rise · 15 steps · 80 wide',
+    build: (_) => Mesh([
+      for (var i = 1; i <= 15; i++) ...[
+        ...box(V3(0, 301.5 - 20.0 * i, 20.0 * i - 10), const V3(80, 3, 22), galvanised, topLines: [
+          for (var k = 1; k < 8; k++) (V3(-40, 303.0 - 20.0 * i, 20.0 * i - 21 + k * 22 / 8), V3(40, 303.0 - 20.0 * i, 20.0 * i - 21 + k * 22 / 8)),
+        ]), // grating tread
+        for (final x in [-41.5, 41.5]) ...box(V3(x, 300 - 20.0 * i - 4, 20.0 * i - 10), const V3(3, 26, 22), safetyYellow), // stepped stringer
+      ],
+    ]),
+    ports: (_) => [const Port('top', PortType.ladderTop, '80', V3(0, 300, 0), _nz)],
+  ),
+  // 23 ── wire rope sling with shackle (hangs between a hoist and a load)
+  PartDef(
+    id: 'wire-sling', en: 'Wire sling', ar: 'سلنج سلك', family: Family.lifting, sizes: const ['1t'],
+    label: (_) => '1 t · 100 cm · with shackle',
+    build: (_) => Mesh([
+      ...ring(const V3(0, -5, 0), _pz, 4.5, 0.9, galvanised, segs: 14, sides: 5), // top eye
+      for (final x in [-0.9, 0.9]) ...tube(V3(x, -9, 0), V3(x, -88, 0), 0.8, tone(galvanised, -0.1), slice: 20, sides: 6), // the rope
+      ...cylinder(const V3(0, -88, 0), const V3(0, -92, 0), 2.2, tone(galvanised, -0.15), sides: 8), // ferrule
+      ...ring(const V3(0, -96, 0), _px, 3.6, 1.1, fireRed, segs: 14, sides: 5, from: -0.15 * math.pi, to: 1.15 * math.pi), // shackle bow
+      ...cylinder(const V3(-4.5, -96, 0), const V3(4.5, -96, 0), 0.9, galvanised, sides: 6), // pin
+    ]),
+    ports: (_) => [const Port('top', PortType.hook, '1t', V3(0, 0, 0), _py), const Port('load', PortType.hook, '1t', V3(0, -100, 0), _ny)],
+  ),
 ];
 
-PartDef partById(String id) => parts.firstWhere((p) => p.id == id);
+final partsById = {for (final p in parts) p.id: p};
+/// An id this phone doesn't know yet (his own part, still loading) draws as a plain grey box instead of crashing.
+PartDef partById(String id) => partsById[id] ?? PartDef(
+      id: id, en: 'Part', ar: 'قطعة', family: Family.pipework, sizes: const ['as built'], label: (_) => '',
+      build: (_) => Mesh(box(const V3(0, 20, 0), const V3(40, 40, 40), galvanised)), ports: (_) => const []);
 
 /// Ports drawn as rings for checking and for snapping: colour by state.
 const portIdle = Color(0xFF16191D), portOk = Color(0xFF1FA85A), portBad = Color(0xFFD63B2F);

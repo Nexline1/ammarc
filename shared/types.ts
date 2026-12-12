@@ -29,7 +29,7 @@ export type SceneElement = z.infer<typeof SceneElement>;
 const Pt = z.tuple([z.number(), z.number()]);
 export const Mark = z.object({
   uid: z.string(),
-  type: z.enum(['pen', 'point', 'arrow', 'dimension', 'text']),
+  type: z.enum(['pen', 'point', 'arrow', 'dimension', 'text', 'erase']), // erase: eraser strokes over what he wants gone
   points: z.array(Pt), // pen: path; point: [p]; arrow/dimension: [from, to]; text: [anchor]
   text: z.string().optional(), // dimension value ("90 cm") or note text
   width: z.number().positive().optional(), // pen only: a brush stroke this thick (image px) paints an area, instead of a circle around it
@@ -66,6 +66,15 @@ export const Plan = z.object({
   reply: z.string().describe('1–2 short sentences to him, in his language'),
   rule_suggestion: z.string().describe('a reusable rule when he corrected a previous result, else ""'),
   part_name: z.string().describe('for make_part: the part to create, else ""'),
+  see_through: z.number().min(0).max(0.9).default(0)
+    .describe('0 normally. For a see-through / transparent / glass-like object he wants to see behind: 0.35–0.6 (how much of what is behind shows). Describe the object as solid in change; the app blends it over the photo.'),
+  see_through_existing: z.boolean().default(false)
+    .describe('true when the see-through object is ALREADY in the photo: then change removes it and shows what is behind it (the hole, the pipe), and the app keeps part of the object on top.'),
+  confirm: z.boolean().default(false)
+    .describe('true when getting it wrong would waste a render: a size or gap, see-through, a target that is not obvious, or a big change to the whole picture. The app then shows your reply with Go / Change before drawing.'),
+  remove_boxes: z.array(z.object({ x0: z.number(), y0: z.number(), x1: z.number(), y1: z.number() }))
+    .default([]) // the 1.5.0 Android app sends plans without it
+    .describe('for each existing object the change is about (pointed at, circled, erased, or named): a box around the WHOLE object in % of the image (0–100), including the parts his marks missed (and its shadow when removing); [] for whole-image changes or a new object in empty space'),
 });
 export type Plan = z.infer<typeof Plan>;
 
@@ -105,6 +114,56 @@ export const RenderRequest = z.object({
 });
 export type RenderRequest = z.infer<typeof RenderRequest>;
 
+// Select tool: the object under his tap.
+// ---------- His own Workshop part, from a photo ----------
+// Claude reads the photo as a few simple shapes (the Workshop's own drawing style) plus the pipe connections;
+// the app builds it like any built-in part, so elbows, valves and flanges snap to it.
+const Colour = z.enum(['grey', 'aluminium', 'blue', 'green', 'yellow', 'orange', 'red', 'black', 'copper', 'white']);
+const Num = z.number().min(-1000).max(1000);
+export const Shape = z.object({
+  shape: z.enum(['box', 'cylinder']),
+  axis: z.enum(['x', 'y', 'z']).default('y').describe('cylinder only: the direction its length runs (y = upright)'),
+  at: z.array(Num).length(3).describe('centre [x, y, z] in cm; y is up, the floor is y = 0, the part is centred on x = 0, z = 0'),
+  size: z.array(z.number().min(0).max(2000)).length(3).describe('box: [width x, height y, depth z] cm. cylinder: [diameter, length, 0]'),
+  colour: Colour,
+});
+export const Nozzle = z.object({
+  side: z.enum(['left', 'right', 'front', 'back']).describe('left = -x, right = +x, front = +z, back = -z'),
+  across: z.number().min(0).max(1).describe('where along that face, 0 = one end, 1 = the other'),
+  up: z.number().min(0).max(1).describe('height on the face, 0 = bottom, 1 = top'),
+  dn: z.enum(['DN50', 'DN100', 'DN150']),
+});
+export const CustomPart = z.object({
+  id: z.string().regex(/^my-[a-z0-9-]{4,40}$/),
+  en: z.string().min(1).max(40),
+  ar: z.string().min(1).max(40),
+  w: z.number().min(5).max(2000), h: z.number().min(5).max(2000), d: z.number().min(5).max(2000),
+  shapes: z.array(Shape).min(1).max(24),
+  nozzles: z.array(Nozzle).max(6),
+  hidden: z.boolean().default(false),
+  at: z.number().default(0),
+});
+export type CustomPart = z.infer<typeof CustomPart>;
+export const PartFromPhoto = z.object({
+  can_make: z.boolean().describe('false when the photo has no single clear machine or part to model'),
+  reply: z.string().describe('one short sentence to him: what you made, or why you cannot'),
+  en: z.string().max(40), ar: z.string().max(40),
+  w: z.number().min(5).max(2000), h: z.number().min(5).max(2000), d: z.number().min(5).max(2000),
+  shapes: z.array(Shape).max(24),
+  nozzles: z.array(Nozzle).max(6),
+});
+export type PartFromPhoto = z.infer<typeof PartFromPhoto>;
+export const PartFromPhotoRequest = z.object({ image: DataUrl, hint: z.string().max(120).default(''), lang: Lang });
+
+export const LocateRequest = z.object({ image: DataUrl, x: z.number().min(0).max(100), y: z.number().min(0).max(100), lang: Lang });
+export const Located = z.object({
+  found: z.boolean().describe('false when the tap is on empty floor, wall or sky with no distinct object'),
+  name: z.string().describe('2–4 words in his language naming the object, e.g. "yellow gate valve"'),
+  x0: z.number(), y0: z.number(), x1: z.number(), y1: z.number(),
+  outline: z.array(z.array(z.number()).length(2)).max(80).default([])
+    .describe("the object's own outline as [x, y] points in % of the image, in order round its edge, 12–60 points: tight on its visible edge, following its shape (a pipe is a thin band along the pipe, an elbow follows the bend). Nothing behind or beside it inside."),
+});
+export type Located = z.infer<typeof Located>;
 export const CheckRequest = z.object({ sentence: z.string().max(2000), plan: Plan, before: DataUrl, after: DataUrl, lang: Lang });
 export const PitchRequest = z.object({ lang: Lang, history: z.array(ChatLine).max(20), before: DataUrl.nullable(), after: DataUrl.nullable() });
 export const Email = z.object({ subject: z.string(), body: z.string() });
@@ -147,6 +206,7 @@ export const Message = z.object({
   rule: z.string().optional(),
   fix: z.string().optional(),
   version: z.string().optional(), // the picture this message shows (the phone app's chat view)
+  peek: z.string().optional(), // a picture file shown with a question ("This one?"), not a version of his idea
 });
 export type Message = z.infer<typeof Message>;
 export const Project = z.object({

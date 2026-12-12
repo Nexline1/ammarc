@@ -3,23 +3,30 @@
 // reason). One finger on empty paper turns the scene; two fingers zoom and pan. Motion follows Apple's
 // fluid-interface rules: 1:1 tracking from the grab point, critically damped springs that start from the
 // current value, momentum projected to the nearest view, a haptic tick on the same frame as the snap.
+import 'dart:async';
 import 'dart:convert';
 import 'dart:math' as math;
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
+import 'package:flutter/gestures.dart' show PointerSignalEvent, PointerScrollEvent, PointerScaleEvent;
 import 'package:flutter/material.dart';
 import 'package:flutter/physics.dart';
 import 'package:flutter/services.dart';
+import 'package:image_picker/image_picker.dart';
 import 'package:share_plus/share_plus.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
+import '../api.dart';
 import '../brand.dart' as brand;
 import '../chat.dart' show ChatHome;
 import 'assembly.dart';
 import 'builds.dart';
 import 'gallery.dart' show PartPainter;
 import 'iso.dart';
+import 'my_parts.dart';
 import 'parts.dart';
+import '../raster.dart' show decode, forClaude;
 
 const _ink = outlineInk;
 
@@ -42,6 +49,10 @@ class WorkshopResult {
 }
 
 enum _Gesture { none, part, turn, zoom }
+
+/// The pan that keeps the stage point [at] where it is while the scale goes from [s0] to [s1]
+/// ([base] is the stage's origin before panning). Pinch, wheel, double-tap and the buttons all use it.
+Offset zoomPan({required Offset at, required Offset base, required Offset pan, required double s0, required double s1}) => at - base - (at - base - pan) / s0 * s1;
 
 class _WorkshopViewState extends State<WorkshopView> with TickerProviderStateMixin {
   final a = Assembly();
@@ -66,28 +77,45 @@ class _WorkshopViewState extends State<WorkshopView> with TickerProviderStateMix
   (End, End, Verdict)? candidate;
 
   // Springs. All start from the value on screen now, so they can be interrupted and re-aimed.
-  late final AnimationController _yawAnim = AnimationController.unbounded(vsync: this)..addListener(() => setState(() => yaw = _yawAnim.value));
+  // Smoothness: per-frame changes (a drag, a pinch, a spring) repaint only the stage through [_tick]. The screen
+  // around it (strip, inspector, header) is rebuilt only when something it shows changes, like the view's name.
+  final _tick = ValueNotifier<int>(0);
+  IsoView? _shownView;
+  void _ping() {
+    if (nearestView != _shownView) {
+      _shownView = nearestView;
+      setState(() {});
+    } else {
+      _tick.value++;
+    }
+  }
+
+  late final AnimationController _yawAnim = AnimationController.unbounded(vsync: this)..addListener(() {
+      yaw = _yawAnim.value;
+      _ping();
+    });
   // Exploded view: 0 = together, 1 = every join slid apart. A critically damped spring, about 400 ms.
-  late final AnimationController _explode = AnimationController.unbounded(vsync: this)..addListener(() => setState(() {}));
+  late final AnimationController _explode = AnimationController.unbounded(vsync: this)..addListener(_ping);
   bool exploded = false;
   bool looking = false; // Recognise is reading his photo
   int libTab = 0, inspTab = 0; // bottom strip: parts | builds; inspector: overview | specs | ports
   Map<String, V3> _explodeOff = {};
   late final AnimationController _settle = AnimationController(vsync: this)..addListener(_onSettle);
   Map<String, V3> _settleFrom = {};
-  late final AnimationController _flash = AnimationController(vsync: this, duration: Duration(milliseconds: 420))..addListener(() => setState(() {}));
+  late final AnimationController _flash = AnimationController(vsync: this, duration: Duration(milliseconds: 420))..addListener(_ping);
   V3? _flashAt;
-  late final AnimationController _shake = AnimationController(vsync: this, duration: Duration(milliseconds: 320))..addListener(() => setState(() {}));
+  late final AnimationController _shake = AnimationController(vsync: this, duration: Duration(milliseconds: 320))..addListener(_ping);
   String? _shakeUid;
   // Zoom buttons and "fit": scale and pan glide together to the target on one critically damped spring.
   late final AnimationController _view = AnimationController(vsync: this)..addListener(_onView);
   double _viewS0 = 1, _viewS1 = 1;
   Offset _viewP0 = Offset.zero, _viewP1 = Offset.zero;
-  void _onView() => setState(() {
-        final k = _view.value;
-        scale = _viewS0 + (_viewS1 - _viewS0) * k;
-        pan = Offset.lerp(_viewP0, _viewP1, k)!;
-      });
+  void _onView() {
+    final k = _view.value;
+    scale = _viewS0 + (_viewS1 - _viewS0) * k;
+    pan = Offset.lerp(_viewP0, _viewP1, k)!;
+    _ping();
+  }
 
   // Guided builds (plan §4): the open build, how far he is, and what he has run into.
   Build? guide;
@@ -111,6 +139,79 @@ class _WorkshopViewState extends State<WorkshopView> with TickerProviderStateMix
     loadDone().then((d) {
       if (mounted) setState(() => done = d);
     });
+    // Saving starts only once the draft is in, or a quick open-and-close would save an empty table over it.
+    // His own parts go in first (this phone's copy is instant), so a table holding one opens with it.
+    loadMyPartsLocal().catchError((_) {}).whenComplete(() {
+      _loadDraft();
+      loadMyPartsRemote().then((changed) {
+        if (!changed || !mounted) return;
+        _meshes.clear();
+        setState(() => a.loadJson(a.toJson())); // parts that were waiting for their shape now draw
+      }).catchError((_) {});
+    });
+  }
+
+  // ---------- autosave: his build is never lost on close, a crash or a call ----------
+  Timer? _autosave;
+  final _strip = ScrollController();
+  String _saved = '';
+  bool _loaded = false;
+  String get _draftKey => widget.forPhoto ? 'workshop.draft.photo' : 'workshop.draft';
+
+  String get _slot => widget.forPhoto ? 'photo' : 'free';
+
+  /// This phone's copy opens at once; the server's copy (from another device) replaces it only if it is newer
+  /// and he hasn't touched the table in the meantime. A slow or sleeping server never blocks him or his autosave.
+  Future<void> _loadDraft() async {
+    Map<String, dynamic>? local;
+    try {
+      final raw = (await SharedPreferences.getInstance()).getString(_draftKey);
+      if (raw != null) local = jsonDecode(raw) as Map<String, dynamic>;
+    } catch (_) {}
+    if (local != null) _apply(local);
+    _loaded = true;
+    if (mounted) _autosave = Timer.periodic(const Duration(seconds: 2), (_) => _saveDraft());
+    try {
+      final remote = await Api.i.get('/api/workshop/$_slot').timeout(const Duration(seconds: 20));
+      final untouched = _body() == _saved || (local == null && a.parts.isEmpty);
+      if (remote is Map<String, dynamic> && remote['a'] != null && ((remote['at'] as num?) ?? 0) > ((local?['at'] as num?) ?? 0) && untouched) {
+        _apply(remote);
+      }
+    } catch (_) {
+      // Offline or slow: this phone's copy will do.
+    }
+  }
+
+  void _apply(Map<String, dynamic> j) {
+    if (!mounted) return;
+    try {
+      a.loadJson(j['a'] as Map<String, dynamic>);
+      yaw = (j['yaw'] as num).toDouble();
+      pitch = (j['pitch'] as num).toDouble();
+      scale = (j['scale'] as num).toDouble();
+      pan = Offset((j['px'] as num).toDouble(), (j['py'] as num).toDouble());
+      _saved = _body();
+      setState(() {});
+    } catch (_) {
+      // An unreadable draft: start clean rather than not open.
+    }
+  }
+
+  String _body() => jsonEncode({'a': a.toJson(), 'yaw': yaw, 'pitch': pitch, 'scale': scale, 'px': pan.dx, 'py': pan.dy});
+
+  Future<void> _saveDraft() async {
+    // A guided build is the lesson's table, not his: it never overwrites his own build.
+    if (!_loaded || guide != null) return;
+    final body = _body();
+    if (body == _saved) return;
+    _saved = body;
+    final j = jsonDecode(body) as Map<String, dynamic>..['at'] = DateTime.now().millisecondsSinceEpoch;
+    await (await SharedPreferences.getInstance()).setString(_draftKey, jsonEncode(j));
+    // Offline: forget that it was saved, so the 2-second autosave sends it again until the server has it.
+    Api.i.put('/api/workshop/$_slot', j).catchError((_) {
+      _saved = '';
+      return null;
+    });
   }
 
   Progress get progress => Progress(a, refusals);
@@ -119,6 +220,7 @@ class _WorkshopViewState extends State<WorkshopView> with TickerProviderStateMix
   void _set(VoidCallback f) => setState(f);
 
   void startBuild(Build b) {
+    if (a.parts.isNotEmpty) _say(t('Fresh table. Undo brings your last build back.', 'طاولة جديدة. «تراجع» يرجّع شغلك السابق.'));
     _snapshot();
     a.loadJson({'next': 1, 'parts': [], 'joins': []});
     refusals.clear();
@@ -168,11 +270,14 @@ class _WorkshopViewState extends State<WorkshopView> with TickerProviderStateMix
     _wasDone = now;
   }
   String t(String en, String arText) => ar ? arText : en;
-  Camera get cam => Camera.angles(yaw, pitch);
+  Camera? _cam;
+  Camera get cam => (_cam != null && _cam!.yaw == yaw && _cam!.pitch == pitch) ? _cam! : (_cam = Camera.angles(yaw, pitch));
   Offset get centre => Offset(stage.width / 2, stage.height * 0.46) + pan;
 
   @override
   void dispose() {
+    _autosave?.cancel();
+    _saveDraft();
     _yawAnim.dispose();
     _settle.dispose();
     _view.dispose();
@@ -220,10 +325,12 @@ class _WorkshopViewState extends State<WorkshopView> with TickerProviderStateMix
   }
 
   /// Zoom about the middle of the paper, keeping what is there in the middle.
-  void _zoomBy(double f) {
+  void _zoomBy(double f, {Offset? at}) {
     final s = (scale * f).clamp(0.25, 6.0);
-    _glide(s, pan * (s / scale));
+    _glide(s, zoomPan(at: at ?? _base, base: _base, pan: pan, s0: scale, s1: s));
   }
+
+  Offset get _base => Offset(stage.width / 2, stage.height * 0.46);
 
   /// Everything he built, centred and as large as fits.
   void _fit() {
@@ -364,15 +471,19 @@ class _WorkshopViewState extends State<WorkshopView> with TickerProviderStateMix
         final c = _findCandidate(dragUid!);
         // A faint tick when a good match comes into reach.
         if (c != null && c.$3.ok && (candidate == null || c.$2 != candidate!.$2)) HapticFeedback.selectionClick();
-        setState(() => candidate = c);
+        candidate = c;
+        _ping();
       case _Gesture.turn:
         // The scene turns with the finger: a quarter turn per ~170 px.
-        setState(() => yaw = startYaw - (d.localFocalPoint.dx - startLocal.dx) / 170 * (math.pi / 2));
+        yaw = startYaw - (d.localFocalPoint.dx - startLocal.dx) / 170 * (math.pi / 2);
+        _ping();
       case _Gesture.zoom:
-        setState(() {
-          scale = (startScale * d.scale).clamp(0.25, 6.0);
-          pan = startPan + (d.localFocalPoint - startLocal);
-        });
+        // Zoom about the fingers: the point that was under them when the pinch began stays under them
+        // (it used to drift towards the middle of the screen), and two fingers moving together pan.
+        final ns = (startScale * d.scale).clamp(0.25, 6.0);
+        pan = zoomPan(at: startLocal, base: _base, pan: startPan, s0: startScale, s1: ns) + (d.localFocalPoint - startLocal);
+        scale = ns;
+        _ping();
       case _Gesture.none:
         break;
     }
@@ -427,7 +538,22 @@ class _WorkshopViewState extends State<WorkshopView> with TickerProviderStateMix
 
   void _onSettle() {
     if (_settle.isCompleted) _settleFrom = {};
-    setState(() {});
+    _ping();
+  }
+
+  /// Mouse wheel and trackpad pinch (a laptop): zoom about the pointer, like the pinch.
+  void _wheel(PointerSignalEvent e) {
+    final f = switch (e) {
+      PointerScrollEvent(:final scrollDelta) => math.exp(-scrollDelta.dy / 500),
+      PointerScaleEvent(:final scale) => scale,
+      _ => 1.0,
+    };
+    if (f == 1.0) return;
+    _view.stop();
+    final ns = (scale * f).clamp(0.25, 6.0);
+    pan = zoomPan(at: e.localPosition, base: _base, pan: pan, s0: scale, s1: ns);
+    scale = ns;
+    _ping();
   }
 
   /// Critically damped spring (no bounce) whose "response" is [seconds], like Apple's damping 1.0.
@@ -436,7 +562,19 @@ class _WorkshopViewState extends State<WorkshopView> with TickerProviderStateMix
     return SpringSimulation(SpringDescription(mass: 1, stiffness: k, damping: 2 * math.sqrt(k)), 0, 1, 0);
   }
 
+  // Double-tap: zoom in twice as close about that spot; when already close, back out to everything.
+  // Timed here, not with onDoubleTap, which would hold every single tap back ~300 ms.
+  DateTime _lastTap = DateTime(0);
+  Offset _lastTapAt = Offset.zero;
   void _tap(TapUpDetails d) {
+    final now = DateTime.now();
+    final twice = now.difference(_lastTap).inMilliseconds < 320 && (d.localPosition - _lastTapAt).distance < 40;
+    _lastTap = twice ? DateTime(0) : now;
+    _lastTapAt = d.localPosition;
+    if (twice) {
+      scale > 3.2 ? _fit() : _zoomBy(2, at: d.localPosition);
+      return;
+    }
     final hit = partAt(d.localPosition);
     if (hit != selected) HapticFeedback.selectionClick();
     setState(() => selected = hit);
@@ -479,7 +617,9 @@ class _WorkshopViewState extends State<WorkshopView> with TickerProviderStateMix
         pos = pos + step.unit * (math.max(hi.z - lo.z, hi.x - lo.x) * 0.5 + 25);
       }
     }
-    final p = a.add(partId, pos);
+    // Every new part rests on the floor (a hoist hangs from its top hook, so it would sink through it).
+    final low = partById(partId).build(partById(partId).defaultSize).bounds.$1.y;
+    final p = a.add(partId, V3(pos.x, -low, pos.z));
     HapticFeedback.selectionClick();
     setState(() => selected = p.uid);
   }
@@ -538,6 +678,7 @@ class _WorkshopViewState extends State<WorkshopView> with TickerProviderStateMix
                     Positioned.fill(
                       child: Listener(
                         onPointerDown: (e) => downLocal = e.localPosition,
+                        onPointerSignal: _wheel,
                         child: GestureDetector(
                           behavior: HitTestBehavior.opaque,
                           onTapUp: _tap,
@@ -545,7 +686,11 @@ class _WorkshopViewState extends State<WorkshopView> with TickerProviderStateMix
                           onScaleStart: _start,
                           onScaleUpdate: _update,
                           onScaleEnd: _end,
-                          child: CustomPaint(painter: _StagePainter(this)),
+                          // The paper is its own layer, drawn once; the stage repaints on [_tick] without a rebuild.
+                          child: Stack(fit: StackFit.expand, children: [
+                            RepaintBoundary(child: CustomPaint(painter: _PaperPainter(brand.darkMode))),
+                            RepaintBoundary(child: CustomPaint(isComplex: true, willChange: true, painter: _StagePainter(this))),
+                          ]),
                         ),
                       ),
                     ),
@@ -681,6 +826,15 @@ class _WorkshopViewState extends State<WorkshopView> with TickerProviderStateMix
       child: Row(mainAxisSize: MainAxisSize.min, children: [
         b(Icons.undo_rounded, t('Undo', 'تراجع'), _undo.isEmpty ? null : () => _restore(_undo, _redo)),
         b(Icons.redo_rounded, t('Redo', 'إعادة'), _redo.isEmpty ? null : () => _restore(_redo, _undo)),
+        b(Icons.layers_clear_outlined, t('Clear the table', 'فضّي الطاولة'), a.parts.isEmpty || guide != null
+            ? null
+            : () {
+                _snapshot();
+                a.loadJson({'next': 1, 'parts': [], 'joins': []});
+                HapticFeedback.mediumImpact();
+                setState(() => selected = null);
+                _say(t('Table cleared. Undo brings it back.', 'فضّيت الطاولة. «تراجع» يرجّعها.'));
+              }),
         gap(),
         b(Icons.threesixty_rounded, t('Turn', 'لف'), () => _turnTo(nearestView.next == IsoView.top ? IsoView.frontRight : nearestView.next)),
         b(pitch == math.pi / 2 ? Icons.view_in_ar_rounded : Icons.grid_view_rounded, t('Top view', 'من فوق'), () => _turnTo(IsoView.top)),
@@ -734,30 +888,41 @@ class _WorkshopViewState extends State<WorkshopView> with TickerProviderStateMix
     return Container(
       decoration: BoxDecoration(color: brand.paperRaised, border: Border(top: BorderSide(color: brand.paperLine, width: 1.5))),
       padding: EdgeInsets.only(bottom: MediaQuery.paddingOf(context).bottom),
-      child: Column(mainAxisSize: MainAxisSize.min, children: [
+      child: Center(
+        // The same middle column as the chat and the editor: on a wide screen the tray doesn't run edge to edge.
+        child: ConstrainedBox(constraints: BoxConstraints(maxWidth: 760), child: Column(mainAxisSize: MainAxisSize.min, children: [
         Padding(
           padding: EdgeInsets.symmetric(horizontal: 12),
           child: Row(children: [
             tab(0, t('PARTS', 'القطع')),
             tab(1, t('BUILDS', 'التركيبات')),
             Spacer(),
-            Text(libTab == 0 ? '${(guide == null ? parts : guide!.parts).length}' : '${done.length}/5', style: brand.mono(11, color: brand.graphiteSoft)),
+            Text(libTab == 0 ? '${guide == null ? parts.length + myParts.length : guide!.parts.length}' : '${done.length}/5', style: brand.mono(11, color: brand.graphiteSoft)),
           ]),
         ),
         SizedBox(
           height: 112,
-          child: ListView(
+          // A laptop mouse wheel only goes up and down: turn it into sideways scrolling here.
+          child: Listener(
+           onPointerSignal: (e) {
+            if (e is PointerScrollEvent && e.scrollDelta.dx == 0 && _strip.hasClients) {
+              _strip.jumpTo((_strip.offset + e.scrollDelta.dy).clamp(0.0, _strip.position.maxScrollExtent));
+            }
+           },
+           child: ListView(
+            controller: _strip,
             scrollDirection: Axis.horizontal,
             padding: EdgeInsets.fromLTRB(10, 2, 10, 12),
             children: libTab == 0
                 ? [
-                    for (final p in guide == null ? parts : [for (final (id, _) in guide!.parts) partById(id)])
+                    if (guide == null) _myPartTile(),
+                    for (final p in guide == null ? [...myParts, ...parts] : [for (final (id, _) in guide!.parts) partById(id)])
                       Draggable<String>(
                         data: p.id,
                         affinity: Axis.vertical, // sideways = scroll the strip; upwards = carry the part onto the paper
                         feedback: SizedBox(width: 90, height: 90, child: CustomPaint(painter: PartPainter(p.build(p.defaultSize), IsoView.frontRight))),
                         childWhenDragging: Opacity(opacity: 0.35, child: _tile(p.id, ar ? p.ar : p.en)),
-                        child: GestureDetector(onTap: () => addPart(p.id), child: _tile(p.id, ar ? p.ar : p.en)),
+                        child: GestureDetector(onTap: () => addPart(p.id), onLongPress: p.id.startsWith('my-') ? () => _removeMyPart(p) : null, child: _tile(p.id, ar ? p.ar : p.en)),
                       ),
                   ]
                 : [
@@ -768,9 +933,107 @@ class _WorkshopViewState extends State<WorkshopView> with TickerProviderStateMix
                       ),
                   ],
           ),
+          ),
         ),
-      ]),
+      ])),
+      ),
     );
+  }
+
+  // ---------- his own parts, from a photo ----------
+  Widget _myPartTile() => GestureDetector(
+        onTap: _makeMyPart,
+        child: Container(
+          width: 88,
+          margin: EdgeInsets.symmetric(horizontal: 4),
+          decoration: BoxDecoration(color: brand.copper.withValues(alpha: 0.08), borderRadius: BorderRadius.circular(12), border: Border.all(color: brand.copper, width: 1.5)),
+          child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
+            Icon(Icons.add_a_photo_outlined, color: brand.copper, size: 28),
+            SizedBox(height: 6),
+            Text(t('My part', 'قطعتي'), style: brand.ui(11, weight: 700, color: brand.copper)),
+            Text(t('from a photo', 'من صورة'), style: brand.ui(10, color: brand.graphiteSoft)),
+          ]),
+        ),
+      );
+
+  /// Photo → Claude reads it as Workshop shapes + its pipe connections → he sees it → Keep adds it to his tray.
+  Future<void> _makeMyPart() async {
+    final src = await showModalBottomSheet<ImageSource>(
+      context: context,
+      builder: (c) => SafeArea(child: Column(mainAxisSize: MainAxisSize.min, children: [
+        ListTile(title: Text(t('Add your own part', 'أضف قطعتك'), style: brand.ui(16, weight: 700)), subtitle: Text(t('A photo of one machine: a pump, motor, fan, tank. It becomes a part you can connect pipes to.', 'صورة لماكينة وحدة: مضخة، موتور، مروحة، خزان. تصير قطعة تقدر توصل فيها أنابيب.'))),
+        ListTile(leading: Icon(Icons.photo_camera_outlined), title: Text(t('Take a photo', 'صوّر')), onTap: () => Navigator.pop(c, ImageSource.camera)),
+        ListTile(leading: Icon(Icons.photo_outlined), title: Text(t('Choose a photo', 'اختر صورة')), onTap: () => Navigator.pop(c, ImageSource.gallery)),
+      ])),
+    );
+    if (src == null || !mounted) return;
+    final x = await ImagePicker().pickImage(source: src);
+    if (x == null || !mounted) return;
+    final hint = TextEditingController();
+    final go = await showDialog<bool>(
+      context: context,
+      builder: (c) => AlertDialog(
+        title: Text(t('How big is it?', 'كم حجمها؟')),
+        content: TextField(controller: hint, autofocus: true, decoration: InputDecoration(hintText: t('e.g. about 2 m long, 1 m tall (optional)', 'مثلاً طولها ٢ متر وارتفاعها متر (اختياري)'))),
+        actions: [TextButton(onPressed: () => Navigator.pop(c, false), child: Text(t('Cancel', 'إلغاء'))), FilledButton(onPressed: () => Navigator.pop(c, true), child: Text(t('Make part', 'سوّ القطعة')))],
+      ),
+    );
+    if (go != true || !mounted) return;
+    _say(t('Making your part…', 'أسوي قطعتك…'));
+    Map<String, dynamic> spec;
+    try {
+      final image = await forClaude(await decode(await x.readAsBytes(), maxEdge: 1536));
+      spec = Map<String, dynamic>.from(await Api.i.post('/api/part-from-photo', {'image': image, 'hint': hint.text.trim(), 'lang': ar ? 'ar' : 'en'}) as Map);
+    } catch (e) {
+      if (mounted) _say(t("Couldn't make it. Check the connection and try again.", 'ما قدرت أسويها. تأكد من الاتصال وجرّب مرة ثانية.'), bad: true);
+      return;
+    }
+    if (!mounted) return;
+    if (spec['can_make'] != true || (spec['shapes'] as List).isEmpty) return _say(spec['reply'] as String? ?? '', bad: true);
+    spec
+      ..remove('can_make')
+      ..['id'] = 'my-${DateTime.now().millisecondsSinceEpoch.toRadixString(36)}'
+      ..['hidden'] = false;
+    final def = customPart(spec);
+    final keep = await showDialog<bool>(
+      context: context,
+      builder: (c) => AlertDialog(
+        title: Text(ar ? def.ar : def.en),
+        content: Column(mainAxisSize: MainAxisSize.min, children: [
+          SizedBox(width: 260, height: 200, child: CustomPaint(painter: PartPainter(def.build(def.defaultSize), IsoView.frontRight))),
+          SizedBox(height: 8),
+          Text(def.label(def.defaultSize), style: brand.mono(12, color: brand.graphiteSoft)),
+          SizedBox(height: 6),
+          Text(spec['reply'] as String? ?? '', style: brand.ui(14)),
+        ]),
+        actions: [TextButton(onPressed: () => Navigator.pop(c, false), child: Text(t('Try again', 'جرّب مرة ثانية'))), FilledButton(onPressed: () => Navigator.pop(c, true), child: Text(t('Keep', 'احفظها')))],
+      ),
+    );
+    if (keep != true || !mounted) {
+      if (keep == false && mounted) _makeMyPart();
+      return;
+    }
+    await saveMyPart(spec);
+    if (!mounted) return;
+    setState(() {});
+    addPart(def.id);
+    _say(t('Added to your parts. Pipes snap to its green rings.', 'انضافت لقطعك. الأنابيب تركب على الحلقات.'));
+  }
+
+  /// Long-press one of his parts: hide it from the tray. It stays defined, so any already on a table still draws.
+  Future<void> _removeMyPart(PartDef p) async {
+    final yes = await showDialog<bool>(
+      context: context,
+      builder: (c) => AlertDialog(
+        title: Text(t('Remove "${p.en}" from your parts?', 'تشيل «${p.ar}» من قطعك؟')),
+        content: Text(t('Any already on a table stay.', 'اللي على الطاولة تبقى.')),
+        actions: [TextButton(onPressed: () => Navigator.pop(c, false), child: Text(t('Cancel', 'إلغاء'))), FilledButton(onPressed: () => Navigator.pop(c, true), child: Text(t('Remove', 'شيل')))],
+      ),
+    );
+    final spec = specOf(p.id);
+    if (yes != true || spec == null) return;
+    await saveMyPart({...spec, 'hidden': true});
+    if (mounted) setState(() {});
   }
 
   Widget _tile(String partId, String label, {double width = 88, bool ticked = false, bool on = false}) {
@@ -910,12 +1173,16 @@ class _WorkshopViewState extends State<WorkshopView> with TickerProviderStateMix
   }
 }
 
-class _StagePainter extends CustomPainter {
-  _StagePainter(this.s);
-  final _WorkshopViewState s;
+class _PaperPainter extends CustomPainter {
+  _PaperPainter(this.dark);
+  final bool dark;
 
   @override
   void paint(Canvas canvas, Size size) {
+    // A soft light falls on the middle of the sheet, so the paper has depth instead of a flat fill.
+    final r = Offset.zero & size;
+    canvas.drawRect(r, Paint()
+      ..shader = RadialGradient(center: Alignment(0, -0.15), radius: 0.95, colors: [brand.paperRaised, brand.warmPaper, brand.paperDeep], stops: [0, 0.6, 1]).createShader(r));
     // Drafting paper (the reference look): a fine 12 px grid, a stronger line every 5 squares, a ruled frame,
     // and a small title block with the view and what one big square measures.
     final minor = Paint()
@@ -947,6 +1214,22 @@ class _StagePainter extends CustomPainter {
       canvas.drawLine(Offset(frame.left, y), Offset(frame.left + l, y), ink);
       canvas.drawLine(Offset(frame.right, y), Offset(frame.right - l, y), ink);
     }
+  }
+
+  @override
+  bool shouldRepaint(_PaperPainter old) => old.dark != dark;
+}
+
+class _StagePainter extends CustomPainter {
+  _StagePainter(this.s) : super(repaint: s._tick);
+  final _WorkshopViewState s;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    const inset = 10.0;
+    final frame = Rect.fromLTRB(inset, inset, size.width - inset, size.height - inset);
+    canvas.clipRect(Offset.zero & size); // a CustomPaint is not clipped: the floor would spill over the header
+    final floorY = _floor(canvas);
     final view = s.pitch == math.pi / 2 ? (s.ar ? 'من فوق' : 'TOP') : (s.ar ? s.nearestView.labelAr : s.nearestView.label.toUpperCase());
     final cm = (60 / s.scale).round();
     final tp = TextPainter(
@@ -960,7 +1243,8 @@ class _StagePainter extends CustomPainter {
     final order = s.a.parts.values.toList()..sort((x, y) => s._depth(x).compareTo(s._depth(y)));
     for (final p in order) {
       final origin = s.toScreen(s._shown(p));
-      s.meshOf(p).paint(canvas, cam, origin: origin, scale: s.scale);
+      final m = s.meshOf(p);
+      m.paintCached(canvas, cam, origin: origin, scale: s.scale, drop: ((s._shown(p).y + m.bounds.$1.y) - floorY).clamp(0.0, 400.0).roundToDouble());
       if (p.uid == s.selected) {
         final b = s.meshOf(p).projectedBounds(cam);
         final r = Rect.fromLTRB(origin.dx + b.left * s.scale, origin.dy + b.top * s.scale, origin.dx + b.right * s.scale, origin.dy + b.bottom * s.scale).inflate(8);
@@ -980,7 +1264,11 @@ class _StagePainter extends CustomPainter {
         final e = End(p.uid, port.id);
         final at = s.toScreen(s._shown(p) + port.pos.turn(p.turns));
         if (!s.a.isFree(e)) {
-          canvas.drawCircle(at, 3.5, Paint()..color = _ink);
+          if (port.type == PortType.pipeEnd) {
+            _weld(canvas, cam, s._shown(p) + port.pos.turn(p.turns), p.worldFacing(port), od(port.size) / 2 + 0.35);
+          } else if (focus.contains(p.uid)) {
+            canvas.drawCircle(at, 3.5, Paint()..color = _ink); // other joins: a small mark, only on what he is handling
+          }
           continue;
         }
         final inPair = c != null && (c.$1 == e || c.$2 == e);
@@ -1010,6 +1298,92 @@ class _StagePainter extends CustomPainter {
         ..style = PaintingStyle.stroke
         ..strokeWidth = 3);
     }
+  }
+
+  /// A weld bead round a welded pipe joint: only its front half (the back is behind the pipe), a dark
+  /// bead with a thin light ridge, so a welded joint reads as welded instead of as two parts touching.
+  void _weld(Canvas canvas, Camera cam, V3 c, V3 f, double r) {
+    final u = f.cross(f.y.abs() < 0.9 ? const V3(0, 1, 0) : const V3(1, 0, 0)).unit, v = f.cross(u);
+    const n = 24;
+    final bead = Path(), ridge = Path();
+    var open = false;
+    for (var i = 0; i <= n; i++) {
+      final t = 2 * math.pi * i / n;
+      final d = u * math.cos(t) + v * math.sin(t);
+      if (cam.toCam(d).z < -0.15) {
+        open = false;
+        continue;
+      }
+      final q = s.toScreen(c + d * r);
+      open ? bead.lineTo(q.dx, q.dy) : bead.moveTo(q.dx, q.dy);
+      open ? ridge.lineTo(q.dx, q.dy) : ridge.moveTo(q.dx, q.dy);
+      open = true;
+    }
+    final w = (s.scale * 1.1).clamp(1.6, 6.0);
+    canvas.drawPath(bead, Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeCap = StrokeCap.round
+      ..strokeWidth = w
+      ..color = const Color(0xFF5E5547));
+    canvas.drawPath(ridge, Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeCap = StrokeCap.round
+      ..strokeWidth = w * 0.35
+      ..color = const Color(0xFFB9B0A0));
+  }
+
+  /// The workshop floor: a ruled plane in true perspective, under the lowest part, that turns with the view.
+  /// Lines every 50 cm (every metre stronger) fade out towards the edge, under a soft pool of light, so the
+  /// parts stand on something instead of floating on paper.
+  double _floor(Canvas canvas) {
+    var lo = const V3(-150, 0, -150), hi = const V3(150, 0, 150);
+    var floorY = 0.0, first = true;
+    for (final p in s.a.parts.values) {
+      final (plo, phi) = s.meshOf(p).bounds;
+      final o = s._shown(p);
+      final a = o + plo, b = o + phi;
+      if (first) {
+        lo = a;
+        hi = b;
+        floorY = a.y;
+        first = false;
+      } else {
+        lo = V3(math.min(lo.x, a.x), 0, math.min(lo.z, a.z));
+        hi = V3(math.max(hi.x, b.x), 0, math.max(hi.z, b.z));
+        floorY = math.min(floorY, a.y);
+      }
+    }
+    final half = (math.max(hi.x - lo.x, hi.z - lo.z) / 2 + 200).clamp(300.0, 1500.0);
+    final step = math.max(50.0, (half / 10 / 50).ceil() * 50.0); // at most ~10 lines each side, whatever the size
+    final cx = ((lo.x + hi.x) / 2 / step).round() * step, cz = ((lo.z + hi.z) / 2 / step).round() * step;
+    final n = (half / step).ceil();
+    final r = n * step;
+    V3 at(double x, double z) => V3(cx + x, floorY, cz + z);
+    final corners = [for (final c in [(-r, -r), (r, -r), (r, r), (-r, r)]) s.toScreen(at(c.$1, c.$2))];
+    final centre = s.toScreen(at(0, 0));
+    // Fade out well inside the floor's edges, so it melts into the paper with no visible border.
+    final reach = corners.map((c) => (c - centre).distance).reduce(math.max) * 0.62;
+    final floorTone = brand.darkMode ? Color(0xFF0E1013) : Color(0xFFE6DCC6);
+    canvas.drawPath(Path()..addPolygon(corners, true), Paint()
+      ..shader = ui.Gradient.radial(centre, reach, [floorTone, floorTone.withValues(alpha: 0)], [0.35, 1]));
+    final line = Paint()..strokeWidth = 1;
+    final ink = brand.darkMode ? Color(0xFFF1EBDD) : Color(0xFF6B5E48);
+    for (var i = -n; i <= n; i++) {
+      final k = i * step;
+      final fade = 1 - (i.abs() / n);
+      final strong = i % 2 == 0;
+      line.strokeWidth = strong ? 1.1 : 0.7;
+      // Each line in six pieces, each fading with its own distance from the middle (cheap enough per frame).
+      for (var j = 0; j < 6; j++) {
+        final t0 = -r + j * r / 3, t1 = t0 + r / 3;
+        final fj = 1 - math.max(t0.abs(), t1.abs()) / r * 0.999;
+        if (fj <= 0.01) continue;
+        final p = line..color = ink.withValues(alpha: (strong ? 0.20 : 0.10) * fade * math.sqrt(fj));
+        canvas.drawLine(s.toScreen(at(k, t0)), s.toScreen(at(k, t1)), p);
+        canvas.drawLine(s.toScreen(at(t0, k)), s.toScreen(at(t1, k)), p);
+      }
+    }
+    return floorY;
   }
 
   void _dashed(Canvas canvas, RRect r, Color c) {
@@ -1242,7 +1616,7 @@ extension on _WorkshopViewState {
     }
     final order = a.parts.values.toList()..sort((x, y) => _depth(x).compareTo(_depth(y)));
     for (final p in order) {
-      meshOf(p).paint(c, cam, origin: (cam.project(_shown(p)) - r.topLeft) * k, scale: k);
+      meshOf(p).paint(c, cam, origin: (cam.project(_shown(p)) - r.topLeft) * k, scale: k, shadow: paper); // on his photo the AI casts the real shadow; a drawn one would be cut at the edges
     }
     if (_explode.value > 0.02) drawJointLines(c, a, _shown, (v) => (cam.project(v) - r.topLeft) * k);
     final img = await rec.endRecording().toImage(w, h);

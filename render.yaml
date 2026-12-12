@@ -24,6 +24,10 @@ services:
         sync: false
       - key: OPENAI_API_KEY
         sync: false
+      - key: SUPABASE_URL         # free backup of pictures and projects (the free disk is wiped on every restart)
+        sync: false
+      - key: SUPABASE_SERVICE_KEY # Supabase → Project Settings → API keys → secret (service_role) key
+        sync: false
       - key: GH_RELEASE_TOKEN   # read-only GitHub token so /app can hand out the Android APK from the private repo's Releases
         sync: false
       - key: DAILY_IMAGE_CAP

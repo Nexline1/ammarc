@@ -114,7 +114,10 @@ Masks buildMasks(Float32List region, int w, int h, int expand, int feather) {
 }
 
 /// Composite the model's result into the original. Where soft = 0 the output is the original, byte for byte.
-Uint8List pasteBack(Uint8List base, Uint8List result, Float32List soft, [Float32List? ring]) {
+/// [mix] (0–1) is how much of the model's result goes in. The model only draws solid things, so "see-through"
+/// is a blend done here: a new object at 1 − see, or (for one already in the photo) the model's view behind it at see.
+Uint8List pasteBack(Uint8List base, Uint8List result, Float32List soft, [Float32List? ring, double mix = 1]) {
+  final keep = mix.clamp(0.0, 1.0);
   final off = [0.0, 0.0, 0.0];
   if (ring != null) {
     var n = 0;
@@ -133,7 +136,7 @@ Uint8List pasteBack(Uint8List base, Uint8List result, Float32List soft, [Float32
   }
   final out = Uint8List(base.length);
   for (var p = 0, i = 0; p < soft.length; p++, i += 4) {
-    final m = soft[p];
+    final m = soft[p] * keep;
     if (m == 0) {
       out[i] = base[i];
       out[i + 1] = base[i + 1];
@@ -150,7 +153,7 @@ Uint8List pasteBack(Uint8List base, Uint8List result, Float32List soft, [Float32
   return out;
 }
 
-bool locates(Scene s) => s.elements.isNotEmpty || s.marks.any((m) => m.type == 'pen' || m.type == 'point' || m.type == 'arrow');
+bool locates(Scene s) => s.elements.isNotEmpty || s.marks.any((m) => m.type == 'pen' || m.type == 'point' || m.type == 'arrow' || m.type == 'erase');
 
 // ---------- drawing (shared by the on-screen board and the exported images) ----------
 
@@ -272,6 +275,16 @@ void paintMark(Canvas c, Mark m, double short, {bool selected = false}) {
   final glow = selected ? (Paint()..color = const Color(0xFFCF5A1E)..style = PaintingStyle.stroke..strokeWidth = sw * 4..strokeCap = StrokeCap.round..strokeJoin = StrokeJoin.round) : null;
   final stroke = Paint()..color = red..style = PaintingStyle.stroke..strokeWidth = sw..strokeCap = StrokeCap.round..strokeJoin = StrokeJoin.round;
   switch (m.type) {
+    case 'erase':
+      // The eraser: translucent blue, so it reads as "take this away", not as red "put something here".
+      final path = Path()..moveTo(pts[0].dx, pts[0].dy);
+      for (final p in pts.skip(1)) {
+        path.lineTo(p.dx, p.dy);
+      }
+      if (pts.length == 1) path.lineTo(pts[0].dx + 0.1, pts[0].dy);
+      final w = m.width ?? short * 0.04;
+      if (glow != null) c.drawPath(path, glow..strokeWidth = w + sw * 4);
+      c.drawPath(path, Paint()..color = const Color(0x732F6FED)..style = PaintingStyle.stroke..strokeWidth = w..strokeCap = StrokeCap.round..strokeJoin = StrokeJoin.round);
     case 'pen' when m.width != null:
       // The brush: a translucent red area, exactly as wide as he painted it.
       final path = Path()..moveTo(pts[0].dx, pts[0].dy);
@@ -282,6 +295,13 @@ void paintMark(Canvas c, Mark m, double short, {bool selected = false}) {
       final paint = Paint()..color = red.withValues(alpha: 0.42)..style = PaintingStyle.stroke..strokeWidth = m.width!..strokeCap = StrokeCap.round..strokeJoin = StrokeJoin.round;
       if (glow != null) c.drawPath(path, glow..strokeWidth = m.width! + sw * 4);
       c.drawPath(path, paint);
+    case 'pen' when m.uid.startsWith('pick') && pts.length >= 4:
+      // An object he picked with Select: its own shape lit up, a soft copper wash inside a bright outline.
+      final r = Path()..addPolygon(pts, true);
+      final edge = Paint()..style = PaintingStyle.stroke..strokeJoin = StrokeJoin.round;
+      c.drawPath(r, Paint()..color = const Color(0x40E8682A));
+      c.drawPath(r, edge..color = const Color(0xFFFFFFFF)..strokeWidth = sw * 2.2);
+      c.drawPath(r, edge..color = const Color(0xFFE8682A)..strokeWidth = sw * 1.2);
     case 'pen':
       final path = Path()..moveTo(pts[0].dx, pts[0].dy);
       for (final p in pts.skip(1)) {
@@ -338,6 +358,24 @@ void paintTags(Canvas c, Scene s, double short) {
 
 // ---------- images ----------
 
+/// The picture with the object(s) Claude means picked out: the rest dimmed, a bright outline round each box.
+Future<ui.Image> outlined(ui.Image base, List<List<double>> boxes) {
+  final w = base.width, h = base.height, short = math.min(w, h).toDouble();
+  return _record(w, h, (c) {
+    c.drawImage(base, Offset.zero, Paint());
+    final rects = [for (final b in boxes) RRect.fromRectAndRadius(Rect.fromLTRB(b[0] / 100 * w, b[1] / 100 * h, b[2] / 100 * w, b[3] / 100 * h).inflate(short * 0.015), Radius.circular(short * 0.02))];
+    final hole = Path()..fillType = PathFillType.evenOdd..addRect(Rect.fromLTWH(0, 0, w.toDouble(), h.toDouble()));
+    for (final r in rects) {
+      hole.addRRect(r);
+    }
+    c.drawPath(hole, Paint()..color = const Color(0x73000000));
+    for (final r in rects) {
+      c.drawRRect(r, Paint()..color = const Color(0xFFFFFFFF)..style = PaintingStyle.stroke..strokeWidth = short * 0.009);
+      c.drawRRect(r, Paint()..color = const Color(0xFFE8682A)..style = PaintingStyle.stroke..strokeWidth = short * 0.005);
+    }
+  });
+}
+
 Future<ui.Image> _record(int w, int h, void Function(Canvas c) paint) {
   final rec = ui.PictureRecorder();
   paint(Canvas(rec));
@@ -389,10 +427,12 @@ Future<Uint8List> blankBoard(String aspect) {
 }
 
 /// Rasterise the plan's region at base resolution into a 0/1 mask. Null when nothing locates the change.
-Future<Float32List?> regionMask(Scene scene, String region, int w, int h) async {
+/// [boxes]: whole objects to remove (x0, y0, x1, y1 in % of the image), from the plan: his eraser strokes are rough,
+/// and the box makes sure none of the object is left behind.
+Future<Float32List?> regionMask(Scene scene, String region, int w, int h, {List<List<double>> boxes = const []}) async {
   if (region == 'whole') return null;
-  final marks = scene.marks.where((m) => m.type == 'pen' || m.type == 'point' || m.type == 'arrow').toList();
-  if (scene.elements.isEmpty && marks.isEmpty) return null;
+  final marks = scene.marks.where((m) => m.type == 'pen' || m.type == 'point' || m.type == 'arrow' || m.type == 'erase').toList();
+  if (scene.elements.isEmpty && marks.isEmpty && boxes.isEmpty) return null;
   final short = math.min(w, h).toDouble();
   final white = Paint()..color = const Color(0xFFFFFFFF);
   final img = await _record(w, h, (c) {
@@ -404,9 +444,15 @@ Future<Float32List?> regionMask(Scene scene, String region, int w, int h) async 
       c.drawPath(Path()..addPolygon(elementQuad(e), true), white);
       c.restore();
     }
+    // The object's box, a little larger: the blend back into the photo happens outside the object, so no rim
+    // or ghost of it is left at the edge.
+    final pad = short * 0.025;
+    for (final b in boxes) {
+      c.drawRect(Rect.fromLTRB(b[0] / 100 * w - pad, b[1] / 100 * h - pad, b[2] / 100 * w + pad, b[3] / 100 * h + pad), white);
+    }
     for (final m in marks) {
-      if (m.type == 'pen' && m.width != null) {
-        // A brush stroke: exactly what he painted, as thick as he painted it.
+      if ((m.type == 'pen' || m.type == 'erase') && m.width != null) {
+        // A brush or eraser stroke: exactly what he painted, as thick as he painted it.
         final path = Path()..moveTo(m.points[0][0], m.points[0][1]);
         for (final p in m.points.skip(1)) {
           path.lineTo(p[0], p[1]);

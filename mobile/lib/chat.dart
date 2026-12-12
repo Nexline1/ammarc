@@ -5,12 +5,16 @@ import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 
+import 'package:share_plus/share_plus.dart';
+
 import 'api.dart';
+import 'clip.dart';
 import 'brand.dart';
 import 'editor.dart';
 import 'mic.dart';
 import 'models.dart';
 import 'raster.dart' hide ink;
+import 'settings.dart';
 import 'sheets.dart';
 import 'state.dart';
 import 'turn.dart';
@@ -36,7 +40,7 @@ Future<void> pickPhoto(ImageSource src) async {
   try {
     await newBase(await normalizePhoto(await x.readAsBytes()), 'photo');
   } catch (e) {
-    _s.say('$e');
+    _s.oops(e);
   }
 }
 
@@ -65,7 +69,7 @@ Future<void> openWorkshop(BuildContext context) async {
       );
     }
   } catch (e) {
-    _s.say('$e');
+    _s.oops(e);
   }
 }
 
@@ -259,7 +263,9 @@ class _Welcome extends StatelessWidget {
                 child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                   Icon(i, size: 22, color: ink),
                   SizedBox(height: 10),
-                  Text(label, style: TextStyle(fontSize: 14, height: 1.3, color: ink, fontWeight: FontWeight.w500)),
+                  // Every card keeps room for two lines, so a label that wraps on a narrow phone or with large text
+                  // ("Choose a photo") no longer makes its card taller than its neighbour's.
+                  Text('$label\n', maxLines: 2, overflow: TextOverflow.clip, style: TextStyle(fontSize: 14, height: 1.3, color: ink, fontWeight: FontWeight.w500)),
                 ]),
               ),
             ),
@@ -345,7 +351,7 @@ class _Bubble extends StatelessWidget {
               margin: EdgeInsets.only(top: v != null ? 6 : 0, left: 48),
               padding: EdgeInsets.symmetric(horizontal: 16, vertical: 10),
               decoration: BoxDecoration(color: bubble, borderRadius: BorderRadius.circular(22)),
-              child: Text(m.text, textDirection: dirOf(m.text), style: TextStyle(fontSize: 16, height: 1.4, color: ink)),
+              child: SelectableText(m.text, textDirection: dirOf(m.text), style: TextStyle(fontSize: 16, height: 1.4, color: ink)),
             ),
         ]),
       );
@@ -359,6 +365,18 @@ class _Bubble extends StatelessWidget {
         Expanded(
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             if (m.text.isNotEmpty) SelectableText(m.text, textDirection: dirOf(m.text), style: TextStyle(fontSize: 16, height: 1.5, color: ink)),
+            if (m.peek != null) ...[
+              // "This one?": his picture with the object Ammarc thinks he means outlined. Nothing is drawn until he answers.
+              SizedBox(height: 10),
+              ClipRRect(
+                borderRadius: BorderRadius.circular(18),
+                child: Container(
+                  constraints: BoxConstraints(maxHeight: 320),
+                  color: bubble,
+                  child: Image.network(Api.i.fileUrl(m.peek!), headers: Api.i.imageHeaders, fit: BoxFit.contain),
+                ),
+              ),
+            ],
             if (v != null) ...[
               SizedBox(height: 10),
               _Picture(v: v),
@@ -415,6 +433,8 @@ class _Picture extends StatelessWidget {
   @override
   Widget build(BuildContext context) => GestureDetector(
         onTap: () => openEditor(context, version: v.id),
+        onLongPress: () => _pictureMenu(context, v), // hold it (or right-click on a computer): copy, share, save
+        onSecondaryTap: () => _pictureMenu(context, v),
         child: ClipRRect(
           borderRadius: BorderRadius.circular(18),
           child: Container(
@@ -422,11 +442,61 @@ class _Picture extends StatelessWidget {
             constraints: BoxConstraints(maxHeight: 420),
             color: bubble,
             foregroundDecoration: BoxDecoration(border: Border.all(color: line), borderRadius: BorderRadius.circular(18)), // a white sketch still has an edge
-            child: Image.network(Api.i.fileUrl(v.file), headers: Api.i.cookie, fit: BoxFit.contain, gaplessPlayback: true,
+            child: Image.network(Api.i.fileUrl(v.file), headers: Api.i.imageHeaders, fit: BoxFit.contain, gaplessPlayback: true,
                 loadingBuilder: (c, child, prog) => prog == null ? child : SizedBox(height: 220, child: Center(child: CircularProgressIndicator(strokeWidth: 2, color: muted)))),
           ),
         ),
       );
+}
+
+/// Copy or share any picture in the chat, his own photos and sketches as much as Ammarc's.
+void _pictureMenu(BuildContext context, Version v) {
+  final ar = _s.lang == 'ar';
+  Future<Uint8List> get() => Api.i.bytes(Api.i.fileUrl(v.file));
+  Future<void> share() async {
+    final name = 'ammarc-${v.id.substring(0, 8)}.${v.file.split('.').last}';
+    final mime = name.endsWith('.png') ? 'image/png' : name.endsWith('.webp') ? 'image/webp' : name.endsWith('.svg') ? 'image/svg+xml' : 'image/jpeg';
+    await SharePlus.instance.share(ShareParams(files: [XFile.fromData(await get(), mimeType: mime, name: name)], fileNameOverrides: [name]));
+  }
+
+  showModalBottomSheet<void>(
+    context: context,
+    backgroundColor: warmPaper,
+    builder: (c) => SafeArea(
+      child: Column(mainAxisSize: MainAxisSize.min, children: [
+        ListTile(
+          leading: Icon(Icons.copy_rounded, color: ink),
+          title: Text(ar ? 'انسخ الصورة' : 'Copy picture', style: TextStyle(color: ink, fontWeight: FontWeight.w600)),
+          onTap: () async {
+            Navigator.pop(c);
+            try {
+              // The clipboard takes PNG only: a photo is redrawn as PNG first.
+              final ok = !v.file.endsWith('.svg') && await copyImage(get().then((b) async => v.file.endsWith('.png') ? b : png(await decode(b))));
+              ok ? _s.say(ar ? 'انسخت.' : 'Copied.') : await share();
+            } catch (e) {
+              _s.oops(e);
+            }
+          },
+        ),
+        ListTile(
+          leading: Icon(Icons.ios_share_rounded, color: ink),
+          title: Text(ar ? 'شارك أو احفظ' : 'Share or save', style: TextStyle(color: ink, fontWeight: FontWeight.w600)),
+          onTap: () {
+            Navigator.pop(c);
+            share().catchError((Object e) => _s.oops(e));
+          },
+        ),
+        ListTile(
+          leading: Icon(Icons.draw_outlined, color: ink),
+          title: Text(_s.t('markIt'), style: TextStyle(color: ink, fontWeight: FontWeight.w600)),
+          onTap: () {
+            Navigator.pop(c);
+            openEditor(context, version: v.id);
+          },
+        ),
+      ]),
+    ),
+  );
 }
 
 /// While a turn runs: what Ammarc is doing, and the picture as it streams in.
@@ -624,17 +694,19 @@ class _IdeasState extends State<_Ideas> {
                     title: Text(p.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 15, color: ink)),
                     onTap: () {
                       Navigator.pop(context);
-                      _s.openId(p.id).catchError((Object e) => _s.say('$e'));
+                      _s.openId(p.id).catchError((Object e) => _s.oops(e));
                     },
                   ),
               ]),
             ),
-            SwitchListTile(
-              secondary: Icon(darkMode ? Icons.dark_mode_rounded : Icons.light_mode_rounded, color: ink, size: 22),
-              title: Text(t('darkTheme'), style: TextStyle(fontWeight: FontWeight.w600, color: ink)),
-              value: darkMode,
-              activeThumbColor: copper,
-              onChanged: (v) => _s.setDark(v),
+            ListTile(
+              leading: Icon(Icons.settings_outlined, color: ink, size: 22),
+              title: Text(_s.lang == 'ar' ? 'الإعدادات والنسخ الاحتياطي' : 'Settings & backup', style: TextStyle(fontWeight: FontWeight.w600, color: ink)),
+              trailing: _s.cloudBackup ? null : Icon(Icons.cloud_off_rounded, size: 18, color: copper), // a nudge while nothing is copied
+              onTap: () {
+                Navigator.pop(context);
+                navKey.currentState?.push(MaterialPageRoute(builder: (_) => SettingsPage()));
+              },
             ),
             Divider(height: 1, color: line),
             ListTile(
