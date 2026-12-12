@@ -143,7 +143,20 @@ class AppState extends ChangeNotifier {
     open(id == null ? newProject() : Project.fromJson(await Api.i.get('/api/projects/$id')));
   }
 
-  Project newProject([String? name]) => Project(id: uuid(), name: name ?? t('untitled'), updatedAt: DateTime.now().millisecondsSinceEpoch);
+  Project newProject([String? name, String? folder]) => Project(id: uuid(), name: name ?? t('untitled'), folder: folder, updatedAt: DateTime.now().millisecondsSinceEpoch);
+
+  /// Put an idea in a project (folder), or take it out with null. The open idea changes in place so its next
+  /// autosave doesn't put it back.
+  Future<void> moveTo(String id, String? folder) async {
+    if (project?.id == id) {
+      edit((p) => p.folder = folder, undoable: false);
+      await _flush();
+    } else {
+      final p = Project.fromJson(await Api.i.get('/api/projects/$id'))..folder = folder;
+      await Api.i.put('/api/projects/$id', p.toJson());
+    }
+    await refreshProjects();
+  }
 
   Future<void> openId(String id) async => open(Project.fromJson(await Api.i.get('/api/projects/$id')));
 
@@ -214,7 +227,7 @@ class AppState extends ChangeNotifier {
     _save?.cancel();
     _save = null;
     final p = project;
-    if (p == null || p.versions.isEmpty) return; // an empty idea isn't worth a file
+    if (p == null || (p.versions.isEmpty && p.messages.isEmpty)) return; // an empty idea isn't worth a file
     _dirty = true;
     if (_saving != null) return; // the running save picks this up when it finishes
     _saving = () async {
@@ -222,7 +235,7 @@ class AppState extends ChangeNotifier {
       while (_dirty) {
         _dirty = false;
         final snap = project;
-        if (snap == null || snap.versions.isEmpty) break;
+        if (snap == null || (snap.versions.isEmpty && snap.messages.isEmpty)) break;
         try {
           await Api.i.put('/api/projects/${snap.id}', snap.toJson());
           fails = 0;

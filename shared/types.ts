@@ -212,6 +212,7 @@ export type Message = z.infer<typeof Message>;
 export const Project = z.object({
   id: z.string(),
   name: z.string().max(120),
+  folder: z.string().max(80).optional(), // the project (folder) this idea sits in, like ChatGPT projects
   updatedAt: z.number(),
   versions: z.array(Version),
   current: z.string().nullable(),
