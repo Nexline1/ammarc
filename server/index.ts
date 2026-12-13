@@ -61,7 +61,7 @@ app.post('/api/login', express.json(), async (req, res) => {
   res.status(401).json({ error: 'Wrong password' });
 });
 
-app.get('/api/status', (req, res) => res.json({ mock: MOCK, auth: !!PASSWORD, authed: authed(req), brand: BRAND, cloudBackup: store.backedUp }));
+app.get('/api/status', (req, res) => res.json({ mock: MOCK, auth: !!PASSWORD, authed: authed(req), brand: BRAND, cloudBackup: store.backedUp && store.backupOk }));
 
 app.post('/api/logout', (_req, res) => (res.setHeader('Set-Cookie', 'arm=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0'), res.json({ ok: true })));
 app.use(['/api', '/files'], (req, res, next) => (authed(req) ? next() : res.status(401).json({ error: 'Sign in first' })));
@@ -337,8 +337,11 @@ app.use((err: Error, _req: Request, res: Response, _next: NextFunction) => {
   if (!res.headersSent) res.status(status).json({ error: status === 400 ? 'Invalid request' : err.message });
 });
 
+// A stray failed promise (a backup, a log write) must never take the server down mid-job: log it and carry on.
+process.on('unhandledRejection', (e) => console.error('Unhandled:', e instanceof Error ? e.message : e));
+
 if (store.backedUp) {
-  console.log(`Backup: restored ${await store.restore()} project files from Supabase`);
+  await store.restore().then((n) => console.log(`Backup: restored ${n} project files from Supabase`), (e: Error) => console.error(`Backup restore failed: ${e.message}`));
   setInterval(store.ping, 24 * 3600 * 1000).unref();
 }
 else if (process.env.RENDER) console.error('No SUPABASE_URL / SUPABASE_SERVICE_KEY: pictures and projects are lost on every restart.');
