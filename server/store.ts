@@ -19,8 +19,14 @@ const SB = process.env.SUPABASE_URL?.replace(/\/$/, '');
 const SB_KEY = process.env.SUPABASE_SERVICE_KEY;
 const BUCKET = process.env.SUPABASE_BUCKET || 'ammarc';
 export const backedUp = !!(SB && SB_KEY);
+// New Supabase keys (sb_secret_…) go in the apikey header only; the old service_role JWT also needs Authorization.
 const sb = (p: string, init: RequestInit = {}) =>
-  fetch(`${SB}/storage/v1/${p}`, { ...init, headers: { Authorization: `Bearer ${SB_KEY}`, apikey: SB_KEY!, ...init.headers } });
+  fetch(`${SB}/storage/v1/${p}`, {
+    ...init,
+    headers: { apikey: SB_KEY!, ...(SB_KEY?.startsWith('sb_') ? {} : { Authorization: `Bearer ${SB_KEY}` }), ...init.headers },
+  });
+/** Did the last copy to Supabase work? /api/status reports it, so a broken backup shows instead of hiding. */
+export let backupOk = backedUp;
 const MIME: Record<string, string> = { png: 'image/png', jpg: 'image/jpeg', webp: 'image/webp', svg: 'image/svg+xml', json: 'application/json' };
 
 async function backup(rel: string, buf: Buffer) {
@@ -30,8 +36,12 @@ async function backup(rel: string, buf: Buffer) {
       method: 'POST', body: new Uint8Array(buf),
       headers: { 'x-upsert': 'true', 'Content-Type': MIME[rel.split('.').pop()!] ?? 'application/octet-stream' },
     }).catch((e: Error) => ({ ok: false, status: 0, text: async () => e.message }) as Response);
-    if (r.ok) return;
-    if (i === 3) throw new Error(`Backup of ${rel} failed: ${r.status} ${await r.text()}`);
+    if (r.ok) return void (backupOk = true);
+    if (i === 3) {
+      // Never fail his save over the copy: the file is on this disk; the log and /api/status say the copy failed.
+      backupOk = false;
+      return console.error(`Backup of ${rel} failed: ${r.status} ${await r.text()}`);
+    }
     await new Promise((ok) => setTimeout(ok, 500 * 2 ** i));
   }
 }
