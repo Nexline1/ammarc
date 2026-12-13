@@ -30,6 +30,7 @@ class AppState extends ChangeNotifier {
   bool demo = false;
   Project? project;
   List<ProjectSummary> projects = [];
+  Map<String, String> folderNotes = {}; // project name → its standing instructions for Claude
   String? busy; // what the app is doing right now, in his language
   Uint8List? preview; // a render streaming in
   Tool tool = Tool.select;
@@ -130,6 +131,19 @@ class AppState extends ChangeNotifier {
 
   Future<void> refreshProjects() async {
     projects = [for (final p in await Api.i.get('/api/projects') as List) ProjectSummary.fromJson(p)];
+    try {
+      folderNotes = Map<String, String>.from(await Api.i.get('/api/folders') as Map);
+    } catch (_) {} // an older server without project instructions
+    notifyListeners();
+  }
+
+  Future<void> setFolderNotes(String name, String text) async {
+    await Api.i.put('/api/folders', {'name': name, 'instructions': text});
+    if (text.trim().isEmpty) {
+      folderNotes.remove(name);
+    } else {
+      folderNotes[name] = text;
+    }
     notifyListeners();
   }
 

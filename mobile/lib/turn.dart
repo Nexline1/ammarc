@@ -82,6 +82,7 @@ Future<void> runTurn(String sentence, {String? shown, bool autoFix = false}) asy
     ];
     final res = await Api.i.job('turn', {
       'sentence': sentence, 'lang': lang, 'w': w, 'h': h, 'scene': scene.toJson(), 'history': history,
+      'instructions': _s.folderNotes[project.folder] ?? '', // the project's standing instructions, if it's in one
       'base': empty ? null : await forClaude(base),
       'overlay': empty ? null : await forClaude(overlay),
     }) as Map<String, dynamic>;
@@ -117,7 +118,8 @@ Future<void> runTurn(String sentence, {String? shown, bool autoFix = false}) asy
           if (here()) _s.edit((p) => p.messages.lastWhere((m) => m.role == 'agent').peek = peek, undoable: false); // on the question itself
         }
         if (guess.isNotEmpty) _justAnswered = true; // his "Yes" to "This one?" goes straight to drawing
-        if (assumptions.isEmpty && !locates(scene)) _askWhere(sentence); // "where?" (a question with choices waits for his tap instead)
+        // A reply stays in the chat. It used to open the sketch page whenever nothing was marked, so every plain
+        // chat answer ("hey") threw him into sketching. If Claude asks where, he taps Mark himself.
         return;
       case 'make_part':
         _s.update(() => _s.busy = _s.t('rendering'));
