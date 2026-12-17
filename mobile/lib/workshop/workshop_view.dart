@@ -99,6 +99,7 @@ class _WorkshopViewState extends State<WorkshopView> with TickerProviderStateMix
   bool exploded = false;
   bool looking = false; // Recognise is reading his photo
   int libTab = 0, inspTab = 0; // bottom strip: parts | builds; inspector: overview | specs | ports
+  Family? shelf; // which kind of equipment the parts strip shows (null = all)
   Map<String, V3> _explodeOff = {};
   late final AnimationController _settle = AnimationController(vsync: this)..addListener(_onSettle);
   Map<String, V3> _settleFrom = {};
@@ -625,7 +626,7 @@ class _WorkshopViewState extends State<WorkshopView> with TickerProviderStateMix
 
   // ---------- actions ----------
 
-  void addPart(String partId, {Offset? at}) {
+  void addPart(String partId, {Offset? at, String? size}) {
     _snapshot();
     V3 pos;
     if (at != null) {
@@ -644,8 +645,9 @@ class _WorkshopViewState extends State<WorkshopView> with TickerProviderStateMix
       }
     }
     // Every new part rests on the floor (a hoist hangs from its top hook, so it would sink through it).
-    final low = partById(partId).build(partById(partId).defaultSize).bounds.$1.y;
-    final p = a.add(partId, V3(pos.x, -low, pos.z));
+    final sz = size ?? partById(partId).defaultSize;
+    final low = partById(partId).build(sz).bounds.$1.y;
+    final p = a.add(partId, V3(pos.x, -low, pos.z), size: sz);
     HapticFeedback.selectionClick();
     setState(() => selected = p.uid);
   }
@@ -800,12 +802,12 @@ class _WorkshopViewState extends State<WorkshopView> with TickerProviderStateMix
                       width: 58, height: 4,
                       child: ClipRRect(
                         borderRadius: BorderRadius.circular(2),
-                        child: LinearProgressIndicator(value: done.length / 5, backgroundColor: brand.paperLine, valueColor: AlwaysStoppedAnimation(brand.copper)),
+                        child: LinearProgressIndicator(value: done.length / builds.length, backgroundColor: brand.paperLine, valueColor: AlwaysStoppedAnimation(brand.copper)),
                       ),
                     ),
                   ]),
                   SizedBox(width: 8),
-                  Text('${done.length}/5', style: brand.mono(12.5, weight: 700)),
+                  Text('${done.length}/${builds.length}', style: brand.mono(12.5, weight: 700)),
                 ]),
               ),
             ),
@@ -814,7 +816,7 @@ class _WorkshopViewState extends State<WorkshopView> with TickerProviderStateMix
 
   Widget _empty() => Center(
         child: Padding(
-          padding: EdgeInsets.fromLTRB(32, 32, 32, 90),
+          padding: EdgeInsets.fromLTRB(24, 12, 24, 96),
           child: Column(mainAxisSize: MainAxisSize.min, children: [
             if (widget.recognise != null) ...[
               FilledButton.icon(
@@ -828,6 +830,25 @@ class _WorkshopViewState extends State<WorkshopView> with TickerProviderStateMix
             Text(t('Tap or drag a part from below.', 'اضغط أو اسحب قطعة من تحت.'), textAlign: TextAlign.center, style: brand.display(17, weight: 600)),
             SizedBox(height: 6),
             Text(t('Bring two parts together: green rings snap,\nred rings say why not.', 'قرّب قطعتين: الحلقات الخضراء تركب،\nوالحمراء تقول ليش لا.'), textAlign: TextAlign.center, style: brand.ui(14, color: brand.graphiteSoft, height: 1.45)),
+            SizedBox(height: 22),
+            // Real jobs from the plant: one tap starts the guided build, step by step.
+            Text(t('OR BUILD A REAL JOB', 'أو ابنِ شغلة حقيقية'), style: brand.mono(11, weight: 700, color: brand.graphiteSoft).copyWith(letterSpacing: 1.4)),
+            SizedBox(height: 10),
+            Wrap(alignment: WrapAlignment.center, spacing: 8, runSpacing: 8, children: [
+              for (final n in const [8, 9, 10, 11, 12])
+                if (builds.where((b) => b.n == n).firstOrNull case final b?)
+                  ActionChip(
+                    onPressed: () => startBuild(b),
+                    avatar: SizedBox(width: 22, height: 22, child: CustomPaint(painter: PartPainter(partById(b.parts.first.$1).build(b.parts.first.$2 ?? partById(b.parts.first.$1).defaultSize), IsoView.frontRight))),
+                    label: Text(ar ? b.ar : b.en),
+                    labelStyle: brand.ui(13, weight: 600, color: brand.graphite),
+                    backgroundColor: brand.paperRaised,
+                    side: BorderSide(color: brand.copper.withValues(alpha: 0.55)),
+                    shape: StadiumBorder(),
+                    visualDensity: VisualDensity.compact,
+                    materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  ),
+            ]),
           ]),
         ),
       );
@@ -923,9 +944,43 @@ class _WorkshopViewState extends State<WorkshopView> with TickerProviderStateMix
             tab(0, t('PARTS', 'القطع')),
             tab(1, t('BUILDS', 'التركيبات')),
             Spacer(),
-            Text(libTab == 0 ? '${guide == null ? parts.length + myParts.length : guide!.parts.length}' : '${done.length}/5', style: brand.mono(11, color: brand.graphiteSoft)),
+            Text(libTab == 0 ? '${guide == null ? parts.length + myParts.length : guide!.parts.length}' : '${done.length}/${builds.length}', style: brand.mono(11, color: brand.graphiteSoft)),
           ]),
         ),
+        // ~55 parts: one row of filters by kind of equipment, so he finds the valve without scrolling past ladders.
+        if (libTab == 0 && guide == null)
+          SizedBox(
+            height: 34,
+            child: ListView(scrollDirection: Axis.horizontal, padding: EdgeInsets.symmetric(horizontal: 12), children: [
+              for (final (f, en, ar) in <(Family?, String, String)>[
+                (null, 'All', 'الكل'),
+                (Family.pipework, 'Pipes & valves', 'أنابيب ومحابس'),
+                (Family.ductwork, 'Ducts & fume', 'دكت وأبخرة'),
+                (Family.platform, 'Platforms', 'منصات'),
+                (Family.structure, 'Steelwork', 'حديد إنشائي'),
+                (Family.lifting, 'Lifting', 'رفع'),
+              ])
+                Padding(
+                  padding: EdgeInsetsDirectional.only(end: 6),
+                  child: ChoiceChip(
+                    label: Text(t(en, ar)),
+                    selected: shelf == f,
+                    onSelected: (_) {
+                      HapticFeedback.selectionClick();
+                      setState(() => shelf = f);
+                      if (_strip.hasClients) _strip.jumpTo(0);
+                    },
+                    showCheckmark: false,
+                    visualDensity: VisualDensity.compact,
+                    labelStyle: brand.ui(12, weight: 600, color: shelf == f ? brand.graphite : brand.graphiteSoft),
+                    selectedColor: brand.copperTint,
+                    backgroundColor: brand.paperRaised,
+                    side: BorderSide(color: shelf == f ? brand.copper : brand.paperLine),
+                    shape: StadiumBorder(),
+                  ),
+                ),
+            ]),
+          ),
         SizedBox(
           height: 112,
           // A laptop mouse wheel only goes up and down: turn it into sideways scrolling here.
@@ -942,20 +997,23 @@ class _WorkshopViewState extends State<WorkshopView> with TickerProviderStateMix
             children: libTab == 0
                 ? [
                     if (guide == null) _myPartTile(),
-                    for (final p in guide == null ? [...myParts, ...parts] : [for (final (id, _) in guide!.parts) partById(id)])
+                    // In a guided build each tile carries the size that step needs (a DN50 stand, a cover held open).
+                    for (final (p, sz) in guide == null
+                        ? [for (final d in [...myParts, ...parts].where((p) => shelf == null || p.family == shelf)) (d, null)]
+                        : [for (final (id, s) in guide!.parts) (partById(id), s)])
                       Draggable<String>(
                         data: p.id,
                         affinity: Axis.vertical, // sideways = scroll the strip; upwards = carry the part onto the paper
                         feedback: SizedBox(width: 90, height: 90, child: CustomPaint(painter: PartPainter(p.build(p.defaultSize), IsoView.frontRight))),
                         childWhenDragging: Opacity(opacity: 0.35, child: _tile(p.id, ar ? p.ar : p.en)),
-                        child: GestureDetector(onTap: () => addPart(p.id), onLongPress: p.id.startsWith('my-') ? () => _removeMyPart(p) : null, child: _tile(p.id, ar ? p.ar : p.en)),
+                        child: GestureDetector(onTap: () => addPart(p.id, size: sz), onLongPress: p.id.startsWith('my-') ? () => _removeMyPart(p) : null, child: _tile(p.id, ar ? p.ar : p.en)),
                       ),
                   ]
                 : [
                     for (final b in builds)
                       GestureDetector(
                         onTap: () => startBuild(b),
-                        child: _tile(_signature[b.n]!, '${b.n}. ${ar ? b.ar : b.en}', width: 132, ticked: done.contains(b.n), on: guide?.n == b.n),
+                        child: _tile(_signature[b.n] ?? b.parts.last.$1, '${b.n}. ${ar ? b.ar : b.en}', width: 132, ticked: done.contains(b.n), on: guide?.n == b.n),
                       ),
                   ],
           ),

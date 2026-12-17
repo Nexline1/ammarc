@@ -89,7 +89,8 @@ const reasonG = 'A ladder hooks onto the platform edge, not onto the handrail.';
 const reasonH = "Two ladders can't hook onto each other. Hook the ladder onto a platform edge.";
 const reasonJ = 'A hook hangs from the trolley under the beam, not from the end of the beam.';
 const reasonK = 'Hang the hoist by its top hook from the trolley, and lift the load with its bottom hook. A load never hangs straight from the trolley.';
-const reasonP = "These belong to different kinds of equipment. A pipe, a duct, a platform and a hoist don't connect to each other.";
+const reasonP = "These belong to different kinds of equipment. A pipe, a duct, a platform, steelwork and a hoist don't connect to each other.";
+const reasonS = 'A hinged cover sits on the edge of a trench, and a trench edge only takes a cover.';
 
 class Assembly {
   final parts = <String, Placed>{};
@@ -137,7 +138,7 @@ class Assembly {
     final rule = _pairRule(pa, a, pb, b);
     if (rule != null) return Verdict.no(rule);
     if (_sizeMatters(a.type) && a.size != b.size) {
-      return Verdict.no("${b.size} ${_noun(pb.partId)} won't meet ${a.size} ${_noun(pa.partId)}: different sizes. This kit has no reducer.");
+      return Verdict.no("${b.size} ${_noun(pb.partId)} won't meet ${a.size} ${_noun(pa.partId)}: different sizes. Put a Reducer between them.");
     }
     if (!isFree(mover) || !isFree(target)) return const Verdict.no(reasonTaken);
     // A post's base stands on top of a grating edge, whichever way the edge faces.
@@ -275,12 +276,19 @@ String? _pairRule(Placed pa, Port a, Placed pb, Port b) {
       if (ta == PortType.hook) {
         String k(Placed p, Port port) => '${p.partId}.${port.id}';
         final s = {k(pa, a), k(pb, b)};
-        final lug = s.any((x) => x.startsWith('steel-tank.lug'));
-        final ok = (s.contains('chain-hoist.top') && s.contains('beam-trolley.eye')) ||
-            (s.contains('chain-hoist.load') && (lug || s.contains('wire-sling.top'))) ||
-            (s.contains('wire-sling.load') && lug);
+        // What a hoist hangs from, and the loads it (or a sling under it) can lift.
+        final carrier = s.contains('beam-trolley.eye') || s.contains('jib-crane.eye');
+        final load = s.any((x) => x.startsWith('steel-tank.lug')) || s.contains('crucible.bail') || s.contains('anode-assembly.top');
+        final ok = (s.contains('chain-hoist.top') && carrier) ||
+            (s.contains('chain-hoist.load') && (load || s.contains('wire-sling.top'))) ||
+            (s.contains('wire-sling.load') && load);
         return ok ? null : reasonK;
       }
+      return null;
+    case Family.structure:
+      final trench = {pa.partId, pb.partId}.intersection({'concrete-trench', 'hinged-cover'});
+      final isEdge = a.size == 'trench' || b.size == 'trench';
+      if (isEdge) return trench.length == 2 && a.size == b.size ? null : reasonS;
       return null;
   }
 }
@@ -310,6 +318,35 @@ const partMaterial = {
   'chain-hoist': 'yellow 1 t chain hoist',
   'beam-trolley': 'steel HEB200 runway beam with a trolley',
   'steel-tank': 'steel tank with lifting lugs',
+  'pipe-reducer': 'galvanised steel concentric reducer',
+  'pipe-bend-180': 'galvanised steel 180° return bend (U-bend)',
+  'pipe-support': 'galvanised pipe resting in a yellow U-bolt on a dark steel support stand bolted to the floor with anchor bolts',
+  'flex-hose': 'braided stainless-steel flexible hose with galvanised flanges',
+  'gauge-spool': 'short galvanised pipe with a red root valve and a black-cased 0–10 bar pressure gauge on top',
+  'butterfly-valve': 'blue wafer butterfly valve with a red lever, clamped between flanges',
+  'y-strainer': 'dark cast-steel flanged Y-strainer with its screen leg angled down',
+  'globe-valve': 'dark cast-steel flanged globe valve with a round body and handwheel',
+  'pipe-cap': 'galvanised welded pipe end cap',
+  'expansion-joint': 'stainless-steel bellows expansion joint with tie rods between flanges',
+  'centrifugal-pump': 'end-suction centrifugal pump: blue electric motor, yellow coupling guard, grey-blue volute casing, on a steel base frame',
+  'air-receiver': 'green vertical compressed-air receiver tank on three legs, with a brass safety valve, pressure gauge and drain',
+  'fire-hydrant': 'red pillar fire hydrant with two brass outlets on a concrete pad',
+  'safety-shower': 'green emergency safety shower with eyewash bowl, pull rod and yellow handle',
+  'duct-damper': 'galvanised duct damper with a yellow quadrant and red lever',
+  'bag-filter': 'large galvanised bag-filter (dry scrubber) housing on dark steel legs with a hopper, rotary valve and roof handrail, as in an aluminium smelter gas treatment centre',
+  'exhaust-stack': 'tall galvanised exhaust stack on a concrete base with a yellow sampling platform and red-and-white warning bands',
+  'reduction-pot': 'aluminium smelter reduction pot (prebake electrolysis cell): long dark steel shell with cradles, aluminium hood covers, superstructure with aluminium anode rods and a copper anode beam, fume duct take-off',
+  'safety-gate': 'safety-yellow self-closing spring gate in the handrail',
+  'anchor-plate': 'dark steel base plate fixed to concrete with four anchor bolts',
+  'steel-column': 'painted grey HEB200 steel column with cap and base plates',
+  'steel-beam': 'painted grey HEB200 steel I-beam with bolted end plates',
+  'angle-bracket': 'painted grey steel angle bracket with gusset, bolted',
+  'flat-bar': 'galvanised flat bar stay bolted at both ends',
+  'concrete-trench': 'concrete trench with galvanised steel edge angles',
+  'hinged-cover': 'hinged steel chequer-plate cover on the trench edge',
+  'crucible': 'dark steel metal-tapping crucible (ladle) with refractory lid, siphon tube and yellow bail',
+  'anode-assembly': 'carbon anode block on a cast-iron stub yoke with a bright aluminium rod',
+  'jib-crane': 'safety-yellow pillar jib crane on a concrete pad with a trolley on the arm',
 };
 
 String _how(PortType a, PortType b) {
@@ -318,6 +355,7 @@ String _how(PortType a, PortType b) {
   if (t.contains(PortType.flangeFace)) return t.contains(PortType.pipeEnd) ? 'welded' : 'bolted';
   if (t.contains(PortType.ductOpening) && t.length == 1) return 'flanged and bolted';
   if (t.contains(PortType.hook)) return 'hung';
+  if (t.contains(PortType.boltPlate)) return 'bolted';
   return 'fitted';
 }
 

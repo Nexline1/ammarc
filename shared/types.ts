@@ -178,7 +178,10 @@ export const CutoutRequest = z.object({ image: DataUrl, size: z.string().regex(/
 
 // Recognise: his photo -> the Workshop parts it shows, so he can start from what is already there.
 export const WORKSHOP_PARTS = ['pipe-straight', 'pipe-elbow-90', 'flange-pair', 'gate-valve', 'duct-straight', 'duct-elbow', 'inspection-door',
-  'grating-panel', 'handrail-section', 'handrail-post', 'ladder', 'chain-hoist', 'beam-trolley', 'steel-tank'] as const;
+  'grating-panel', 'handrail-section', 'handrail-post', 'ladder', 'chain-hoist', 'beam-trolley', 'steel-tank',
+  'check-valve', 'ball-valve', 'butterfly-valve', 'globe-valve', 'y-strainer', 'pipe-tee', 'pipe-reducer', 'pipe-support', 'expansion-joint',
+  'centrifugal-pump', 'air-receiver', 'fire-hydrant', 'safety-shower', 'duct-damper', 'duct-fan', 'bag-filter', 'exhaust-stack',
+  'steel-column', 'steel-beam', 'angle-bracket', 'flat-bar', 'concrete-trench', 'hinged-cover', 'crucible', 'anode-assembly', 'jib-crane'] as const;
 export const RecogniseRequest = z.object({ image: DataUrl, lang: Lang });
 export const Recognised = z.object({
   parts: z.array(z.object({
