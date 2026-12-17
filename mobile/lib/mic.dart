@@ -62,13 +62,18 @@ class Mic {
         mime = 'audio/wav';
       }
       s.update(() => s.busy = '…');
+      String text;
       try {
-        onText(await Api.i.transcribe(audio, mime, s.lang));
+        text = await Api.i.transcribe(audio, mime, s.lang);
       } catch (e) {
-        s.oops(e);
-      } finally {
         s.update(() => s.busy = null);
+        return s.oops(e);
       }
+      // Clear "busy" BEFORE handing the words on: send() ignores anything while busy, which silently dropped
+      // every voice message.
+      s.update(() => s.busy = null);
+      if (text.trim().isEmpty) return s.say(s.t('micEmpty'));
+      onText(text);
       return;
     }
     if (!await _rec.hasPermission()) return s.say(s.t('micDenied'));
