@@ -74,6 +74,18 @@ export async function cutout(image: string, size: string): Promise<string> {
 
 export async function transcribe(audio: Buffer, mime: string): Promise<string> {
   const ext = mime.includes('wav') ? 'wav' : mime.includes('mp4') || mime.includes('m4a') ? 'mp4' : mime.includes('ogg') ? 'ogg' : 'webm';
-  const res = await api().audio.transcriptions.create({ file: await toFile(audio, `speech.${ext}`, { type: mime }), model: TRANSCRIBE_MODEL });
-  return res.text.trim();
+  // A hint of his words helps the model spell plant terms in either language.
+  const prompt = 'Bahraini Arabic or English, often mixed. Plant engineering: pipe, flange, elbow, valve, duct, bolt, bracket, stopper, بايب، كوع، فلنجة، برغي، صامولة.';
+  let last: unknown;
+  // The configured model first; if it is refused (renamed, not on this account), fall back rather than fail silently.
+  for (const model of [...new Set([TRANSCRIBE_MODEL, 'gpt-4o-transcribe', 'whisper-1'])]) {
+    try {
+      const res = await api().audio.transcriptions.create({ file: await toFile(audio, `speech.${ext}`, { type: mime }), model, prompt });
+      return res.text.trim();
+    } catch (e) {
+      last = e;
+      console.error(`transcribe with ${model} failed:`, (e as Error).message);
+    }
+  }
+  throw last;
 }

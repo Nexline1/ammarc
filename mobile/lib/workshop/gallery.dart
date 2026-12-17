@@ -89,6 +89,11 @@ class _PartsGalleryState extends State<PartsGallery> {
 }
 
 /// Draws one part fitted into its box, with optional port rings.
+/// Each part's picture for tiles and previews, built once: rebuilding ~50 meshes on every tap made the shelf stutter,
+/// and a new mesh each build also made every tile repaint.
+final _thumbs = <String, Mesh>{};
+Mesh thumbMesh(PartDef p, [String? size]) => _thumbs.putIfAbsent('${p.id}|${size ?? p.defaultSize}', () => p.build(size ?? p.defaultSize));
+
 class PartPainter extends CustomPainter {
   PartPainter(this.mesh, this.view, {this.ports = const []});
   final Mesh mesh;

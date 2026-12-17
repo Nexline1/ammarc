@@ -22,7 +22,7 @@ import '../brand.dart' as brand;
 import '../chat.dart' show ChatHome;
 import 'assembly.dart';
 import 'builds.dart';
-import 'gallery.dart' show PartPainter;
+import 'gallery.dart' show PartPainter, thumbMesh;
 import 'iso.dart';
 import 'my_parts.dart';
 import 'parts.dart';
@@ -839,7 +839,7 @@ class _WorkshopViewState extends State<WorkshopView> with TickerProviderStateMix
                 if (builds.where((b) => b.n == n).firstOrNull case final b?)
                   ActionChip(
                     onPressed: () => startBuild(b),
-                    avatar: SizedBox(width: 22, height: 22, child: CustomPaint(painter: PartPainter(partById(b.parts.first.$1).build(b.parts.first.$2 ?? partById(b.parts.first.$1).defaultSize), IsoView.frontRight))),
+                    avatar: SizedBox(width: 22, height: 22, child: CustomPaint(painter: PartPainter(thumbMesh(partById(b.parts.first.$1), b.parts.first.$2), IsoView.frontRight))),
                     label: Text(ar ? b.ar : b.en),
                     labelStyle: brand.ui(13, weight: 600, color: brand.graphite),
                     backgroundColor: brand.paperRaised,
@@ -1016,7 +1016,7 @@ class _WorkshopViewState extends State<WorkshopView> with TickerProviderStateMix
                       Draggable<String>(
                         data: p.id,
                         affinity: Axis.vertical, // sideways = scroll the strip; upwards = carry the part onto the paper
-                        feedback: SizedBox(width: 90, height: 90, child: CustomPaint(painter: PartPainter(p.build(p.defaultSize), IsoView.frontRight))),
+                        feedback: SizedBox(width: 90, height: 90, child: CustomPaint(painter: PartPainter(thumbMesh(p), IsoView.frontRight))),
                         childWhenDragging: Opacity(opacity: 0.35, child: _tile(p.id, ar ? p.ar : p.en)),
                         child: GestureDetector(onTap: () => addPart(p.id, size: sz), onLongPress: p.id.startsWith('my-') ? () => _removeMyPart(p) : null, child: _tile(p.id, ar ? p.ar : p.en)),
                       ),
@@ -1093,7 +1093,7 @@ class _WorkshopViewState extends State<WorkshopView> with TickerProviderStateMix
       builder: (c) => AlertDialog(
         title: Text(ar ? def.ar : def.en),
         content: Column(mainAxisSize: MainAxisSize.min, children: [
-          SizedBox(width: 260, height: 200, child: CustomPaint(painter: PartPainter(def.build(def.defaultSize), IsoView.frontRight))),
+          SizedBox(width: 260, height: 200, child: CustomPaint(painter: PartPainter(thumbMesh(def), IsoView.frontRight))),
           SizedBox(height: 8),
           Text(def.label(def.defaultSize), style: brand.mono(12, color: brand.graphiteSoft)),
           SizedBox(height: 6),
@@ -1141,7 +1141,7 @@ class _WorkshopViewState extends State<WorkshopView> with TickerProviderStateMix
       ),
       child: Stack(children: [
         Column(children: [
-          Expanded(child: Padding(padding: EdgeInsets.fromLTRB(10, 8, 10, 2), child: CustomPaint(size: Size.infinite, painter: PartPainter(p.build(p.defaultSize), IsoView.frontRight)))),
+          Expanded(child: Padding(padding: EdgeInsets.fromLTRB(10, 8, 10, 2), child: RepaintBoundary(child: CustomPaint(size: Size.infinite, painter: PartPainter(thumbMesh(p), IsoView.frontRight))))),
           Padding(
             padding: EdgeInsets.fromLTRB(6, 0, 6, 8),
             child: Text(label, maxLines: width > 100 ? 2 : 1, overflow: TextOverflow.ellipsis, textAlign: TextAlign.center, style: brand.ui(11, weight: 600, height: 1.2)),
