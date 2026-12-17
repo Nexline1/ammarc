@@ -25,10 +25,11 @@ export async function* render(plan: Plan, prompt: string, image: string, mask: s
   const files = [await toFile(fromDataUrl(image), 'scene.png', { type: 'image/png' })];
   for (const [i, r] of refs.entries()) files.push(await toFile(fromDataUrl(r), `ref${i}.png`, { type: 'image/png' }));
   const stream = await api().images.edit({
-    model: plan.action === 'generate' ? FAST_MODEL : EDIT_MODEL,
+    model: EDIT_MODEL, // "make it real / 3d" is what he shows his boss: always the better model
     image: files,
     ...(mask ? { mask: await toFile(fromDataUrl(mask), 'mask.png', { type: 'image/png' }) } : {}),
-    prompt,
+    // Without this the model doesn't know the extra images are the objects to copy, not scenes to blend.
+    prompt: refs.length ? `Image 1 is the scene to edit. ${refs.length > 1 ? `Images 2–${refs.length + 1} are reference photos` : 'Image 2 is a reference photo'} of the exact object to put in it: copy its shape, parts, proportions, colour and finish faithfully, at the place and size described.\n\n${prompt}` : prompt,
     size,
     quality: QUALITY,
     output_format: 'png',

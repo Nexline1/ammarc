@@ -70,6 +70,9 @@ export const Plan = z.object({
     .describe('0 normally. For a see-through / transparent / glass-like object he wants to see behind: 0.35–0.6 (how much of what is behind shows). Describe the object as solid in change; the app blends it over the photo.'),
   see_through_existing: z.boolean().default(false)
     .describe('true when the see-through object is ALREADY in the photo: then change removes it and shows what is behind it (the hole, the pipe), and the app keeps part of the object on top.'),
+  use_ref: z.boolean().default(false),
+  aspect: z.enum(['keep', 'portrait', 'landscape', 'square']).default('keep').describe('change the picture shape: portrait for a phone wallpaper, story or poster; landscape for a banner or desktop; square. keep otherwise')
+    .describe('true only when his words point at the reference photo he sent earlier ("this", "same as this", "like this", "مثل هذا"): the image model then gets that photo as the object to copy. false otherwise.'),
   confirm: z.boolean().default(false)
     .describe('true when getting it wrong would waste a render: a size or gap, see-through, a target that is not obvious, or a big change to the whole picture. The app then shows your reply with Go / Change before drawing.'),
   remove_boxes: z.array(z.object({ x0: z.number(), y0: z.number(), x1: z.number(), y1: z.number() }))
@@ -102,6 +105,7 @@ export const TurnRequest = z.object({
   scene: Scene,
   history: z.array(ChatLine).max(12),
   instructions: z.string().max(4000).default(''), // the project's standing instructions, when the idea sits in one
+  refs: z.array(DataUrl).max(2).default([]), // a photo he sent just before ("same as this"): the object to copy
 });
 export type TurnRequest = z.infer<typeof TurnRequest>;
 
@@ -175,7 +179,10 @@ export const CutoutRequest = z.object({ image: DataUrl, size: z.string().regex(/
 
 // Recognise: his photo -> the Workshop parts it shows, so he can start from what is already there.
 export const WORKSHOP_PARTS = ['pipe-straight', 'pipe-elbow-90', 'flange-pair', 'gate-valve', 'duct-straight', 'duct-elbow', 'inspection-door',
-  'grating-panel', 'handrail-section', 'handrail-post', 'ladder', 'chain-hoist', 'beam-trolley', 'steel-tank'] as const;
+  'grating-panel', 'handrail-section', 'handrail-post', 'ladder', 'chain-hoist', 'beam-trolley', 'steel-tank',
+  'check-valve', 'ball-valve', 'butterfly-valve', 'globe-valve', 'y-strainer', 'pipe-tee', 'pipe-reducer', 'pipe-support', 'expansion-joint',
+  'centrifugal-pump', 'air-receiver', 'fire-hydrant', 'safety-shower', 'duct-damper', 'duct-fan', 'bag-filter', 'exhaust-stack',
+  'steel-column', 'steel-beam', 'angle-bracket', 'flat-bar', 'concrete-trench', 'hinged-cover', 'crucible', 'anode-assembly', 'jib-crane'] as const;
 export const RecogniseRequest = z.object({ image: DataUrl, lang: Lang });
 export const Recognised = z.object({
   parts: z.array(z.object({

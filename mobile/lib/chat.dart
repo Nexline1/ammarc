@@ -1,8 +1,11 @@
 // The home screen: one conversation, like ChatGPT. His photos and every picture Ammarc makes live inside it;
 // tapping a picture opens the editor to mark it. Ideas are the conversations in the side menu.
+import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/physics.dart';
+import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
 
 import 'package:share_plus/share_plus.dart';
@@ -92,8 +95,29 @@ class ChatHome extends StatefulWidget {
   State<ChatHome> createState() => _ChatHomeState();
 }
 
-class _ChatHomeState extends State<ChatHome> {
+class _ChatHomeState extends State<ChatHome> with SingleTickerProviderStateMixin {
   final input = TextEditingController();
+  // The side menu sits under the chat; the chat page slides right over it, following the finger.
+  late final menu = AnimationController(vsync: this);
+  double _menuW = 300;
+
+  void openMenu() => _settle(1, 0);
+  void closeMenu() => _settle(0, 0);
+
+  /// Spring to open or shut, starting at the finger's speed (no seam between drag and animation).
+  void _settle(double target, double velocity) {
+    if (MediaQuery.of(context).disableAnimations) {
+      menu.value = target;
+      return;
+    }
+    menu.animateWith(SpringSimulation(SpringDescription.withDampingRatio(mass: 1, stiffness: 260, ratio: 1), menu.value, target, velocity));
+  }
+
+  void _dragEnd(DragEndDetails d) {
+    final v = (d.primaryVelocity ?? 0) / _menuW;
+    final projected = menu.value + v * 0.18; // where the flick was heading
+    _settle(projected > 0.5 ? 1 : 0, v);
+  }
 
   @override
   void initState() {
@@ -105,6 +129,7 @@ class _ChatHomeState extends State<ChatHome> {
   @override
   void dispose() {
     _s.removeListener(_toast);
+    menu.dispose();
     super.dispose();
   }
 
@@ -139,16 +164,18 @@ class _ChatHomeState extends State<ChatHome> {
             if (mounted && _s.awaiting != null && ModalRoute.of(context)?.isCurrent == true) openEditor(context);
           });
         }
-        return Scaffold(
+        final w = MediaQuery.sizeOf(context).width;
+        final docked = w >= 900; // a computer: the side menu stays open beside the chat
+        final page = Scaffold(
           backgroundColor: warmPaper,
-          drawer: _Ideas(),
           appBar: AppBar(
             backgroundColor: warmPaper,
             surfaceTintColor: warmPaper,
             scrolledUnderElevation: 0,
-            leading: Builder(builder: (c) => IconButton(tooltip: t('ideas'), icon: Icon(Icons.menu_rounded, color: ink), onPressed: () => Scaffold.of(c).openDrawer())),
+            leading: docked ? null : IconButton(tooltip: t('ideas'), icon: Icon(Icons.menu_rounded, color: ink), onPressed: openMenu),
+            automaticallyImplyLeading: false,
             centerTitle: true,
-            title: Text(p == null || msgs.isEmpty ? 'Ammarc' : p.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600, color: ink)),
+            title: Text(p == null || msgs.isEmpty ? 'Ammarc' : p.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: display(17, weight: 600)),
             actions: [
               IconButton(tooltip: t('workshop'), icon: Icon(Icons.view_in_ar_rounded, color: ink, size: 24), onPressed: _s.busy == null ? () => openWorkshop(context) : null),
               IconButton(tooltip: t('newIdea'), icon: Icon(Icons.edit_square, color: ink, size: 22), onPressed: _s.busy == null ? () => _s.open(_s.newProject()) : null),
@@ -175,138 +202,181 @@ class _ChatHomeState extends State<ChatHome> {
             ]))),
           ),
         );
+        if (docked) {
+          return Material(
+            color: paperDeep,
+            child: Row(children: [
+              SizedBox(width: 300, child: _Ideas(close: () {})),
+              Expanded(child: ClipRRect(borderRadius: BorderRadius.horizontal(left: Radius.circular(20)), child: page)),
+            ]),
+          );
+        }
+        _menuW = math.min(w * 0.84, 360.0);
+        return ListenableBuilder(
+          listenable: menu,
+          builder: (c, child) => PopScope(
+            canPop: menu.value == 0, // Android back closes the menu first
+            onPopInvokedWithResult: (didPop, _) {
+              if (!didPop) closeMenu();
+            },
+            child: child!,
+          ),
+          child: GestureDetector(
+            onHorizontalDragUpdate: (d) => menu.value += (d.primaryDelta ?? 0) / _menuW,
+            onHorizontalDragEnd: _dragEnd,
+            child: Material(
+              color: paperDeep,
+              child: Stack(children: [
+                // The menu, drifting in a little behind the page (a slight parallax).
+                AnimatedBuilder(
+                  animation: menu,
+                  builder: (c, child) => Positioned(left: -(1 - menu.value) * _menuW * 0.25, top: 0, bottom: 0, width: _menuW, child: child!),
+                  child: _Ideas(close: closeMenu),
+                ),
+                AnimatedBuilder(
+                  animation: menu,
+                  child: page,
+                  builder: (c, child) {
+                    final v = menu.value;
+                    // Same widget tree open or shut, so the chat keeps its scroll and typing.
+                    return Transform.translate(
+                      offset: Offset(v * _menuW, 0),
+                      child: DecoratedBox(
+                        decoration: BoxDecoration(
+                          borderRadius: BorderRadius.circular(30 * v),
+                          boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: 0.18 * v), blurRadius: 30, offset: Offset(-6, 0))],
+                        ),
+                        child: ClipRRect(
+                          borderRadius: BorderRadius.circular(30 * v),
+                          child: Stack(children: [
+                            IgnorePointer(ignoring: v > 0, child: child),
+                            // Tap the page that's still showing to close the menu.
+                            if (v > 0) Positioned.fill(child: GestureDetector(onTap: closeMenu, child: ColoredBox(color: Colors.black.withValues(alpha: 0.12 * v)))),
+                          ]),
+                        ),
+                      ),
+                    );
+                  },
+                ),
+              ]),
+            ),
+          ),
+        );
       },
     );
   }
 }
 
-/// What a new idea opens on: a greeting and four ways to start.
-/// The Workshop is the main thing, so it gets the full-width dark card above the photo choices.
-class _WorkshopBanner extends StatelessWidget {
-  const _WorkshopBanner({required this.onTap});
-  final VoidCallback onTap;
-  @override
-  Widget build(BuildContext context) {
-    final t = _s.t;
-    return Material(
-      color: const Color(0xFF16191D), // the brand graphite in both themes: the main feature stays the dark card
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18), side: darkMode ? BorderSide(color: paperLine, width: 1.5) : BorderSide.none),
-      clipBehavior: Clip.antiAlias,
-      child: InkWell(
-        onTap: onTap,
-        splashColor: copper.withValues(alpha: 0.18),
-        child: CustomPaint(
-          painter: _GridPainter(),
-          child: Padding(
-            padding: EdgeInsetsDirectional.fromSTEB(16, 18, 14, 18),
-            child: Row(children: [
-              Container(
-                width: 52,
-                height: 52,
-                decoration: BoxDecoration(color: const Color(0xFFF4EEDF), borderRadius: BorderRadius.circular(14)),
-                child: Icon(Icons.view_in_ar_rounded, color: copper, size: 30),
-              ),
-              SizedBox(width: 14),
-              Expanded(
-                child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
-                  Text(t('workshop').toUpperCase(), style: TextStyle(fontFamily: 'Space Grotesk', fontSize: 17, fontWeight: FontWeight.w700, letterSpacing: 1.6, color: const Color(0xFFF4EEDF))),
-                  SizedBox(height: 4),
-                  Text(t('workshopCard'), style: TextStyle(fontSize: 13.5, height: 1.35, color: const Color(0xFFF4EEDF).withValues(alpha: 0.72))),
-                ]),
-              ),
-              SizedBox(width: 8),
-              Container(
-                width: 34,
-                height: 34,
-                decoration: BoxDecoration(color: copper, shape: BoxShape.circle),
-                child: Icon(Icons.arrow_forward_rounded, color: Colors.white, size: 20),
-              ),
-            ]),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-/// Faint engineering-paper squares on the dark card, the Workshop's own floor.
-class _GridPainter extends CustomPainter {
-  @override
-  void paint(Canvas canvas, Size size) {
-    final p = Paint()..color = const Color(0x12F4EEDF)..strokeWidth = 1;
-    for (double x = 14; x < size.width; x += 14) {
-      canvas.drawLine(Offset(x, 0), Offset(x, size.height), p);
-    }
-    for (double y = 14; y < size.height; y += 14) {
-      canvas.drawLine(Offset(0, y), Offset(size.width, y), p);
-    }
-  }
-
-  @override
-  bool shouldRepaint(_GridPainter old) => false;
-}
-
+/// What a new idea opens on: the mark, a greeting, and ways to start.
 class _Welcome extends StatelessWidget {
   const _Welcome({required this.onSend});
   final void Function([String?]) onSend;
+
+  /// A greeting for the time of day, in his language.
+  static String greeting(bool ar) {
+    final h = DateTime.now().hour;
+    final (en, a) = h < 5
+        ? ('A late-night idea?', 'فكرة آخر الليل؟')
+        : h < 12
+            ? ('Morning. What are we building?', 'صباح الخير. شنو بنبني اليوم؟')
+            : h < 17
+                ? ('What needs fixing this afternoon?', 'شنو يبيله تصليح العصر؟')
+                : h < 22
+                    ? ('An evening sketch?', 'نرسم شي الليلة؟')
+                    : ('A late-night idea?', 'فكرة آخر الليل؟');
+    return ar ? a : en;
+  }
+
   @override
   Widget build(BuildContext context) {
     final t = _s.t;
-    Widget card(IconData i, String label, VoidCallback on) => Expanded(
+    Widget pill(IconData i, String label, VoidCallback on) => Padding(
+          padding: EdgeInsetsDirectional.only(end: 8),
           child: Material(
-            color: warmPaper,
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16), side: BorderSide(color: line)),
+            color: paperRaised,
+            shape: StadiumBorder(side: BorderSide(color: line)),
             child: InkWell(
-              borderRadius: BorderRadius.circular(16),
+              customBorder: StadiumBorder(),
               onTap: on,
               child: Padding(
-                padding: EdgeInsets.all(14),
-                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  Icon(i, size: 22, color: ink),
-                  SizedBox(height: 10),
-                  // Every card keeps room for two lines, so a label that wraps on a narrow phone or with large text
-                  // ("Choose a photo") no longer makes its card taller than its neighbour's.
-                  Text('$label\n', maxLines: 2, overflow: TextOverflow.clip, style: TextStyle(fontSize: 14, height: 1.3, color: ink, fontWeight: FontWeight.w500)),
-                ]),
+                padding: EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                child: Row(mainAxisSize: MainAxisSize.min, children: [Icon(i, size: 19, color: ink), SizedBox(width: 8), Text(label, style: ui(14, weight: 500, color: ink))]),
               ),
             ),
           ),
         );
-    return LayoutBuilder(
-      builder: (context, c) => SingleChildScrollView(
-        child: ConstrainedBox(
-          constraints: BoxConstraints(minHeight: c.maxHeight),
-          child: Padding(
-            padding: EdgeInsets.symmetric(horizontal: 20),
-            child: Column(mainAxisAlignment: MainAxisAlignment.end, children: [
-              SizedBox(height: 40),
-              _Mark(size: 44),
-              SizedBox(height: 16),
-              Text(t('hello${DateTime.now().weekday}'), textAlign: TextAlign.center, style: TextStyle(fontSize: 26, fontWeight: FontWeight.w600, letterSpacing: -0.5, color: ink, height: 1.2)),
-              SizedBox(height: 8),
-              Text(t('helloSub'), textAlign: TextAlign.center, style: TextStyle(fontSize: 15, color: muted, height: 1.4)),
-              SizedBox(height: 32),
-              _WorkshopBanner(onTap: () => openWorkshop(context)),
-              SizedBox(height: 10),
-              Row(children: [
-                card(Icons.photo_camera_outlined, t('camera'), () => pickPhoto(ImageSource.camera)),
-                SizedBox(width: 10),
-                card(Icons.photo_outlined, t('gallery'), () => pickPhoto(ImageSource.gallery)),
-              ]),
-              SizedBox(height: 10),
-              Row(children: [
-                card(Icons.crop_square_rounded, t('blankShort'), () async => newBase(await blankBoard('4:3'), 'blank')),
-                SizedBox(width: 10),
-                card(Icons.grid_view_rounded, t('elements'), () => showElements(context, onAdded: () => openEditor(context))),
-              ]),
-
-              SizedBox(height: 20),
+    return Column(children: [
+      // The mark and one line, in the middle of the page and nothing else.
+      Expanded(
+        child: Center(
+          child: SingleChildScrollView(
+            padding: EdgeInsets.symmetric(horizontal: 28),
+            child: Column(mainAxisSize: MainAxisSize.min, children: [
+              _LiveMark(size: 52),
+              SizedBox(height: 18),
+              Text(greeting(_s.lang == 'ar'), textAlign: TextAlign.center, style: display(28, weight: 600, color: ink).copyWith(letterSpacing: -0.6, height: 1.2)),
             ]),
           ),
         ),
       ),
-    );
+      // Ways to start, as one row of pills just above the message box.
+      SizedBox(
+        height: 46,
+        child: ListView(scrollDirection: Axis.horizontal, padding: EdgeInsets.symmetric(horizontal: 14), children: [
+          pill(Icons.photo_camera_outlined, t('camera'), () => pickPhoto(ImageSource.camera)),
+          pill(Icons.photo_outlined, t('gallery'), () => pickPhoto(ImageSource.gallery)),
+          pill(Icons.grid_view_rounded, t('elements'), () => showElements(context, onAdded: () => openEditor(context))),
+          pill(Icons.crop_square_rounded, t('blankShort'), () async => newBase(await blankBoard('4:3'), 'blank')),
+        ]),
+      ),
+      SizedBox(height: 10),
+    ]);
   }
+}
+
+/// The brand mark, alive: it turns into place when the page opens, then breathes slowly.
+class _LiveMark extends StatefulWidget {
+  const _LiveMark({this.size = 48});
+  final double size;
+  @override
+  State<_LiveMark> createState() => _LiveMarkState();
+}
+
+class _LiveMarkState extends State<_LiveMark> with SingleTickerProviderStateMixin {
+  late final c = AnimationController(vsync: this, duration: Duration(milliseconds: 3200));
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (MediaQuery.of(context).disableAnimations) {
+      c.value = 1;
+    } else if (!c.isAnimating) {
+      c.forward(from: 0).then((_) {
+        if (mounted) c.repeat(min: 0.6, max: 1, reverse: true, period: Duration(milliseconds: 2600));
+      });
+    }
+  }
+
+  @override
+  void dispose() {
+    c.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => AnimatedBuilder(
+        animation: c,
+        builder: (context, child) {
+          final v = c.value;
+          final spin = Curves.easeOutCubic.transform((v / 0.6).clamp(0, 1)); // first 60%: one turn into place
+          final breathe = v <= 0.6 ? 0.0 : (v - 0.6) / 0.4; // then a gentle 0→1→0
+          return Transform.rotate(
+            angle: (1 - spin) * -math.pi,
+            child: Transform.scale(scale: 0.7 + 0.3 * spin + 0.05 * breathe, child: Opacity(opacity: spin, child: child)),
+          );
+        },
+        child: _Mark(size: widget.size),
+      );
 }
 
 class _Mark extends StatelessWidget {
@@ -328,13 +398,15 @@ class _Bubble extends StatelessWidget {
     final t = _s.t;
     final v = m.version == null ? null : _s.project?.versions.where((x) => x.id == m.version).firstOrNull;
     final mine = m.role == 'user';
-    final pill = (IconData? i, String label, VoidCallback on) => OutlinedButton.icon(
+    // Answers to Ammarc are copper (the brand's "you act here"), so they read as buttons, not text to retype.
+    final pill = (IconData? i, String label, VoidCallback on, {bool answer = true}) => OutlinedButton.icon(
           onPressed: _s.busy == null ? on : null,
           icon: i == null ? SizedBox.shrink() : Icon(i, size: 16),
           label: Text(label),
           style: OutlinedButton.styleFrom(
             foregroundColor: ink,
-            side: BorderSide(color: line),
+            backgroundColor: answer ? copperTint : null,
+            side: BorderSide(color: answer ? copper.withValues(alpha: 0.55) : line, width: answer ? 1.3 : 1),
             shape: StadiumBorder(),
             padding: EdgeInsets.symmetric(horizontal: 14, vertical: 8),
             visualDensity: VisualDensity.compact,
@@ -381,24 +453,43 @@ class _Bubble extends StatelessWidget {
             if (v != null) ...[
               SizedBox(height: 10),
               _Picture(v: v),
-              Row(children: [
+              SizedBox(height: 6),
+              SingleChildScrollView(scrollDirection: Axis.horizontal, child: Row(children: [
                 _Action(Icons.draw_outlined, t('markIt'), () => openEditor(context, version: v.id)),
                 if (v.parent != null) _Action(Icons.compare_rounded, t('compare'), () => _compare(context, v)),
+                // Any earlier picture is one tap away: the next request edits it, not the broken one after it.
+                if (_s.project?.current != v.id) _Action(Icons.restore_rounded, t('useThis'), () => _useThis(v)),
                 _Action(Icons.ios_share_rounded, t('export'), () => _share(context, v)),
-              ]),
+              ])),
             ],
             if (m.chips != null || m.fix != null || m.rule != null || (latestImage && v != null)) SizedBox(height: 8),
             Wrap(spacing: 8, runSpacing: 8, children: [
               for (final c in m.chips ?? <Chip2>[]) pill(null, c.label, () => onSend(c.send)),
               if (m.fix != null) pill(Icons.build_outlined, t('fixIt'), () => onSend(m.fix)),
               if (m.rule != null) pill(Icons.bookmark_add_outlined, t('useRule'), () => saveRule(m.rule!)),
-              if (latestImage && v != null)
-                for (final e in views.entries) pill(null, t(e.key), () => onSend(t(e.value))),
             ]),
+            if (latestImage && v != null) ...[
+              SizedBox(height: 8),
+              SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                child: Row(children: [
+                  for (final e in views.entries) Padding(padding: EdgeInsetsDirectional.only(end: 8), child: pill(Icons.view_in_ar_outlined, t(e.key), () => onSend(t(e.value)), answer: false)),
+                ]),
+              ),
+            ],
           ]),
         ),
       ]),
     );
+  }
+
+  void _useThis(Version v) {
+    HapticFeedback.selectionClick();
+    _s.edit((p) {
+      p.current = v.id;
+      p.scene.marks.removeWhere((m) => m.type != 'dimension' && m.type != 'text'); // marks were for the other picture
+    });
+    _s.say(_s.t('usingThis'));
   }
 
   void _compare(BuildContext context, Version v) {
@@ -418,11 +509,21 @@ class _Action extends StatelessWidget {
   final String label;
   final VoidCallback on;
   @override
-  Widget build(BuildContext context) => TextButton.icon(
-        onPressed: on,
-        icon: Icon(icon, size: 18),
-        label: Text(label),
-        style: TextButton.styleFrom(foregroundColor: muted, padding: EdgeInsets.symmetric(horizontal: 8), textStyle: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w500)),
+  Widget build(BuildContext context) => Padding(
+        padding: EdgeInsetsDirectional.only(end: 6),
+        child: TextButton.icon(
+          onPressed: on,
+          icon: Icon(icon, size: 17),
+          label: Text(label),
+          style: TextButton.styleFrom(
+            foregroundColor: ink,
+            backgroundColor: paperDeep,
+            shape: StadiumBorder(),
+            visualDensity: VisualDensity.compact,
+            padding: EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+            textStyle: TextStyle(fontSize: 13, fontWeight: FontWeight.w500),
+          ),
+        ),
       );
 }
 
@@ -533,7 +634,7 @@ class _OnPicture extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final sc = _s.project?.scene;
-    final n = sc == null ? 0 : sc.marks.length + sc.elements.length;
+    final n = sc == null ? 0 : sc.marks.where((m) => !m.uid.startsWith('auto')).length + sc.elements.length; // not the size labels Ammarc drew
     if (n == 0 || _s.busy != null) return SizedBox.shrink();
     return Padding(
       padding: EdgeInsets.fromLTRB(16, 0, 16, 6),
@@ -599,44 +700,62 @@ class _Composer extends StatelessWidget {
     final t = _s.t;
     final busy = _s.busy != null;
     final typing = input.text.trim().isNotEmpty;
+    Widget circle(IconData i, String tip, VoidCallback? on, {Color? fill, Color? fg}) => Tooltip(
+          message: tip,
+          child: Material(
+            color: fill ?? Colors.transparent,
+            shape: CircleBorder(side: fill == null ? BorderSide(color: line) : BorderSide.none),
+            child: InkWell(customBorder: CircleBorder(), onTap: on, child: SizedBox(width: 42, height: 42, child: Icon(i, size: 22, color: on == null ? muted : (fg ?? ink)))),
+          ),
+        );
+    // One rounded card: the words on top, the tools in a row underneath.
     return Container(
       margin: EdgeInsets.fromLTRB(12, 0, 12, 10),
-      padding: EdgeInsets.fromLTRB(4, 4, 6, 4),
-      decoration: BoxDecoration(color: bubble, borderRadius: BorderRadius.circular(28)),
-      child: Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
-        IconButton(tooltip: t('add'), onPressed: busy ? null : () => _attach(context), icon: Icon(Icons.add_rounded, color: ink, size: 26)),
-        Expanded(
-          child: TextField(
-            controller: input,
-            minLines: 1,
-            maxLines: 6,
-            textInputAction: TextInputAction.send,
-            onSubmitted: (_) => onSend(),
-            style: TextStyle(fontSize: 16, color: ink),
-            decoration: InputDecoration(
-              hintText: Mic.i.on ? t('listening') : t('message'),
-              hintStyle: TextStyle(color: muted),
-              border: InputBorder.none,
-              contentPadding: EdgeInsets.symmetric(vertical: 12),
-            ),
+      padding: EdgeInsets.fromLTRB(16, 6, 8, 8),
+      decoration: BoxDecoration(
+        color: paperRaised,
+        borderRadius: BorderRadius.circular(26),
+        border: Border.all(color: line),
+        boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: 0.05), blurRadius: 16, offset: Offset(0, 4))],
+      ),
+      child: Column(mainAxisSize: MainAxisSize.min, children: [
+        TextField(
+          controller: input,
+          minLines: 1,
+          maxLines: 6,
+          textInputAction: TextInputAction.send,
+          onSubmitted: (_) => onSend(),
+          style: ui(16.5, color: ink),
+          decoration: InputDecoration(
+            hintText: Mic.i.on ? t('listening') : t('message'),
+            hintStyle: ui(16.5, color: muted),
+            border: InputBorder.none,
+            isDense: true,
+            contentPadding: EdgeInsets.fromLTRB(0, 10, 0, 10),
           ),
         ),
-        if (!typing)
-          IconButton(
-            tooltip: t('say'),
-            onPressed: busy && !Mic.i.on ? null : () => Mic.i.toggle((text) => onSend(text)),
-            icon: Icon(Mic.i.on ? Icons.stop_circle_rounded : Icons.mic_none_rounded, color: Mic.i.on ? Color(0xFFE5262E) : ink, size: 26),
-          ),
-        if (typing)
-          Padding(
-            padding: EdgeInsets.all(4),
-            child: IconButton.filled(
-              tooltip: t('send'),
-              onPressed: busy ? null : () => onSend(),
-              style: IconButton.styleFrom(backgroundColor: copper, foregroundColor: Colors.white, disabledBackgroundColor: line, minimumSize: Size(38, 38)),
-              icon: Icon(Icons.arrow_upward_rounded, size: 22),
+        Row(children: [
+          circle(Icons.add_rounded, t('add'), busy ? null : () => _attach(context)),
+          SizedBox(width: 8),
+          // Straight to the Workshop, the way Claude puts the model next to the plus.
+          Material(
+            color: paperDeep,
+            shape: StadiumBorder(),
+            child: InkWell(
+              customBorder: StadiumBorder(),
+              onTap: busy ? null : () => openWorkshop(context),
+              child: Padding(
+                padding: EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                child: Row(mainAxisSize: MainAxisSize.min, children: [Icon(Icons.view_in_ar_rounded, size: 18, color: copper), SizedBox(width: 6), Text(t('workshop'), style: ui(14, weight: 600, color: ink))]),
+              ),
             ),
           ),
+          Spacer(),
+          circle(Mic.i.on ? Icons.stop_rounded : Icons.mic_none_rounded, t('say'), busy && !Mic.i.on ? null : () => Mic.i.toggle((text) => onSend(text)),
+              fg: Mic.i.on ? Color(0xFFE5262E) : null),
+          SizedBox(width: 8),
+          circle(Icons.arrow_upward_rounded, t('send'), busy || !typing ? null : () => onSend(), fill: typing && !busy ? copper : paperDeep, fg: Colors.white),
+        ]),
       ]),
     );
   }
@@ -644,7 +763,8 @@ class _Composer extends StatelessWidget {
 
 /// The side menu: his ideas, like chat history, and the language.
 class _Ideas extends StatefulWidget {
-  const _Ideas();
+  const _Ideas({required this.close});
+  final VoidCallback close;
   @override
   State<_Ideas> createState() => _IdeasState();
 }
@@ -659,77 +779,125 @@ class _IdeasState extends State<_Ideas> {
   @override
   Widget build(BuildContext context) {
     final t = _s.t;
-    return Drawer(
-      backgroundColor: paperRaised,
-      shape: RoundedRectangleBorder(),
+    final ar = _s.lang == 'ar';
+    void go(VoidCallback run) {
+      widget.close();
+      run();
+    }
+
+    Widget row(IconData icon, String label, VoidCallback on, {Widget? trailing}) => InkWell(
+          onTap: on,
+          borderRadius: BorderRadius.circular(14),
+          child: Padding(
+            padding: EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+            child: Row(children: [
+              Icon(icon, color: ink, size: 23),
+              SizedBox(width: 16),
+              Expanded(child: Text(label, style: ui(17, weight: 500, color: ink))),
+              if (trailing != null) trailing,
+            ]),
+          ),
+        );
+    Widget round(IconData icon, String tip, VoidCallback on) => Tooltip(
+          message: tip,
+          child: Material(
+            color: paperRaised,
+            shape: CircleBorder(side: BorderSide(color: line)),
+            child: InkWell(customBorder: CircleBorder(), onTap: on, child: SizedBox(width: 46, height: 46, child: Icon(icon, color: ink, size: 22))),
+          ),
+        );
+    return Material(
+      color: paperDeep, // a step deeper than the chat page, so the two read as two layers
       child: SafeArea(
+        right: false,
         child: ListenableBuilder(
           listenable: _s,
-          builder: (context, _) => Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-            ListTile(
-              leading: Icon(Icons.edit_square, color: ink, size: 22),
-              title: Text(t('newIdea'), style: TextStyle(fontWeight: FontWeight.w600, color: ink)),
-              onTap: () {
-                Navigator.pop(context);
-                _s.open(_s.newProject());
-              },
-            ),
-            ListTile(
-              leading: Icon(Icons.view_in_ar_rounded, color: ink, size: 22),
-              title: Text(t('workshop'), style: TextStyle(fontWeight: FontWeight.w600, color: ink)),
-              onTap: () {
-                Navigator.pop(context);
-                openWorkshop(context);
-              },
-            ),
-            ListTile(
-              leading: Icon(Icons.folder_outlined, color: ink, size: 22),
-              title: Text(_s.lang == 'ar' ? 'المشاريع' : 'Projects', style: TextStyle(fontWeight: FontWeight.w600, color: ink)),
-              onTap: () {
-                Navigator.pop(context);
-                navKey.currentState?.push(MaterialPageRoute(builder: (_) => ProjectsPage()));
-              },
-            ),
-            Padding(padding: EdgeInsets.fromLTRB(16, 12, 16, 6), child: Text(t('ideas'), style: TextStyle(fontSize: 13, color: muted, fontWeight: FontWeight.w600))),
-            Expanded(
-              child: ListView(children: [
-                for (final p in _s.projects)
-                  ListTile(
-                    dense: true,
-                    selected: p.id == _s.project?.id,
-                    selectedTileColor: paperDeep,
-                    selectedColor: ink,
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-                    title: Text(p.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 15, color: ink)),
-                    subtitle: p.folder == null ? null : Text(p.folder!, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12, color: muted)),
-                    onLongPress: () => moveIdeaSheet(context, p), // hold: put it in a project
-                    onTap: () {
-                      Navigator.pop(context);
-                      _s.openId(p.id).catchError((Object e) => _s.oops(e));
-                    },
+          builder: (context, _) => Stack(children: [
+            ListView(padding: EdgeInsets.fromLTRB(10, 8, 10, 110), children: [
+              // The name in its own type, big, like a masthead. Long-press: the Workshop parts gallery.
+              Padding(
+                padding: EdgeInsets.fromLTRB(8, 8, 4, 18),
+                child: Row(children: [
+                  Expanded(
+                    child: GestureDetector(
+                      onLongPress: () => go(() => navKey.currentState?.push(MaterialPageRoute(builder: (_) => PartsGallery(arabic: ar)))),
+                      child: Text('Ammarc', style: display(34, weight: 700, color: ink).copyWith(letterSpacing: -1.2, height: 1)),
+                    ),
                   ),
+                  round(Icons.translate_rounded, t('language'), () => _s.setLang(ar ? 'en' : 'ar')),
+                  SizedBox(width: 8),
+                  round(Icons.settings_outlined, ar ? 'الإعدادات' : 'Settings', () => go(() => navKey.currentState?.push(MaterialPageRoute(builder: (_) => SettingsPage())))),
+                ]),
+              ),
+              row(Icons.view_in_ar_rounded, t('workshop'), () => go(() => openWorkshop(context))),
+              row(Icons.folder_outlined, ar ? 'المشاريع' : 'Projects', () => go(() => navKey.currentState?.push(MaterialPageRoute(builder: (_) => ProjectsPage())))),
+              row(Icons.grid_view_rounded, t('elements'), () => go(() => showElements(context, onAdded: () => openEditor(context)))),
+              if (!_s.cloudBackup)
+                row(Icons.cloud_off_rounded, ar ? 'النسخ الاحتياطي واقف' : 'Backup is off', () => go(() => navKey.currentState?.push(MaterialPageRoute(builder: (_) => SettingsPage())))),
+              Padding(padding: EdgeInsets.fromLTRB(14, 22, 14, 8), child: Text(t('ideas'), style: ui(14, weight: 500, color: muted))),
+              for (final p in _s.projects)
+                Padding(
+                  padding: EdgeInsets.only(bottom: 2),
+                  child: Material(
+                    color: p.id == _s.project?.id ? warmPaper : Colors.transparent,
+                    borderRadius: BorderRadius.circular(14),
+                    child: InkWell(
+                      borderRadius: BorderRadius.circular(14),
+                      onLongPress: () => moveIdeaSheet(context, p), // hold: put it in a project
+                      onTap: () => go(() => _s.openId(p.id).catchError((Object e) => _s.oops(e))),
+                      child: Padding(
+                        padding: EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                        child: Row(children: [
+                          // His latest picture, so he finds an idea by what it looks like, not by its name.
+                          ClipRRect(
+                            borderRadius: BorderRadius.circular(9),
+                            child: Container(
+                              width: 38,
+                              height: 38,
+                              clipBehavior: Clip.antiAlias,
+                              // A thin outline, so a white blank board still reads as a picture, not a hole.
+                              decoration: BoxDecoration(color: paperLine.withValues(alpha: 0.5), borderRadius: BorderRadius.circular(9), border: Border.all(color: line)),
+                              child: p.thumb == null
+                                  ? Icon(Icons.chat_bubble_outline_rounded, size: 17, color: muted)
+                                  : Image.network(Api.i.fileUrl(p.thumb!), headers: Api.i.imageHeaders, fit: BoxFit.cover, cacheWidth: 120, errorBuilder: (c, e, s) => SizedBox()),
+                            ),
+                          ),
+                          SizedBox(width: 12),
+                          Expanded(
+                            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                              Text(p.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: ui(15.5, color: ink)),
+                              if (p.folder != null) Text(p.folder!, maxLines: 1, overflow: TextOverflow.ellipsis, style: ui(12, color: muted)),
+                            ]),
+                          ),
+                        ]),
+                      ),
+                    ),
+                  ),
+                ),
+            ]),
+            // The list fades out under the floating buttons instead of ending at a hard line.
+            Positioned(
+              left: 0,
+              right: 0,
+              bottom: 0,
+              child: IgnorePointer(
+                child: Container(height: 110, decoration: BoxDecoration(gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [paperDeep.withValues(alpha: 0), paperDeep]))),
+              ),
+            ),
+            Positioned(
+              left: 16,
+              right: 16,
+              bottom: 16,
+              child: Row(children: [
+                Tooltip(message: _s.demo ? t('demo') : 'Ammar', child: Material(color: paperRaised, shape: CircleBorder(side: BorderSide(color: line)), child: Padding(padding: EdgeInsets.all(9), child: _Mark(size: 26)))),
+                Spacer(),
+                FilledButton.icon(
+                  onPressed: () => go(() => _s.open(_s.newProject())),
+                  style: FilledButton.styleFrom(backgroundColor: copper, foregroundColor: Colors.white, shape: StadiumBorder(), padding: EdgeInsets.symmetric(horizontal: 22, vertical: 16), elevation: 3, shadowColor: Colors.black38),
+                  icon: Icon(Icons.add_rounded, size: 22),
+                  label: Text(t('newIdea'), style: ui(16, weight: 600, color: Colors.white)),
+                ),
               ]),
-            ),
-            ListTile(
-              leading: Icon(Icons.settings_outlined, color: ink, size: 22),
-              title: Text(_s.lang == 'ar' ? 'الإعدادات والنسخ الاحتياطي' : 'Settings & backup', style: TextStyle(fontWeight: FontWeight.w600, color: ink)),
-              trailing: _s.cloudBackup ? null : Icon(Icons.cloud_off_rounded, size: 18, color: copper), // a nudge while nothing is copied
-              onTap: () {
-                Navigator.pop(context);
-                navKey.currentState?.push(MaterialPageRoute(builder: (_) => SettingsPage()));
-              },
-            ),
-            Divider(height: 1, color: line),
-            ListTile(
-              // Long-press the mark: the Workshop parts gallery (a check page while the Workshop is built).
-              onLongPress: () {
-                Navigator.pop(context);
-                navKey.currentState?.push(MaterialPageRoute(builder: (_) => PartsGallery(arabic: _s.lang == 'ar')));
-              },
-              leading: _Mark(size: 30),
-              title: Text('Ammar', style: TextStyle(fontWeight: FontWeight.w600, color: ink)),
-              subtitle: _s.demo ? Text(t('demo'), style: TextStyle(color: muted)) : null,
-              trailing: TextButton(onPressed: () => _s.setLang(_s.lang == 'en' ? 'ar' : 'en'), child: Text(t('language'), style: TextStyle(color: ink))),
             ),
           ]),
         ),
