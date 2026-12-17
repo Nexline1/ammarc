@@ -13,7 +13,7 @@ export function mockPlan(req: TurnRequest): Plan {
   const say = (en: string, a: string) => (ar ? a : en);
   const base: Plan = {
     action: 'edit', region: 'whole', expand_pct: 0, change: s, items: [], preserve: [], style: 'photo',
-    assumptions: [], reply: '', rule_suggestion: '', part_name: '', remove_boxes: [], confirm: false, see_through: 0, see_through_existing: false,
+    assumptions: [], reply: '', rule_suggestion: '', part_name: '', remove_boxes: [], confirm: false, see_through: 0, see_through_existing: false, use_ref: false,
   };
 
   if (has(s, /^(no|not|wrong)\b|^(لا|غلط|مو كذا)/)) base.rule_suggestion = say(`When I say "${s}", apply it literally.`, `لما أقول "${s}" نفّذها حرفيًا.`);

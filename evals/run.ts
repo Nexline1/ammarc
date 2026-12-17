@@ -9,10 +9,10 @@ import { compilePrompt } from '../server/compile.ts';
 import { mockPlan } from '../server/mock.ts';
 
 type Case = {
-  id: string; note: string; sentence: string; blank?: boolean; photo?: boolean;
+  id: string; note: string; sentence: string; blank?: boolean; photo?: boolean; ref?: boolean;
   history?: { role: 'user' | 'agent'; text: string }[];
   scene: { marks?: Omit<Mark, 'uid'>[]; elements?: Partial<SceneElement>[] };
-  expect: { action?: string[]; region?: string[]; style?: string; includes?: string[]; orientation?: string; hingeAssumption?: boolean; arabicReply?: boolean; arabicChips?: boolean; notAction?: string[]; expand?: boolean; preserve?: boolean; rule?: boolean; live?: boolean };
+  expect: { action?: string[]; region?: string[]; style?: string; includes?: string[]; orientation?: string; hingeAssumption?: boolean; arabicReply?: boolean; arabicChips?: boolean; notAction?: string[]; useRef?: boolean; expand?: boolean; preserve?: boolean; rule?: boolean; live?: boolean };
 };
 
 const live = process.argv.includes('--live');
@@ -53,6 +53,7 @@ function grade(c: Case, plan: Plan): string[] {
   if (e.hingeAssumption && !plan.assumptions.some((a) => /hinge|مفصل/i.test(a.text + a.alt))) fails.push('hinge not stated as an assumption');
   if (e.arabicReply && !/[؀-ۿ]/.test(plan.reply)) fails.push('reply not in Arabic');
   if (e.arabicChips && plan.assumptions.some((x) => !/[؀-ۿ]/.test(x.text + x.alt))) fails.push('a button is not in Arabic');
+  if (e.useRef !== undefined && plan.use_ref !== e.useRef) fails.push(`use_ref ${plan.use_ref} ≠ ${e.useRef}`);
   if (e.notAction?.includes(plan.action)) fails.push(`action ${plan.action} must not be used`);
   if (e.expand && plan.expand_pct <= 0) fails.push('expand_pct is 0');
   if (e.preserve && plan.preserve.length < 2) fails.push('preserve list too short');
@@ -69,7 +70,7 @@ for (const c of cases) {
   if (!live && c.expect.live) { console.log(`- ${c.id.padEnd(20)} skipped (live only)`); continue; }
   if (live && spent + PER_PLAN_USD > cap) { console.log(`! stopping: spend cap $${cap} reached`); break; }
   const req: TurnRequest = {
-    sentence: c.sentence, instructions: '', refs: [], lang: /[؀-ۿ]/.test(c.sentence) ? 'ar' : 'en', w: W, h: H,
+    sentence: c.sentence, instructions: '', refs: c.ref ? [PLACEHOLDER] : [], lang: /[؀-ۿ]/.test(c.sentence) ? 'ar' : 'en', w: W, h: H,
     base: c.blank ? null : image(c) ?? PLACEHOLDER, overlay: c.blank ? null : image(c) ?? PLACEHOLDER,
     scene: scene(c), history: c.history ?? [],
   };

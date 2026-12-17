@@ -619,8 +619,10 @@
       "notAction": [
         "make_part"
       ],
-      "live": true
-    }
+      "live": true,
+      "useRef": true
+    },
+    "ref": true
   },
   {
     "id": "ammar-wallpaper",
@@ -689,6 +691,29 @@
       "includes": [
         "stopper"
       ],
+      "live": true
+    }
+  },
+  {
+    "id": "ammar-ref-unrelated",
+    "note": "An earlier photo must not leak into an unrelated plain request.",
+    "sentence": "add a handrail on the platform edge",
+    "photo": true,
+    "ref": true,
+    "live": true,
+    "history": [
+      {
+        "role": "user",
+        "text": "(sent a photo)"
+      },
+      {
+        "role": "user",
+        "text": "(sent a photo)"
+      }
+    ],
+    "scene": {},
+    "expect": {
+      "useRef": false,
       "live": true
     }
   }

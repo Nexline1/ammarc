@@ -287,7 +287,8 @@ Future<void> _render(String sentence, Map<String, dynamic> plan, String lang, Sc
   final basePx = await rgba(base);
   final (W, H) = apiSize(w, h);
   if (masks != null) mask = await apiMask(masks.paintable, w, h, W, H);
-  final refs = <String>[for (final r in await _refPhotos()) await dataUrl(await _fit1024(r))];
+  // Only when Claude says his words point at the earlier photo; otherwise an old photo would leak into unrelated edits.
+  final refs = <String>[if (plan['use_ref'] == true) for (final r in await _refPhotos()) await dataUrl(await _fit1024(r))];
   for (final e in scene.elements.where((e) => e.kind == 'part').take(8)) {
     refs.add(await dataUrl(await _fit1024(await loadImage(Api.i.abs(e.url)))));
   }
