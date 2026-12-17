@@ -12,7 +12,7 @@ type Case = {
   id: string; note: string; sentence: string; blank?: boolean; photo?: boolean;
   history?: { role: 'user' | 'agent'; text: string }[];
   scene: { marks?: Omit<Mark, 'uid'>[]; elements?: Partial<SceneElement>[] };
-  expect: { action?: string[]; region?: string[]; style?: string; includes?: string[]; orientation?: string; hingeAssumption?: boolean; arabicReply?: boolean; expand?: boolean; preserve?: boolean; rule?: boolean; live?: boolean };
+  expect: { action?: string[]; region?: string[]; style?: string; includes?: string[]; orientation?: string; hingeAssumption?: boolean; arabicReply?: boolean; arabicChips?: boolean; notAction?: string[]; expand?: boolean; preserve?: boolean; rule?: boolean; live?: boolean };
 };
 
 const live = process.argv.includes('--live');
@@ -51,6 +51,8 @@ function grade(c: Case, plan: Plan): string[] {
   if (e.orientation && !plan.items.some((i) => i.orientation.toLowerCase().includes(e.orientation!))) fails.push(`orientation ≠ ${e.orientation}`);
   if (e.hingeAssumption && !plan.assumptions.some((a) => /hinge|مفصل/i.test(a.text + a.alt))) fails.push('hinge not stated as an assumption');
   if (e.arabicReply && !/[؀-ۿ]/.test(plan.reply)) fails.push('reply not in Arabic');
+  if (e.arabicChips && plan.assumptions.some((x) => !/[؀-ۿ]/.test(x.text + x.alt))) fails.push('a button is not in Arabic');
+  if (e.notAction?.includes(plan.action)) fails.push(`action ${plan.action} must not be used`);
   if (e.expand && plan.expand_pct <= 0) fails.push('expand_pct is 0');
   if (e.preserve && plan.preserve.length < 2) fails.push('preserve list too short');
   if (e.rule && !plan.rule_suggestion) fails.push('no rule suggestion');

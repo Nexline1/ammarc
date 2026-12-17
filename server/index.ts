@@ -184,7 +184,7 @@ const JOB_RUNNERS = {
       // Installed apps up to 1.6.0 jump to the sketch page on any reply without choices. One choice keeps him in
       // the chat, so the fix reaches his phone without a reinstall. ponytail: drop once everyone has 1.6.1+.
       if (plan.action === 'reply' && plan.assumptions.length === 0) {
-        const ar = turn.lang === 'ar', asks = plan.reply.trim().endsWith('?') || plan.reply.trim().endsWith('؟');
+        const ar = (claude ? claude.langOf(turn.sentence, turn.lang) : turn.lang) === 'ar', asks = plan.reply.trim().endsWith('?') || plan.reply.trim().endsWith('؟');
         const t = asks ? (ar ? 'مو متأكد، اختار انت' : "Not sure, you choose") : (ar ? 'تمام' : 'Got it');
         plan.assumptions.push({ text: t, alt: t });
       }
@@ -260,7 +260,12 @@ app.post('/api/locate', rate, json, async (req, res) => {
 app.post('/api/check', rate, json, async (req, res) => {
   const c = body(CheckRequest, req);
   spend('claude');
-  res.json(claude ? await claude.checkResult(c.sentence, c.plan, c.before, c.after, c.lang) : mock.mockCheck());
+  const lang = claude ? claude.langOf(c.sentence, c.lang) : c.lang;
+  const r = claude ? await claude.checkResult(c.sentence, c.plan, c.before, c.after, lang) : mock.mockCheck();
+  // Never redraw on its own: the app auto-fixes whenever fix is set, and that redrew good pictures and overrode him.
+  // He gets the honest note and decides; "fix it" works because the note is in the conversation.
+  if (!r.ok && r.issue) res.json({ ...r, issue: `${r.issue} ${lang === 'ar' ? 'قول «صلّحها» وأعيدها.' : 'Say "fix it" and I\'ll redo it.'}`, fix: '' });
+  else res.json(r);
 });
 
 app.post('/api/pitch', rate, json, async (req, res) => {

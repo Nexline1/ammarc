@@ -578,5 +578,118 @@
       ],
       "live": true
     }
+  },
+  {
+    "id": "ammar-ar-telescope",
+    "note": "Chat 1: Arabic message got English buttons. Reply and every button must be Arabic.",
+    "sentence": "سو البايب يدخل في البيب الثاني",
+    "photo": true,
+    "live": true,
+    "history": [
+      {
+        "role": "user",
+        "text": "Make it 3d"
+      },
+      {
+        "role": "agent",
+        "text": "Rendering the whole scene in full 3D with the galvanised stopper bar."
+      }
+    ],
+    "scene": {},
+    "expect": {
+      "arabicReply": true,
+      "arabicChips": true,
+      "live": true
+    }
+  },
+  {
+    "id": "ammar-like-this",
+    "note": "Chat 3: a photo he shows with \"same this\" is the model to copy, never make_part.",
+    "sentence": "Put Same this in the box",
+    "photo": true,
+    "live": true,
+    "history": [
+      {
+        "role": "user",
+        "text": "(sent a photo of a black door-closer arm)"
+      }
+    ],
+    "scene": {},
+    "expect": {
+      "notAction": [
+        "make_part"
+      ],
+      "live": true
+    }
+  },
+  {
+    "id": "ammar-wallpaper",
+    "note": "Chat 4: the picture cannot change shape; say so instead of promising 9:16.",
+    "sentence": "سوها خلفيه للتلفون",
+    "photo": true,
+    "live": true,
+    "scene": {},
+    "expect": {
+      "action": [
+        "reply"
+      ],
+      "arabicReply": true,
+      "live": true
+    }
+  },
+  {
+    "id": "ammar-3d-keeps-bg",
+    "note": "Chat 6: \"make it 3d\" stripped the plant background. It must keep it.",
+    "sentence": "Make it 3d",
+    "photo": true,
+    "live": true,
+    "scene": {},
+    "expect": {
+      "includes": [
+        "background"
+      ],
+      "live": true
+    }
+  },
+  {
+    "id": "ammar-holder-ends",
+    "note": "Chats 1 and 3: a holder bar hung in the air. Both ends must be fixed.",
+    "sentence": "Put flat bar for holding the door box",
+    "photo": true,
+    "live": true,
+    "scene": {},
+    "expect": {
+      "includes": [
+        "both"
+      ],
+      "notAction": [
+        "make_part"
+      ],
+      "live": true
+    }
+  },
+  {
+    "id": "ammar-typo-stopper",
+    "note": "Chat 1: \"stopre\" is a typo for stopper; read it, never ask about spelling.",
+    "sentence": "Make it same as stopre",
+    "photo": true,
+    "live": true,
+    "history": [
+      {
+        "role": "user",
+        "text": "Make it 3d"
+      },
+      {
+        "role": "agent",
+        "text": "I'll render the whole scene in 3D with both pipes."
+      }
+    ],
+    "scene": {},
+    "expect": {
+      "includes": [
+        "stopper"
+      ],
+      "live": true
+    }
   }
 ]
