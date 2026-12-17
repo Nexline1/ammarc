@@ -149,7 +149,7 @@ class _ChatHomeState extends State<ChatHome> {
             scrolledUnderElevation: 0,
             leading: Builder(builder: (c) => IconButton(tooltip: t('ideas'), icon: Icon(Icons.menu_rounded, color: ink), onPressed: () => Scaffold.of(c).openDrawer())),
             centerTitle: true,
-            title: Text(p == null || msgs.isEmpty ? 'Ammarc' : p.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600, color: ink)),
+            title: Text(p == null || msgs.isEmpty ? 'Ammarc' : p.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: display(17, weight: 600)),
             actions: [
               IconButton(tooltip: t('workshop'), icon: Icon(Icons.view_in_ar_rounded, color: ink, size: 24), onPressed: _s.busy == null ? () => openWorkshop(context) : null),
               IconButton(tooltip: t('newIdea'), icon: Icon(Icons.edit_square, color: ink, size: 22), onPressed: _s.busy == null ? () => _s.open(_s.newProject()) : null),
@@ -384,22 +384,30 @@ class _Bubble extends StatelessWidget {
             if (v != null) ...[
               SizedBox(height: 10),
               _Picture(v: v),
-              Wrap(children: [
+              SizedBox(height: 6),
+              SingleChildScrollView(scrollDirection: Axis.horizontal, child: Row(children: [
                 _Action(Icons.draw_outlined, t('markIt'), () => openEditor(context, version: v.id)),
                 if (v.parent != null) _Action(Icons.compare_rounded, t('compare'), () => _compare(context, v)),
                 // Any earlier picture is one tap away: the next request edits it, not the broken one after it.
                 if (_s.project?.current != v.id) _Action(Icons.restore_rounded, t('useThis'), () => _useThis(v)),
                 _Action(Icons.ios_share_rounded, t('export'), () => _share(context, v)),
-              ]),
+              ])),
             ],
             if (m.chips != null || m.fix != null || m.rule != null || (latestImage && v != null)) SizedBox(height: 8),
             Wrap(spacing: 8, runSpacing: 8, children: [
               for (final c in m.chips ?? <Chip2>[]) pill(null, c.label, () => onSend(c.send)),
               if (m.fix != null) pill(Icons.build_outlined, t('fixIt'), () => onSend(m.fix)),
               if (m.rule != null) pill(Icons.bookmark_add_outlined, t('useRule'), () => saveRule(m.rule!)),
-              if (latestImage && v != null)
-                for (final e in views.entries) pill(null, t(e.key), () => onSend(t(e.value)), answer: false),
             ]),
+            if (latestImage && v != null) ...[
+              SizedBox(height: 8),
+              SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                child: Row(children: [
+                  for (final e in views.entries) Padding(padding: EdgeInsetsDirectional.only(end: 8), child: pill(Icons.view_in_ar_outlined, t(e.key), () => onSend(t(e.value)), answer: false)),
+                ]),
+              ),
+            ],
           ]),
         ),
       ]),
@@ -432,11 +440,21 @@ class _Action extends StatelessWidget {
   final String label;
   final VoidCallback on;
   @override
-  Widget build(BuildContext context) => TextButton.icon(
-        onPressed: on,
-        icon: Icon(icon, size: 18),
-        label: Text(label),
-        style: TextButton.styleFrom(foregroundColor: muted, padding: EdgeInsets.symmetric(horizontal: 8), textStyle: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w500)),
+  Widget build(BuildContext context) => Padding(
+        padding: EdgeInsetsDirectional.only(end: 6),
+        child: TextButton.icon(
+          onPressed: on,
+          icon: Icon(icon, size: 17),
+          label: Text(label),
+          style: TextButton.styleFrom(
+            foregroundColor: ink,
+            backgroundColor: paperDeep,
+            shape: StadiumBorder(),
+            visualDensity: VisualDensity.compact,
+            padding: EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+            textStyle: TextStyle(fontSize: 13, fontWeight: FontWeight.w500),
+          ),
+        ),
       );
 }
 
@@ -680,6 +698,10 @@ class _IdeasState extends State<_Ideas> {
         child: ListenableBuilder(
           listenable: _s,
           builder: (context, _) => Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            Padding(
+              padding: EdgeInsets.fromLTRB(16, 14, 16, 10),
+              child: Row(children: [_Mark(size: 30), SizedBox(width: 10), Text('Ammarc', style: display(22))]),
+            ),
             ListTile(
               leading: Icon(Icons.edit_square, color: ink, size: 22),
               title: Text(t('newIdea'), style: TextStyle(fontWeight: FontWeight.w600, color: ink)),
@@ -704,16 +726,29 @@ class _IdeasState extends State<_Ideas> {
                 navKey.currentState?.push(MaterialPageRoute(builder: (_) => ProjectsPage()));
               },
             ),
-            Padding(padding: EdgeInsets.fromLTRB(16, 12, 16, 6), child: Text(t('ideas'), style: TextStyle(fontSize: 13, color: muted, fontWeight: FontWeight.w600))),
+            Padding(padding: EdgeInsets.fromLTRB(16, 16, 16, 6), child: Text(t('ideas').toUpperCase(), style: mono(11.5, color: muted).copyWith(letterSpacing: 1.4))),
             Expanded(
               child: ListView(children: [
                 for (final p in _s.projects)
                   ListTile(
                     dense: true,
                     selected: p.id == _s.project?.id,
-                    selectedTileColor: paperDeep,
+                    selectedTileColor: copperTint,
                     selectedColor: ink,
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                    contentPadding: EdgeInsets.symmetric(horizontal: 12),
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                    // His latest picture, so he finds an idea by what it looks like, not by its name.
+                    leading: ClipRRect(
+                      borderRadius: BorderRadius.circular(8),
+                      child: Container(
+                        width: 40,
+                        height: 40,
+                        color: paperDeep,
+                        child: p.thumb == null
+                            ? Icon(Icons.chat_bubble_outline_rounded, size: 18, color: muted)
+                            : Image.network(Api.i.fileUrl(p.thumb!), headers: Api.i.imageHeaders, fit: BoxFit.cover, cacheWidth: 120, errorBuilder: (c, e, s) => SizedBox()),
+                      ),
+                    ),
                     title: Text(p.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 15, color: ink)),
                     subtitle: p.folder == null ? null : Text(p.folder!, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12, color: muted)),
                     onLongPress: () => moveIdeaSheet(context, p), // hold: put it in a project

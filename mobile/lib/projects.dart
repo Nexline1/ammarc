@@ -4,6 +4,7 @@
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'api.dart';
 import 'brand.dart';
 import 'models.dart';
 import 'state.dart';
@@ -58,10 +59,16 @@ Future<void> _remember(String name) async {
   prefs.setStringList(_emptyKey, {...prefs.getStringList(_emptyKey) ?? [], name}.toList());
 }
 
-Widget _folderIcon() => Container(
-      width: 48, height: 48,
-      decoration: BoxDecoration(color: paperDeep, borderRadius: BorderRadius.circular(14)),
-      child: Icon(Icons.folder_outlined, color: graphite, size: 24),
+/// The project's newest picture as its cover (a folder icon while it has none).
+Widget _folderIcon([String? thumb]) => ClipRRect(
+      borderRadius: BorderRadius.circular(14),
+      child: Container(
+        width: 56, height: 56,
+        color: paperDeep,
+        child: thumb == null
+            ? Icon(Icons.folder_outlined, color: graphite, size: 24)
+            : Image.network(Api.i.fileUrl(thumb), headers: Api.i.imageHeaders, fit: BoxFit.cover, cacheWidth: 168, errorBuilder: (c, e, s) => Icon(Icons.folder_outlined, color: graphite, size: 24)),
+      ),
     );
 
 /// The list of projects, with search and +.
@@ -124,16 +131,21 @@ class _ProjectsPageState extends State<ProjectsPage> {
                   itemCount: shown.length,
                   itemBuilder: (c, i) {
                     final (name, ideas) = shown[i];
-                    return ListTile(
-                      contentPadding: EdgeInsets.symmetric(horizontal: 16, vertical: 4),
-                      leading: _folderIcon(),
-                      title: Text(name, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 17, color: graphite)),
+                    return Container(
+                      margin: EdgeInsets.fromLTRB(12, 4, 12, 4),
+                      decoration: BoxDecoration(color: paperRaised, borderRadius: BorderRadius.circular(18), border: Border.all(color: paperLine)),
+                      child: ListTile(
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+                      contentPadding: EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                      leading: _folderIcon(ideas.where((x) => x.thumb != null).firstOrNull?.thumb),
+                      trailing: Icon(Icons.chevron_right_rounded, color: graphiteSoft),
+                      title: Text(name, maxLines: 1, overflow: TextOverflow.ellipsis, style: display(17, weight: 600)),
                       subtitle: Text(ideas.isEmpty ? _t('Empty', 'فاضي') : '${_date(ideas.first.updatedAt)} · ${ideas.length} ${_t(ideas.length == 1 ? 'idea' : 'ideas', 'فكرة')}', style: TextStyle(color: graphiteSoft)),
                       onTap: () async {
                         await Navigator.push(context, MaterialPageRoute(builder: (_) => ProjectPage(name)));
                         _load();
                       },
-                    );
+                    ));
                   },
                 ),
         ),
