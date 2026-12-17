@@ -329,13 +329,15 @@ class _Bubble extends StatelessWidget {
     final t = _s.t;
     final v = m.version == null ? null : _s.project?.versions.where((x) => x.id == m.version).firstOrNull;
     final mine = m.role == 'user';
-    final pill = (IconData? i, String label, VoidCallback on) => OutlinedButton.icon(
+    // Answers to Ammarc are copper (the brand's "you act here"), so they read as buttons, not text to retype.
+    final pill = (IconData? i, String label, VoidCallback on, {bool answer = true}) => OutlinedButton.icon(
           onPressed: _s.busy == null ? on : null,
           icon: i == null ? SizedBox.shrink() : Icon(i, size: 16),
           label: Text(label),
           style: OutlinedButton.styleFrom(
             foregroundColor: ink,
-            side: BorderSide(color: line),
+            backgroundColor: answer ? copperTint : null,
+            side: BorderSide(color: answer ? copper.withValues(alpha: 0.55) : line, width: answer ? 1.3 : 1),
             shape: StadiumBorder(),
             padding: EdgeInsets.symmetric(horizontal: 14, vertical: 8),
             visualDensity: VisualDensity.compact,
@@ -382,7 +384,7 @@ class _Bubble extends StatelessWidget {
             if (v != null) ...[
               SizedBox(height: 10),
               _Picture(v: v),
-              Row(children: [
+              Wrap(children: [
                 _Action(Icons.draw_outlined, t('markIt'), () => openEditor(context, version: v.id)),
                 if (v.parent != null) _Action(Icons.compare_rounded, t('compare'), () => _compare(context, v)),
                 // Any earlier picture is one tap away: the next request edits it, not the broken one after it.
@@ -396,7 +398,7 @@ class _Bubble extends StatelessWidget {
               if (m.fix != null) pill(Icons.build_outlined, t('fixIt'), () => onSend(m.fix)),
               if (m.rule != null) pill(Icons.bookmark_add_outlined, t('useRule'), () => saveRule(m.rule!)),
               if (latestImage && v != null)
-                for (final e in views.entries) pill(null, t(e.key), () => onSend(t(e.value))),
+                for (final e in views.entries) pill(null, t(e.key), () => onSend(t(e.value)), answer: false),
             ]),
           ]),
         ),

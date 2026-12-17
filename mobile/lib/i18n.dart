@@ -4,7 +4,7 @@ const _en = {
   'holdBefore': 'Hold to see before', 'size': 'Size', 'duplicate': 'Copy', 'front': 'To front', 'describe': 'Describe the change…',
   // One opening line per weekday (1 = Monday), the same seven every week.
   'hello1': "What's taking shape in your head today?", 'hello2': 'Which corner of the plant needs a better idea?', 'hello3': "Got a fix in mind? Let's sketch it.", 'hello4': 'If it were easy, what would you build?', 'hello5': 'Anything worth rethinking this week?', 'hello6': 'What caught your eye today?', 'hello7': 'New week, new design. Where do we start?', 'helloSub': 'Show me the spot, then say what you want there.',
-  'blankShort': 'Start from a sketch', 'markIt': 'Mark', 'useThis': 'Continue from this', 'usingThis': 'Continuing from this picture.', 'edit': 'Edit', 'onPicture': '{n} marked on the picture',
+  'blankShort': 'Start from a sketch', 'markIt': 'Mark', 'useThis': 'Use this', 'usingThis': 'Continuing from this picture.', 'edit': 'Edit', 'onPicture': '{n} marked on the picture',
   'add': 'Add', 'message': 'Message Ammarc', 'markTitle': 'Mark the spot', 'done': 'Done',
   'tagline': 'Say it. See it built.',
   'password': 'Password', 'signIn': 'Sign in', 'wrong': 'Wrong password.', 'offline': "Can't reach Ammarc",
@@ -43,7 +43,7 @@ const _ar = {
   'brush': 'تلوين', 'hintBrush': 'لوّن على المكان، وقول شنو تبي فيه.', 'hintSelected': 'اسحب للتحريك · الزوايا للحجم · المقبض للف',
   'holdBefore': 'اضغط مطوّل لتشوف قبل', 'size': 'الحجم', 'duplicate': 'نسخ', 'front': 'للأمام', 'describe': 'وصف التغيير…',
   'hello1': 'شنو الفكرة اللي تتشكّل ببالك اليوم؟', 'hello2': 'أي زاوية في المصنع تحتاج فكرة أحسن؟', 'hello3': 'عندك تصليح ببالك؟ خلنا نرسمه.', 'hello4': 'لو كان الشي سهل، شنو بتبني؟', 'hello5': 'في شي يستاهل نعيد التفكير فيه هالأسبوع؟', 'hello6': 'شنو لفت نظرك اليوم؟', 'hello7': 'أسبوع جديد، تصميم جديد. من وين نبدأ؟', 'helloSub': 'وريني المكان، وبعدين قول شنو تبي فيه.',
-  'blankShort': 'ابدأ برسمة فاضية', 'markIt': 'علّم', 'useThis': 'كمّل من هذي', 'usingThis': 'نكمّل من هذي الصورة.', 'edit': 'تعديل', 'onPicture': '{n} معلّمة على الصورة',
+  'blankShort': 'ابدأ برسمة فاضية', 'markIt': 'علّم', 'useThis': 'كمّل منها', 'usingThis': 'نكمّل من هذي الصورة.', 'edit': 'تعديل', 'onPicture': '{n} معلّمة على الصورة',
   'add': 'إضافة', 'message': 'اكتب لـ Ammarc', 'markTitle': 'علّم المكان', 'done': 'تم',
   'tagline': 'قلها… وشوفها مبنية.',
   'password': 'كلمة السر', 'signIn': 'دخول', 'wrong': 'كلمة السر غلط.', 'offline': 'ما قدرت أوصل لـ Ammarc',

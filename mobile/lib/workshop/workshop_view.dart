@@ -1,6 +1,6 @@
 // The Workshop: snap real plant equipment together on engineering paper. One finger on a part drags it (and
 // everything joined to it); near a free port the rings glow green (it will snap) or red (with the plain
-// reason). One finger on empty paper turns the scene; two fingers zoom and pan. Motion follows Apple's
+// reason). One finger on empty paper moves the view (Turn button turns it); two fingers zoom and pan. Motion follows Apple's
 // fluid-interface rules: 1:1 tracking from the grab point, critically damped springs that start from the
 // current value, momentum projected to the nearest view, a haptic tick on the same frame as the snap.
 import 'dart:async';
@@ -48,7 +48,7 @@ class WorkshopResult {
   final List<double> sizeCm; // the picture's width × height in cm
 }
 
-enum _Gesture { none, part, turn, zoom }
+enum _Gesture { none, part, pan, zoom }
 
 /// The pan that keeps the stage point [at] where it is while the scale goes from [s0] to [s1]
 /// ([base] is the stage's origin before panning). Pinch, wheel, double-tap and the buttons all use it.
@@ -388,7 +388,30 @@ class _WorkshopViewState extends State<WorkshopView> with TickerProviderStateMix
         if (path.contains(local)) return p.uid;
       }
     }
-    return null;
+    // A finger is wider than a pipe: take the nearest part whose drawn edge is within 24 px.
+    String? near;
+    var best = 24.0;
+    for (final p in order) {
+      final origin = toScreen(_shown(p));
+      for (final f in meshOf(p).faces) {
+        final pts = [for (final q in f.pts) origin + cam.project(q) * scale];
+        for (var i = 0; i < pts.length; i++) {
+          final d = _segDist(local, pts[i], pts[(i + 1) % pts.length]);
+          if (d < best) {
+            best = d;
+            near = p.uid;
+          }
+        }
+      }
+    }
+    return near;
+  }
+
+  static double _segDist(Offset p, Offset a, Offset b) {
+    final ab = b - a, l2 = ab.distanceSquared;
+    if (l2 == 0) return (p - a).distance;
+    final t = (((p - a).dx * ab.dx + (p - a).dy * ab.dy) / l2).clamp(0.0, 1.0);
+    return (p - (a + ab * t)).distance;
   }
 
   double _depth(Placed p) {
@@ -444,7 +467,8 @@ class _WorkshopViewState extends State<WorkshopView> with TickerProviderStateMix
       if (selected != hit) HapticFeedback.selectionClick();
       setState(() => selected = hit);
     } else {
-      g = _Gesture.turn;
+      g = _Gesture.pan;
+      if (selected != null) setState(() => selected = null);
     }
   }
 
@@ -473,9 +497,9 @@ class _WorkshopViewState extends State<WorkshopView> with TickerProviderStateMix
         if (c != null && c.$3.ok && (candidate == null || c.$2 != candidate!.$2)) HapticFeedback.selectionClick();
         candidate = c;
         _ping();
-      case _Gesture.turn:
-        // The scene turns with the finger: a quarter turn per ~170 px.
-        yaw = startYaw - (d.localFocalPoint.dx - startLocal.dx) / 170 * (math.pi / 2);
+      case _Gesture.pan:
+        // The paper slides with the finger, like a map. (It used to turn the scene, so a missed grab spun everything.)
+        pan = startPan + (d.localFocalPoint - startLocal);
         _ping();
       case _Gesture.zoom:
         // Zoom about the fingers: the point that was under them when the pinch began stays under them
@@ -521,15 +545,17 @@ class _WorkshopViewState extends State<WorkshopView> with TickerProviderStateMix
         candidate = null;
         g = _Gesture.none;
         setState(() {});
-      case _Gesture.turn:
-        // Project the swipe's momentum (Apple's deceleration, d = 0.998), settle on the nearest view.
-        final v = -d.velocity.pixelsPerSecond.dx / 170 * (math.pi / 2); // rad/s
-        final projected = yaw + (v / 1000) * 0.998 / (1 - 0.998);
-        final q = math.pi / 2;
-        final target = ((projected - math.pi / 4) / q).round() * q + math.pi / 4;
-        _yawAnim.value = yaw;
-        _yawAnim.animateWith(SpringSimulation(SpringDescription(mass: 1, stiffness: 260, damping: 2 * 0.85 * 16.1245), yaw, target, v));
-        if ((target - startYaw).abs() > 0.1) HapticFeedback.selectionClick();
+      case _Gesture.pan:
+        // A flick carries on a little and settles (projected momentum, critically damped).
+        final v = d.velocity.pixelsPerSecond;
+        if (v.distance > 200) {
+          _view.stop();
+          _viewS0 = _viewS1 = scale;
+          _viewP0 = pan;
+          _viewP1 = pan + v * 0.18;
+          _view.value = 0;
+          _view.animateWith(_critical(0.35));
+        }
         g = _Gesture.none;
       default:
         g = _Gesture.none;
