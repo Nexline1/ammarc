@@ -167,10 +167,11 @@ export async function planTurn(req: TurnRequest, memory: Memory): Promise<Plan> 
   const content: Anthropic.Beta.BetaContentBlockParam[] = [];
   if (req.base) content.push(imageBlock(req.base));
   if (req.overlay) content.push(imageBlock(req.overlay));
+  for (const r of req.refs) content.push(imageBlock(r));
   const history = req.history.map((l) => `${l.role === 'user' ? 'Him' : 'You'}: ${l.text}`).join('\n');
   content.push({
     type: 'text',
-    text: `SCENE\n${describeScene(req.scene, req.w, req.h)}\n\nRecent conversation\n${history || '(start)'}\n\nHis sentence: ${req.sentence}\nLANGUAGE: write reply, and every assumptions text AND alt, in ${langOf(req.sentence, req.lang) === 'ar' ? 'Bahraini Arabic' : 'simple English'} (the language he just wrote in). Only change, items and preserve stay in English, for the image model.`,
+    text: `${req.refs.length ? `The last ${req.refs.length === 1 ? 'image is a reference photo' : `${req.refs.length} images are reference photos`} he sent earlier (not the picture being edited): when he says this / same / like this, that object is the one to copy into the picture. Describe it exactly in change (shape, parts, colour, how it attaches); the image model receives the same photo.\n\n` : ''}SCENE\n${describeScene(req.scene, req.w, req.h)}\n\nRecent conversation\n${history || '(start)'}\n\nHis sentence: ${req.sentence}\nLANGUAGE: write reply, and every assumptions text AND alt, in ${langOf(req.sentence, req.lang) === 'ar' ? 'Bahraini Arabic' : 'simple English'} (the language he just wrote in). Only change, items and preserve stay in English, for the image model.`,
   });
   // A project's instructions ride on the system prompt, so every idea in it is drawn the same way.
   const project = req.instructions.trim()

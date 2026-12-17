@@ -102,6 +102,7 @@ export const TurnRequest = z.object({
   scene: Scene,
   history: z.array(ChatLine).max(12),
   instructions: z.string().max(4000).default(''), // the project's standing instructions, when the idea sits in one
+  refs: z.array(DataUrl).max(2).default([]), // a photo he sent just before ("same as this"): the object to copy
 });
 export type TurnRequest = z.infer<typeof TurnRequest>;
 

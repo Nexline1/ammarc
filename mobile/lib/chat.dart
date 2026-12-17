@@ -3,6 +3,7 @@
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
 
 import 'package:share_plus/share_plus.dart';
@@ -384,6 +385,8 @@ class _Bubble extends StatelessWidget {
               Row(children: [
                 _Action(Icons.draw_outlined, t('markIt'), () => openEditor(context, version: v.id)),
                 if (v.parent != null) _Action(Icons.compare_rounded, t('compare'), () => _compare(context, v)),
+                // Any earlier picture is one tap away: the next request edits it, not the broken one after it.
+                if (_s.project?.current != v.id) _Action(Icons.restore_rounded, t('useThis'), () => _useThis(v)),
                 _Action(Icons.ios_share_rounded, t('export'), () => _share(context, v)),
               ]),
             ],
@@ -399,6 +402,15 @@ class _Bubble extends StatelessWidget {
         ),
       ]),
     );
+  }
+
+  void _useThis(Version v) {
+    HapticFeedback.selectionClick();
+    _s.edit((p) {
+      p.current = v.id;
+      p.scene.marks.removeWhere((m) => m.type != 'dimension' && m.type != 'text'); // marks were for the other picture
+    });
+    _s.say(_s.t('usingThis'));
   }
 
   void _compare(BuildContext context, Version v) {

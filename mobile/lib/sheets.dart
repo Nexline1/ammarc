@@ -9,7 +9,7 @@ import 'package:share_plus/share_plus.dart';
 
 import 'api.dart';
 import 'export.dart';
-import 'brand.dart' show warmPaper, paperDeep, paperRaised, copperTint;
+import 'brand.dart' show warmPaper, paperDeep, paperRaised, copperTint, copper;
 import 'models.dart';
 import 'raster.dart';
 import 'state.dart';
@@ -79,6 +79,7 @@ String _ago(int ms) {
 // ---------- Elements ----------
 List<CatalogItem>? _catalog;
 List<Map<String, dynamic>> _cats = [];
+List<({String file, String name})> _mine = []; // parts he made ("make it an element"), newest first
 
 Future<void> showElements(BuildContext context, {VoidCallback? onAdded}) async {
   if (_catalog == null) {
@@ -90,10 +91,16 @@ Future<void> showElements(BuildContext context, {VoidCallback? onAdded}) async {
       return _s.oops(e);
     }
   }
+  try {
+    _mine = [for (final x in (await Api.i.get('/api/parts') as List).reversed) (file: x['file'] as String, name: x['name'] as String)];
+  } catch (_) {} // his parts are a bonus; the catalogue still opens
   if (!context.mounted) return;
   return _sheet(context, _s.t('elements'), (c) => _Elements(onPick: (i) {
         Navigator.pop(c);
         addCatalog(i).then((_) => onAdded?.call()).catchError((Object e) => _s.oops(e));
+      }, onMine: (file, name) {
+        Navigator.pop(c);
+        addMyPart(file, name).then((_) => onAdded?.call()).catchError((Object e) => _s.oops(e));
       }));
 }
 
@@ -107,8 +114,9 @@ String norm(String s) => s
     .replaceAllMapped(RegExp('[٠-٩]'), (m) => '${'٠١٢٣٤٥٦٧٨٩'.indexOf(m[0]!)}');
 
 class _Elements extends StatefulWidget {
-  const _Elements({required this.onPick});
+  const _Elements({required this.onPick, required this.onMine});
   final ValueChanged<CatalogItem> onPick;
+  final void Function(String file, String name) onMine;
   @override
   State<_Elements> createState() => _ElementsState();
 }
@@ -135,6 +143,26 @@ class _ElementsState extends State<_Elements> {
         child: items.isEmpty
             ? Center(child: Text(_s.t('nothing')))
             : CustomScrollView(slivers: [
+                if (_mine.isNotEmpty && words.isEmpty) ...[
+                  SliverToBoxAdapter(child: Padding(padding: EdgeInsets.fromLTRB(16, 12, 16, 6), child: Text(_s.t('myParts'), style: TextStyle(fontWeight: FontWeight.w700, color: ink)))),
+                  SliverPadding(
+                    padding: EdgeInsets.symmetric(horizontal: 12),
+                    sliver: SliverGrid.count(crossAxisCount: 3, mainAxisSpacing: 8, crossAxisSpacing: 8, childAspectRatio: 0.9, children: [
+                      for (final m in _mine)
+                        InkWell(
+                          borderRadius: BorderRadius.circular(14),
+                          onTap: () => widget.onMine(m.file, m.name),
+                          child: Ink(
+                            decoration: BoxDecoration(color: paperRaised, borderRadius: BorderRadius.circular(14), border: Border.all(color: copper.withValues(alpha: 0.35))),
+                            child: Column(children: [
+                              Expanded(child: Padding(padding: EdgeInsets.all(8), child: Image.network(Api.i.fileUrl(m.file), headers: Api.i.imageHeaders, fit: BoxFit.contain))),
+                              Padding(padding: EdgeInsets.fromLTRB(6, 0, 6, 8), child: Text(m.name, maxLines: 2, textAlign: TextAlign.center, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600))),
+                            ]),
+                          ),
+                        ),
+                    ]),
+                  ),
+                ],
                 for (final cat in _cats)
                   if (items.any((i) => i.cat == cat['id'])) ...[
                     SliverToBoxAdapter(child: Padding(padding: EdgeInsets.fromLTRB(16, 12, 16, 6), child: Text((ar ? cat['ar'] : cat['en']) as String, style: TextStyle(fontWeight: FontWeight.w700, color: ink)))),

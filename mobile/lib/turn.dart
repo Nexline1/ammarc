@@ -17,6 +17,30 @@ final _ar = RegExp(r'[؀-ۿ]');
 AppState get _s => AppState.i;
 
 /// Start a fresh base image (photo or blank board) as the idea's first version.
+Future<ui.Image> _fit1024(ui.Image img) {
+  final s = math.min(1.0, 1024 / math.max(img.width, img.height));
+  return scaled(img, (img.width * s).round(), (img.height * s).round());
+}
+
+/// "Put same this in the box": the photo he sent just before a newer one is the object to copy, not a picture to edit.
+/// The newest earlier photo of his (in the last 6 messages) that isn't the picture being edited.
+Future<List<ui.Image>> _refPhotos() async {
+  final p = _s.project;
+  if (p == null) return [];
+  // The original photo under the current picture is what's being edited, never a reference.
+  var root = p.versions.where((x) => x.id == p.current).firstOrNull;
+  for (var i = 0; i < 200 && root?.parent != null; i++) {
+    root = p.versions.where((x) => x.id == root!.parent).firstOrNull;
+  }
+  final recent = p.messages.sublist(math.max(0, p.messages.length - 6));
+  for (final m in recent.reversed) {
+    if (m.role != 'user' || m.version == null || m.version == p.current || m.version == root?.id) continue;
+    final v = p.versions.where((x) => x.id == m.version && x.parent == null && x.note != 'blank').firstOrNull;
+    if (v != null) return [await loadImage(Api.i.fileUrl(v.file))];
+  }
+  return [];
+}
+
 Future<void> newBase(Uint8List png, String note, {bool announce = true}) async {
   _s.project ??= _s.newProject();
   final prev = _s.busy;
@@ -29,7 +53,8 @@ Future<void> newBase(Uint8List png, String note, {bool announce = true}) async {
       p.current = v.id;
       p.scene = Scene();
     });
-    if (announce) _s.addMessage('user', '', version: v.id); // his photo appears in the conversation
+    // His photo appears in the conversation; an empty board never does (it looked like a broken picture).
+    if (announce && note != 'blank') _s.addMessage('user', '', version: v.id);
   } finally {
     _s.update(() => _s.busy = prev);
   }
@@ -78,12 +103,14 @@ Future<void> runTurn(String sentence, {String? shown, bool autoFix = false}) asy
     final history = [
       // How the idea started (its purpose), even when that is older than the last few messages.
       if (first != null && project.messages.length > 10) {'role': 'user', 'text': '(how this idea started) ${first.text.substring(0, math.min(600, first.text.length))}'},
-      for (final m in project.messages.sublist(math.max(0, project.messages.length - 9), project.messages.length - 1)) {'role': m.role, 'text': m.text.substring(0, math.min(1000, m.text.length))}
+      for (final m in project.messages.sublist(math.max(0, project.messages.length - 9), project.messages.length - 1))
+        {'role': m.role, 'text': m.text.isEmpty && m.version != null ? (m.role == 'user' ? '(sent a photo)' : '(showed a picture)') : m.text.substring(0, math.min(1000, m.text.length))}
     ];
     final res = await Api.i.job('turn', {
       'sentence': sentence, 'lang': lang, 'w': w, 'h': h, 'scene': scene.toJson(), 'history': history,
       'instructions': _s.folderNotes[project.folder] ?? '', // the project's standing instructions, if it's in one
       'base': empty ? null : await forClaude(base),
+      'refs': [for (final r in await _refPhotos()) await forClaude(r)],
       'overlay': empty ? null : await forClaude(overlay),
     }) as Map<String, dynamic>;
     if (!here()) return;
@@ -260,11 +287,9 @@ Future<void> _render(String sentence, Map<String, dynamic> plan, String lang, Sc
   final basePx = await rgba(base);
   final (W, H) = apiSize(w, h);
   if (masks != null) mask = await apiMask(masks.paintable, w, h, W, H);
-  final refs = <String>[];
+  final refs = <String>[for (final r in await _refPhotos()) await dataUrl(await _fit1024(r))];
   for (final e in scene.elements.where((e) => e.kind == 'part').take(8)) {
-    final img = await loadImage(Api.i.abs(e.url));
-    final s = math.min(1.0, 1024 / math.max(img.width, img.height));
-    refs.add(await dataUrl(await scaled(img, (img.width * s).round(), (img.height * s).round())));
+    refs.add(await dataUrl(await _fit1024(await loadImage(Api.i.abs(e.url)))));
   }
 
   // The picture is made on the server as a job. It's remembered on the phone too, so if the app is closed or
@@ -445,6 +470,21 @@ Future<void> addWorkshop(Uint8List png, String description, List<double> sizeCm)
 }
 
 /// Drop a catalog element onto the board, true to scale when he set one.
+/// One of his own parts (made from a photo with "make it an element"), placed in the middle of the picture to drag into place.
+Future<void> addMyPart(String file, String name) async {
+  if (_s.busy != null) return _s.say(_s.t('waitBusy'));
+  if (_s.project?.current == null) return _s.say(_s.t('partNeedsPhoto'));
+  final base = await currentBase();
+  final art = await loadImage(Api.i.fileUrl(file));
+  final short = math.min(base.width, base.height).toDouble(), ew = short * 0.3, eh = ew * art.height / art.width;
+  final e = SceneElement(uid: uid(), kind: 'part', ref: 'mine', name: name, prompt: name, url: '/files/$file', x: base.width / 2, y: base.height / 2, w: ew, h: eh);
+  _s.edit((p) => p.scene.elements.add(e));
+  _s.update(() {
+    _s.selected = e.uid;
+    _s.tool = Tool.select;
+  });
+}
+
 Future<void> addCatalog(CatalogItem item) async {
   if (_s.busy != null) return _s.say(_s.t('waitBusy'));
   if (_s.project?.current == null) await newBase(await blankBoard('1:1'), 'blank'); // shows in the chat, so the idea isn't empty

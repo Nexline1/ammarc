@@ -69,7 +69,7 @@ for (const c of cases) {
   if (!live && c.expect.live) { console.log(`- ${c.id.padEnd(20)} skipped (live only)`); continue; }
   if (live && spent + PER_PLAN_USD > cap) { console.log(`! stopping: spend cap $${cap} reached`); break; }
   const req: TurnRequest = {
-    sentence: c.sentence, instructions: '', lang: /[؀-ۿ]/.test(c.sentence) ? 'ar' : 'en', w: W, h: H,
+    sentence: c.sentence, instructions: '', refs: [], lang: /[؀-ۿ]/.test(c.sentence) ? 'ar' : 'en', w: W, h: H,
     base: c.blank ? null : image(c) ?? PLACEHOLDER, overlay: c.blank ? null : image(c) ?? PLACEHOLDER,
     scene: scene(c), history: c.history ?? [],
   };
