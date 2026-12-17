@@ -719,6 +719,17 @@ class _Composer extends StatelessWidget {
         boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: 0.05), blurRadius: 16, offset: Offset(0, 4))],
       ),
       child: Column(mainAxisSize: MainAxisSize.min, children: [
+        // While he talks, the words area becomes a live wave that moves with his voice.
+        if (Mic.i.on)
+          SizedBox(
+            height: 46,
+            child: Row(children: [
+              Expanded(child: ValueListenableBuilder<List<double>>(valueListenable: Mic.i.levels, builder: (c, l, _) => CustomPaint(painter: _WavePainter(l, copper), size: Size.infinite))),
+              SizedBox(width: 10),
+              Text(t('listening'), style: ui(13, color: muted)),
+            ]),
+          )
+        else
         TextField(
           controller: input,
           minLines: 1,
@@ -904,4 +915,31 @@ class _IdeasState extends State<_Ideas> {
       ),
     );
   }
+}
+
+/// Bars for the last moments of his voice, newest on the right, centred on a line; quiet = short dots.
+class _WavePainter extends CustomPainter {
+  _WavePainter(this.levels, this.color);
+  final List<double> levels;
+  final Color color;
+  static const n = 36;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final step = size.width / n, mid = size.height / 2;
+    final p = Paint()
+      ..color = color
+      ..strokeWidth = math.max(2.0, step * 0.5)
+      ..strokeCap = StrokeCap.round;
+    for (var i = 0; i < n; i++) {
+      final k = i - (n - levels.length); // bars fill in from the right
+      final v = k < 0 ? 0.04 : levels[k];
+      final h = math.max(2.0, v * size.height * 0.9) / 2;
+      final x = step * (i + 0.5);
+      canvas.drawLine(Offset(x, mid - h), Offset(x, mid + h), p..color = color.withValues(alpha: k < 0 ? 0.25 : 1));
+    }
+  }
+
+  @override
+  bool shouldRepaint(_WavePainter old) => old.levels != levels;
 }

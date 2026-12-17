@@ -344,6 +344,17 @@ if (DEV) {
 } else {
   const dist = path.resolve('dist');
   // The native Flutter app's web build (iPhone: Safari → Add to Home Screen). Built by mobile/tool/build-web.sh.
+  // The app used to be cached offline-first by a service worker, so a phone's home-screen app could keep
+  // showing an old version. This replacement worker clears that cache, removes itself and reloads the page once.
+  app.get('/m/flutter_service_worker.js', (_req, res) => {
+    res.setHeader('Cache-Control', 'no-cache');
+    res.type('application/javascript').send(`self.addEventListener('install', () => self.skipWaiting());
+self.addEventListener('activate', (e) => e.waitUntil((async () => {
+  for (const k of await caches.keys()) await caches.delete(k);
+  await self.registration.unregister();
+  for (const c of await self.clients.matchAll({ type: 'window' })) c.navigate(c.url);
+})()));`);
+  });
   app.use('/m', express.static(path.join(dist, 'm'), { maxAge: 0 })); // revalidate: Flutter's file names don't change between builds
   // The main address opens the new app; the older desktop editor stays at /classic (temporary redirect, easy to undo).
   app.get('/', (_req, res) => res.redirect(302, '/m/'));

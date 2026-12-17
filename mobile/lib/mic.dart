@@ -3,7 +3,7 @@
 import 'dart:async';
 import 'dart:typed_data';
 
-import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:flutter/foundation.dart' show ValueNotifier, kIsWeb;
 import 'package:http/http.dart' as http;
 import 'package:record/record.dart';
 
@@ -19,6 +19,22 @@ class Mic {
   bool _web = false; // recording through the browser's own recorder (see below)
   String _mime = 'audio/mp4';
   bool get on => _sub != null || _web;
+  StreamSubscription<Amplitude>? _amp;
+
+  /// The last ~2 seconds of loudness, 0..1, newest last: what the wave in the message box draws.
+  final levels = ValueNotifier<List<double>>(const []);
+
+  void _level(double dbfs) {
+    final v = ((dbfs + 55) / 50).clamp(0.04, 1.0); // -55 dBFS (silence) .. -5 dBFS (loud)
+    final l = [...levels.value, v];
+    levels.value = l.length > 36 ? l.sublist(l.length - 36) : l;
+  }
+
+  void _stopLevels() {
+    _amp?.cancel();
+    _amp = null;
+    levels.value = const [];
+  }
 
   Future<void> toggle(void Function(String text) onText) async {
     final s = AppState.i;
@@ -29,6 +45,7 @@ class Mic {
         // The browser hands back a blob: link to the finished recording.
         final url = await _rec.stop();
         _web = false;
+        _stopLevels();
         s.update();
         audio = url == null ? Uint8List(0) : (await http.get(Uri.parse(url))).bodyBytes;
         mime = _mime;
@@ -37,6 +54,7 @@ class Mic {
         await _rec.stop();
         await _sub?.cancel();
         _sub = null;
+        _stopLevels();
         s.update();
         final pcm = _pcm.takeBytes();
         if (pcm.length < 16000) return s.say(s.t('micEmpty')); // under half a second, or no sound came in
@@ -67,6 +85,8 @@ class Mic {
         _pcm.clear();
         _sub = stream.listen(_pcm.add);
       }
+      // Loudness for the live wave. The recorder reports it on the phone and in the browser alike.
+      _amp = _rec.onAmplitudeChanged(const Duration(milliseconds: 60)).listen((a) => _level(a.current), onError: (_) {});
       s.update();
     } catch (_) {
       s.say(s.t('micDenied'));

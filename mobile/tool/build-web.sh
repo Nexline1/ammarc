@@ -15,6 +15,6 @@ fi
   python3 tool/platforms.py 2>/dev/null || true
   "$FLUTTER" pub get >/dev/null
   dart run flutter_launcher_icons >/dev/null 2>&1 || "$FLUTTER" pub run flutter_launcher_icons >/dev/null 2>&1 || true
-  "$FLUTTER" build web --release --base-href /m/ --pwa-strategy offline-first
+  "$FLUTTER" build web --release --base-href /m/ --pwa-strategy none
 } && rm -rf ../dist/m && cp -r build/web ../dist/m && echo "build-web: /m ready" || echo "build-web: Flutter build failed, skipping /m"
 exit 0
