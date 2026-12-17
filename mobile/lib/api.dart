@@ -102,7 +102,16 @@ class Api {
   Future<dynamic> job(String kind, Map<String, dynamic> body, {String? id, void Function(String b64)? onPartial}) async {
     id ??= newJobId();
     await _retry(() => post('/api/jobs/$kind', {'id': id, 'body': body}));
-    return poll(id, onPartial: onPartial);
+    try {
+      return await poll(id, onPartial: onPartial);
+    } on ApiError catch (e) {
+      // The server restarted mid-job (a deploy, a crash) and forgot it: start it again once, instead of
+      // telling him "interrupted, send it again".
+      if (e.message != 'gone') rethrow;
+      final again = newJobId();
+      await _retry(() => post('/api/jobs/$kind', {'id': again, 'body': body}));
+      return poll(again, onPartial: onPartial);
+    }
   }
 
   String newJobId() => 'j${DateTime.now().microsecondsSinceEpoch.toRadixString(36)}${_rand.nextInt(1 << 30).toRadixString(36)}';
