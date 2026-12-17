@@ -9,3 +9,4 @@ evals/images/
 *.log
 .tmp-m/
 .tmp-*/
+evals/images/ammar-*

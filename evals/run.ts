@@ -16,6 +16,7 @@ type Case = {
 };
 
 const live = process.argv.includes('--live');
+const only = process.argv.find((a) => a.startsWith('--only='))?.split('=')[1];
 const cap = Number(process.argv.find((a) => a.startsWith('--cap='))?.split('=')[1] ?? 5);
 const PER_PLAN_USD = 0.06; // conservative ceiling for one Opus 5.5 plan with two images (~$4/M in, $20/M out)
 const cases = JSON.parse(fs.readFileSync(path.join(import.meta.dirname, 'cases.json'), 'utf8')) as Case[];
@@ -39,7 +40,7 @@ function image(c: Case): string | null {
 }
 
 // 1x1 grey PNG stands in for a photo when none is provided (live planner still gets a "photo").
-const PLACEHOLDER = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mN8/5+hHgAHggJ/PchI7wAAAABJRU5ErkJggg==';
+const PLACEHOLDER = `data:image/png;base64,${fs.readFileSync(path.join(import.meta.dirname, 'images', 'placeholder.png')).toString('base64')}`; // a real 640×480 test picture (the API rejects a 1-pixel one)
 
 function grade(c: Case, plan: Plan): string[] {
   const e = c.expect, fails: string[] = [];
@@ -64,6 +65,7 @@ const memory = live ? (await import('../server/store.ts')).getMemory() : null;
 let spent = 0, pass = 0, run = 0;
 
 for (const c of cases) {
+  if (only && !c.id.startsWith(only)) continue;
   if (!live && c.expect.live) { console.log(`- ${c.id.padEnd(20)} skipped (live only)`); continue; }
   if (live && spent + PER_PLAN_USD > cap) { console.log(`! stopping: spend cap $${cap} reached`); break; }
   const req: TurnRequest = {
