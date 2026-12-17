@@ -181,6 +181,13 @@ const JOB_RUNNERS = {
     spend('claude');
     return async () => {
       const plan = claude ? await claude.planTurn(turn, store.getMemory()) : mock.mockPlan(turn);
+      // Installed apps up to 1.6.0 jump to the sketch page on any reply without choices. One choice keeps him in
+      // the chat, so the fix reaches his phone without a reinstall. ponytail: drop once everyone has 1.6.1+.
+      if (plan.action === 'reply' && plan.assumptions.length === 0) {
+        const ar = turn.lang === 'ar', asks = plan.reply.trim().endsWith('?') || plan.reply.trim().endsWith('؟');
+        const t = asks ? (ar ? 'مو متأكد، اختار انت' : "Not sure, you choose") : (ar ? 'تمام' : 'Got it');
+        plan.assumptions.push({ text: t, alt: t });
+      }
       const saving = plan.rule_suggestion ? store.learnRule(plan.rule_suggestion) : null; // null: nothing new to learn
       const learned = saving ? await saving.then(() => true, () => false) : false;
       return { plan, prompt: compilePrompt(plan, turn.scene), learned };
@@ -222,6 +229,14 @@ app.get('/api/jobs/:id', (req, res) => {
   if (!j) return res.status(404).json({ error: 'gone' });
   const seen = Number(req.query.seen ?? -1);
   res.json({ state: j.state, n: j.n, partial: j.n > seen ? j.partial : undefined, result: j.result, error: j.error });
+});
+
+// Project instructions (Projects page → Instructions).
+app.get('/api/folders', (_req, res) => res.json(store.getFolders()));
+app.put('/api/folders', json, async (req, res) => {
+  const { name, instructions } = body(z.object({ name: z.string().min(1).max(80), instructions: z.string().max(4000) }), req);
+  await store.putFolder(name, instructions);
+  res.json({ ok: true });
 });
 
 // His own Workshop parts. Photo → shapes is one Claude call; saving is separate, after he has seen it.

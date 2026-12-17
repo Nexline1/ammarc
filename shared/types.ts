@@ -101,6 +101,7 @@ export const TurnRequest = z.object({
   h: z.number().int().positive(),
   scene: Scene,
   history: z.array(ChatLine).max(12),
+  instructions: z.string().max(4000).default(''), // the project's standing instructions, when the idea sits in one
 });
 export type TurnRequest = z.infer<typeof TurnRequest>;
 

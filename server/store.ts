@@ -189,6 +189,16 @@ export const putWorkshop = (slot: Slot, d: { at: number }) => writeJson(wsFile(s
 // ---------- His own Workshop parts (from photos): merged by id, never deleted (hidden), so a placed one still draws ----------
 const MODELS = path.join(DATA_DIR, 'workshop-models.json');
 export const getModels = (): CustomPart[] => readJson<CustomPart[]>(MODELS, []);
+
+// ---------- Project instructions: one standing prompt per project (folder name → text) ----------
+const FOLDERS = path.join(DATA_DIR, 'folders.json');
+export const getFolders = (): Record<string, string> => readJson<Record<string, string>>(FOLDERS, {});
+export function putFolder(name: string, instructions: string) {
+  const all = getFolders();
+  if (instructions.trim()) all[name] = instructions;
+  else delete all[name];
+  return writeJson(FOLDERS, all);
+}
 export function putModel(m: CustomPart) {
   const rest = getModels().filter((x) => x.id !== m.id);
   return writeJson(MODELS, [...rest, m].slice(-200));
@@ -209,12 +219,12 @@ export async function exportAll() {
     if (p) files[n] = fs.readFileSync(p).toString('base64');
   }
   const workshop = Object.fromEntries(WORKSHOP_SLOTS.map((s) => [s, getWorkshop(s)]));
-  return { app: 'ammarc', version: 1, at: Date.now(), projects, memory: getMemory(), parts, workshop, models: getModels(), files };
+  return { app: 'ammarc', version: 1, at: Date.now(), projects, memory: getMemory(), parts, workshop, models: getModels(), folders: getFolders(), files };
 }
 
 /** Puts a backup file back. Adds what is missing and keeps whichever copy of an idea is newer: it never deletes. */
 export async function importAll(data: unknown) {
-  const d = data as { app?: string; projects?: unknown[]; memory?: Memory; parts?: Part[]; models?: unknown[]; workshop?: Record<string, { at: number } | null>; files?: Record<string, string> };
+  const d = data as { app?: string; projects?: unknown[]; memory?: Memory; parts?: Part[]; models?: unknown[]; folders?: Record<string, string>; workshop?: Record<string, { at: number } | null>; files?: Record<string, string> };
   if (d?.app !== 'ammarc') throw new Error('That is not an Ammarc backup file.');
   let pictures = 0, ideas = 0;
   for (const [name, b64] of Object.entries(d.files ?? {})) {
@@ -241,6 +251,7 @@ export async function importAll(data: unknown) {
     const m = getMemory(), add = <T extends { id: string }>(a: T[], b: T[] = []) => [...a, ...b.filter((x) => !a.some((y) => y.id === x.id))];
     await putMemory({ rules: add(m.rules, d.memory.rules), specs: add(m.specs, d.memory.specs), glossary: add(m.glossary, d.memory.glossary) });
   }
+  for (const [n, text] of Object.entries(d.folders ?? {})) if (typeof text === 'string' && !getFolders()[n]) await putFolder(n.slice(0, 80), text.slice(0, 4000));
   for (const s of WORKSHOP_SLOTS) {
     const w = d.workshop?.[s];
     if (w && typeof w.at === 'number' && (getWorkshop(s)?.at ?? 0) < w.at) await putWorkshop(s, w);

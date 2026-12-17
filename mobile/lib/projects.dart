@@ -175,12 +175,48 @@ class _ProjectPageState extends State<ProjectPage> {
     Navigator.of(context).popUntil((r) => r.isFirst);
   }
 
+  Future<void> _instructions() async {
+    final c = TextEditingController(text: _s.folderNotes[name] ?? '');
+    final text = await showDialog<String>(
+      context: context,
+      builder: (d) => AlertDialog(
+        title: Text(_t('Project instructions', 'تعليمات المشروع')),
+        content: SizedBox(
+          width: 480,
+          child: TextField(
+            controller: c, autofocus: true, maxLines: 8, minLines: 4, maxLength: 4000,
+            decoration: InputDecoration(
+              hintText: _t('What Ammarc should always follow in this project, e.g. "Same camera angle as the first photo. Steel grey pipes, DN100. Keep the background exactly as it is."',
+                  'شنو لازم يلتزم فيه Ammarc دايماً في هالمشروع، مثلاً "نفس زاوية الصورة الأولى. أنابيب رمادية DN100. خل الخلفية مثل ما هي."'),
+              border: OutlineInputBorder(),
+            ),
+          ),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(d), child: Text(_t('Cancel', 'إلغاء'))),
+          FilledButton(onPressed: () => Navigator.pop(d, c.text.trim()), child: Text(_t('Save', 'حفظ'))),
+        ],
+      ),
+    );
+    if (text == null) return;
+    try {
+      await _s.setFolderNotes(name, text);
+    } catch (e) {
+      _s.oops(e);
+    }
+  }
+
   Future<void> _rename() async {
     final n = await _askName(context, current: name);
     if (n == null || n == name) return;
     try {
       for (final i in ideas) {
         await _s.moveTo(i.id, n);
+      }
+      final notes = _s.folderNotes[name];
+      if (notes != null) {
+        await _s.setFolderNotes(n, notes);
+        await _s.setFolderNotes(name, '');
       }
       final prefs = await SharedPreferences.getInstance();
       final empty = prefs.getStringList(_emptyKey) ?? [];
@@ -208,6 +244,7 @@ class _ProjectPageState extends State<ProjectPage> {
       for (final i in ideas) {
         await _s.moveTo(i.id, null);
       }
+      if (_s.folderNotes.containsKey(name)) await _s.setFolderNotes(name, '');
       final prefs = await SharedPreferences.getInstance();
       prefs.setStringList(_emptyKey, (prefs.getStringList(_emptyKey) ?? [])..remove(name));
       if (mounted) Navigator.pop(context);
@@ -236,6 +273,37 @@ class _ProjectPageState extends State<ProjectPage> {
               ],
             ),
             body: ListView(padding: EdgeInsets.symmetric(vertical: 8), children: [
+              // The project's own memory: what Ammarc follows on every idea in it.
+              Padding(
+                padding: EdgeInsets.fromLTRB(16, 4, 16, 8),
+                child: Material(
+                  color: paperDeep,
+                  borderRadius: BorderRadius.circular(14),
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(14),
+                    onTap: _instructions,
+                    child: Padding(
+                      padding: EdgeInsets.all(14),
+                      child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                        Icon(Icons.tune_rounded, color: copper, size: 20),
+                        SizedBox(width: 12),
+                        Expanded(
+                          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                            Text(_t('Instructions', 'التعليمات'), style: TextStyle(fontWeight: FontWeight.w600, color: graphite)),
+                            SizedBox(height: 2),
+                            Text(
+                              (_s.folderNotes[name] ?? '').isEmpty
+                                  ? _t('Tell Ammarc what to always follow in this project, so every picture comes out the same way.', 'قول لـ Ammarc شنو يلتزم فيه دايماً في هالمشروع، عشان كل صورة تطلع بنفس الطريقة.')
+                                  : _s.folderNotes[name]!,
+                              maxLines: 3, overflow: TextOverflow.ellipsis, style: TextStyle(color: graphiteSoft),
+                            ),
+                          ]),
+                        ),
+                      ]),
+                    ),
+                  ),
+                ),
+              ),
               ListTile(
                 leading: Icon(Icons.edit_square, color: copper),
                 title: Text(_t('New idea in this project', 'فكرة جديدة في هالمشروع'), style: TextStyle(fontWeight: FontWeight.w600, color: graphite)),

@@ -156,7 +156,11 @@ export async function planTurn(req: TurnRequest, memory: Memory): Promise<Plan> 
     type: 'text',
     text: `SCENE\n${describeScene(req.scene, req.w, req.h)}\n\nRecent conversation\n${history || '(start)'}\n\nHis sentence (${req.lang === 'ar' ? 'Arabic' : 'English'}): ${req.sentence}`,
   });
-  return Plan.parse(await ask(MODEL, Plan, SYSTEM + memoryText(memory), content));
+  // A project's instructions ride on the system prompt, so every idea in it is drawn the same way.
+  const project = req.instructions.trim()
+    ? `\n\nPROJECT INSTRUCTIONS (this idea is in one of his projects; follow them on every turn, over general habits where they conflict):\n${req.instructions.trim()}`
+    : '';
+  return Plan.parse(await ask(MODEL, Plan, SYSTEM + memoryText(memory) + project, content));
 }
 
 export async function checkResult(sentence: string, plan: Plan, before: string, after: string, lang: 'en' | 'ar'): Promise<Check> {
