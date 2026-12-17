@@ -12,6 +12,8 @@ KEEP EXACTLY (do not move, remove, restyle or recolour):
 - everything outside the edited area: walls, floor, pipes, ducts, grating, handrails, doors, plates, labels and their positions
 - camera angle, framing, perspective, lighting, colours, contrast and saturation
 
+REAL PLANT ENGINEERING: every new or changed part is physically supported and fixed at every end to visible structure (welded, bolted with visible bolts and nuts, pinned or clamped), never floating or passing through other objects. Correct scale against nearby objects (a DN100 pipe is about 11 cm across, a handrail is 110 cm high, a bolt head about 2 cm). Materials as found in an aluminium smelter.
+
 STYLE: Photorealistic, matching the existing photo exactly: same camera angle, lens, lighting, white balance, grain and level of detail.
 Do not add text, labels, dimension lines, arrows, watermarks or red marks. Do not add anything that was not asked for."
 `;

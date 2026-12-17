@@ -4,7 +4,8 @@ import type { Plan, Scene } from '../shared/types.ts';
 
 const STYLE: Record<Plan['style'], string> = {
   photo: 'Photorealistic, matching the existing photo exactly: same camera angle, lens, lighting, white balance, grain and level of detail.',
-  '3d_render': 'Convincing 3D industrial rendering: realistic steel and concrete materials, soft studio lighting, clean background. Keep the original geometry, proportions and every requested detail.',
+  // "Clean background" here used to strip his plant out of every "make it 3d" (chat 6): the scene stays.
+  '3d_render': 'High-quality 3D industrial render of the SAME scene: same camera angle, framing, background and surroundings, every object in place. Realistic galvanised and painted steel, stainless, concrete and rubber materials, soft even lighting, crisp edges and clean surfaces. Keep the original geometry, proportions and every requested detail.',
   drawing: 'Clean technical illustration with crisp edges, neutral background, engineering-drawing feel.',
 };
 
@@ -38,6 +39,8 @@ export function compilePrompt(plan: Plan, scene: Scene): string {
   if (plan.remove_boxes.length && /remov|eras|delet|take (it )?(out|away)|get rid|شيل|امسح|احذف|أزل|ازل/i.test(plan.change)) {
     lines.push('', 'REMOVAL: take the object out completely, with its shadow and anything attached only to it. Continue the background naturally through the area. No outline, ghost, smudge, blur patch or leftover piece where it was.');
   }
+  // He writes a few words; the engineering he leaves out is filled in here, every time.
+  lines.push('', 'REAL PLANT ENGINEERING: every new or changed part is physically supported and fixed at every end to visible structure (welded, bolted with visible bolts and nuts, pinned or clamped), never floating or passing through other objects. Correct scale against nearby objects (a DN100 pipe is about 11 cm across, a handrail is 110 cm high, a bolt head about 2 cm). Materials as found in an aluminium smelter.');
   lines.push('', `STYLE: ${STYLE[plan.style]}`);
   lines.push('Do not add text, labels, dimension lines, arrows, watermarks or red marks. Do not add anything that was not asked for.');
   return lines.join('\n');
