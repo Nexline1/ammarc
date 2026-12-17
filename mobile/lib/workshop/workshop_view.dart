@@ -947,10 +947,20 @@ class _WorkshopViewState extends State<WorkshopView> with TickerProviderStateMix
             Text(libTab == 0 ? '${guide == null ? parts.length + myParts.length : guide!.parts.length}' : '${done.length}/${builds.length}', style: brand.mono(11, color: brand.graphiteSoft)),
           ]),
         ),
+        _shelf(libTab),
+      ])),
+      ),
+    );
+  }
+
+  /// The parts strip (with its filters) or the builds strip: under the table, and inside a selected part's panel,
+  /// so he can keep adding parts without closing the panel first.
+  Widget _shelf(int tab) => Column(mainAxisSize: MainAxisSize.min, children: [
         // ~55 parts: one row of filters by kind of equipment, so he finds the valve without scrolling past ladders.
-        if (libTab == 0 && guide == null)
+        if (tab == 0 && guide == null) ...[
+          SizedBox(height: 4),
           SizedBox(
-            height: 34,
+            height: 38,
             child: ListView(scrollDirection: Axis.horizontal, padding: EdgeInsets.symmetric(horizontal: 12), children: [
               for (final (f, en, ar) in <(Family?, String, String)>[
                 (null, 'All', 'الكل'),
@@ -981,8 +991,10 @@ class _WorkshopViewState extends State<WorkshopView> with TickerProviderStateMix
                 ),
             ]),
           ),
+          SizedBox(height: 12), // breathing room between the filters and the parts
+        ],
         SizedBox(
-          height: 112,
+          height: 116,
           // A laptop mouse wheel only goes up and down: turn it into sideways scrolling here.
           child: Listener(
            onPointerSignal: (e) {
@@ -994,7 +1006,7 @@ class _WorkshopViewState extends State<WorkshopView> with TickerProviderStateMix
             controller: _strip,
             scrollDirection: Axis.horizontal,
             padding: EdgeInsets.fromLTRB(10, 2, 10, 12),
-            children: libTab == 0
+            children: tab == 0
                 ? [
                     if (guide == null) _myPartTile(),
                     // In a guided build each tile carries the size that step needs (a DN50 stand, a cover held open).
@@ -1019,10 +1031,7 @@ class _WorkshopViewState extends State<WorkshopView> with TickerProviderStateMix
           ),
           ),
         ),
-      ])),
-      ),
-    );
-  }
+      ]);
 
   // ---------- his own parts, from a photo ----------
   Widget _myPartTile() => GestureDetector(
@@ -1147,7 +1156,7 @@ class _WorkshopViewState extends State<WorkshopView> with TickerProviderStateMix
     );
   }
 
-  /// The selected part: name, then OVERVIEW / SPECS / PORTS, then its actions.
+  /// The selected part: name, then OVERVIEW / SPECS / PORTS / PARTS / BUILDS, then its actions.
   Widget _inspector(Placed p) {
     final sizes = p.def.sizes.length > 1 ? p.def.sizes : <String>[];
     final allowed = a.allowedSizes(p.uid);
@@ -1206,6 +1215,8 @@ class _WorkshopViewState extends State<WorkshopView> with TickerProviderStateMix
             ]),
           ],
         ]),
+      3 => _shelf(0),
+      4 => _shelf(1),
       _ => SingleChildScrollView(
           scrollDirection: Axis.horizontal,
           child: Row(children: [
@@ -1230,10 +1241,13 @@ class _WorkshopViewState extends State<WorkshopView> with TickerProviderStateMix
           Expanded(child: Text(ar ? p.def.ar : p.def.en, maxLines: 1, overflow: TextOverflow.ellipsis, style: brand.display(19, weight: 650))),
           IconButton(tooltip: t('Close', 'إغلاق'), visualDensity: VisualDensity.compact, onPressed: () => setState(() => selected = null), icon: Icon(Icons.keyboard_arrow_down_rounded, color: brand.graphite)),
         ]),
-        Row(children: [tab(0, t('OVERVIEW', 'نظرة')), tab(1, t('SPECS', 'المقاسات')), tab(2, t('PORTS', 'الوصلات'))]),
+        SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          child: Row(children: [tab(0, t('OVERVIEW', 'نظرة')), tab(1, t('SPECS', 'المقاسات')), tab(2, t('PORTS', 'الوصلات')), tab(3, t('PARTS', 'القطع')), tab(4, t('BUILDS', 'التركيبات'))]),
+        ),
         Padding(
           padding: EdgeInsets.fromLTRB(0, 6, 8, 6),
-          child: AnimatedSwitcher(duration: Duration(milliseconds: 180), child: KeyedSubtree(key: ValueKey(inspTab), child: Align(alignment: AlignmentDirectional.centerStart, child: body))),
+          child: AnimatedSwitcher(duration: Duration(milliseconds: 180), child: KeyedSubtree(key: ValueKey(inspTab), child: inspTab >= 3 ? body : Align(alignment: AlignmentDirectional.centerStart, child: body))),
         ),
         Row(children: [
           act(Icons.rotate_90_degrees_cw_rounded, t('Rotate 90°', 'لف ٩٠°'), () {

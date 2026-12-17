@@ -95,6 +95,8 @@ Future<void> runTurn(String sentence, {String? shown, bool autoFix = false}) asy
     if (_s.project!.current == null) await newBase(await blankBoard('1:1'), 'blank', announce: false);
     final project = _s.project!;
     final scene = Scene.fromJson(project.scene.toJson()); // the exact scene Claude plans on is the scene that gets rendered
+    // The size labels Ammarc drew itself ("+10 cm") are for him, not marks of his: Claude never sees them as M1, M2.
+    scene.marks.removeWhere((m) => m.uid.startsWith('auto'));
     final base = await currentBase();
     final w = base.width, h = base.height;
     final empty = project.version!.note == 'blank' && scene.elements.isEmpty && scene.marks.isEmpty;
@@ -265,11 +267,21 @@ void _askWhere(String sentence) => _s.update(() {
 
 Future<void> _render(String sentence, Map<String, dynamic> plan, String lang, Scene scene, ui.Image base,
     void Function(String, {List<Chip2>? chips, String? rule, String? fix}) reply, bool Function() here) async {
-  final w = base.width, h = base.height;
+  var w = base.width, h = base.height;
   final parent = _s.project!.current;
   Masks? masks;
   String? mask;
-  if (plan['action'] == 'edit' && plan['region'] != 'whole') {
+  // A new shape (phone wallpaper, banner): the picture goes on a bigger canvas and only the new space is painted.
+  final ratio = switch (plan['aspect']) { 'portrait' => 2 / 3, 'landscape' => 3 / 2, 'square' => 1.0, _ => null };
+  ui.Image? composite;
+  if (ratio != null && ((w / h) - ratio).abs() > 0.03) {
+    final (wide, region) = await extendCanvas(await compose(base, scene), ratio);
+    composite = wide;
+    base = (await extendCanvas(base, ratio)).$1;
+    w = base.width;
+    h = base.height;
+    masks = buildMasks(region, w, h, 0, math.max(4, (math.min(w, h) * 0.02).round()));
+  } else if (plan['action'] == 'edit' && plan['region'] != 'whole') {
     final region = await regionMask(scene, plan['region'] as String, w, h, boxes: _boxes(plan));
     if (region == null) {
       // An edit with nothing marked would regenerate the whole picture: ask for the spot instead.
@@ -283,7 +295,7 @@ Future<void> _render(String sentence, Map<String, dynamic> plan, String lang, Sc
   }
 
   _s.update(() => _s.busy = _s.t('rendering'));
-  final composite = await compose(base, scene); // photo + dropped elements, no red marks
+  composite ??= await compose(base, scene); // photo + dropped elements, no red marks
   final basePx = await rgba(base);
   final (W, H) = apiSize(w, h);
   if (masks != null) mask = await apiMask(masks.paintable, w, h, W, H);
@@ -409,7 +421,7 @@ Future<void> _finish(Map<String, dynamic> pending, ui.Image last, ui.Image base,
     if (size != null && box != null && masked) {
       final y = (math.min(100.0, box[3] + 3) / 100) * last.height;
       p.scene.marks.removeWhere((m) => m.type == 'dimension' && m.text == size); // asking again doesn't stack labels
-      p.scene.marks.add(Mark(uid: uid(), type: 'dimension', points: [[box[0] / 100 * last.width, y], [box[2] / 100 * last.width, y]], text: size));
+      p.scene.marks.add(Mark(uid: 'auto${uid()}', type: 'dimension', points: [[box[0] / 100 * last.width, y], [box[2] / 100 * last.width, y]], text: size));
     }
   });
   _s.update(() => _s.tool = Tool.select);

@@ -70,7 +70,8 @@ export const Plan = z.object({
     .describe('0 normally. For a see-through / transparent / glass-like object he wants to see behind: 0.35–0.6 (how much of what is behind shows). Describe the object as solid in change; the app blends it over the photo.'),
   see_through_existing: z.boolean().default(false)
     .describe('true when the see-through object is ALREADY in the photo: then change removes it and shows what is behind it (the hole, the pipe), and the app keeps part of the object on top.'),
-  use_ref: z.boolean().default(false)
+  use_ref: z.boolean().default(false),
+  aspect: z.enum(['keep', 'portrait', 'landscape', 'square']).default('keep').describe('change the picture shape: portrait for a phone wallpaper, story or poster; landscape for a banner or desktop; square. keep otherwise')
     .describe('true only when his words point at the reference photo he sent earlier ("this", "same as this", "like this", "مثل هذا"): the image model then gets that photo as the object to copy. false otherwise.'),
   confirm: z.boolean().default(false)
     .describe('true when getting it wrong would waste a render: a size or gap, see-through, a target that is not obvious, or a big change to the whole picture. The app then shows your reply with Go / Change before drawing.'),

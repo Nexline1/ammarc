@@ -12,6 +12,7 @@ const STYLE: Record<Plan['style'], string> = {
 export function compilePrompt(plan: Plan, scene: Scene): string {
   const lines: string[] = [];
   lines.push(`CHANGE: ${plan.change.trim()}`);
+  if (plan.aspect !== 'keep') lines.push('', `The canvas was widened to a ${plan.aspect} shape: the blurred band around the picture is NEW space. Fill it by continuing the scene naturally (same floor, walls, structures, light and perspective), with no frame, border or seam. Keep the original picture in the middle unchanged.`);
 
   if (plan.items.length) {
     lines.push('', 'ITEMS:');

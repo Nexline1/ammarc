@@ -376,6 +376,26 @@ Future<ui.Image> outlined(ui.Image base, List<List<double>> boxes) {
   });
 }
 
+/// The picture centred on a bigger canvas of [ratio] (width / height), and a mask of the new space (1 = new).
+/// The new space starts as the picture stretched and blurred, so the model continues its light and colours.
+Future<(ui.Image, Float32List)> extendCanvas(ui.Image src, double ratio) async {
+  final w = src.width, h = src.height, wider = w / h > ratio;
+  final nw = wider ? w : (h * ratio).round(), nh = wider ? (w / ratio).round() : h;
+  final ox = (nw - w) ~/ 2, oy = (nh - h) ~/ 2;
+  final img = await _record(nw, nh, (c) {
+    c.drawImageRect(src, Rect.fromLTWH(0, 0, w.toDouble(), h.toDouble()), Rect.fromLTWH(0, 0, nw.toDouble(), nh.toDouble()),
+        Paint()..imageFilter = ui.ImageFilter.blur(sigmaX: 40, sigmaY: 40));
+    c.drawImage(src, Offset(ox.toDouble(), oy.toDouble()), Paint());
+  });
+  final region = Float32List(nw * nh);
+  for (var y = 0; y < nh; y++) {
+    for (var x = 0; x < nw; x++) {
+      if (x < ox || x >= ox + w || y < oy || y >= oy + h) region[y * nw + x] = 1;
+    }
+  }
+  return (img, region);
+}
+
 Future<ui.Image> _record(int w, int h, void Function(Canvas c) paint) {
   final rec = ui.PictureRecorder();
   paint(Canvas(rec));
