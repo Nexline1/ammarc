@@ -8,6 +8,7 @@ import { compilePrompt } from './compile.ts';
 import * as store from './store.ts';
 import * as mock from './mock.ts';
 import { downloads } from './download.ts';
+import * as ops from './ops.ts';
 import { CATEGORIES, ITEMS } from '../src/elements/catalog.ts';
 
 const DEV = process.argv.includes('--dev');
@@ -63,6 +64,7 @@ app.post('/api/login', express.json(), async (req, res) => {
 
 app.get('/api/status', (req, res) => res.json({ mock: MOCK, auth: !!PASSWORD, authed: authed(req), brand: BRAND, cloudBackup: store.backedUp && store.backupOk }));
 
+app.get('/api/health', (_req, res) => res.json(ops.health()));
 app.post('/api/logout', (_req, res) => (res.setHeader('Set-Cookie', 'arm=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0'), res.json({ ok: true })));
 app.use(['/api', '/files'], (req, res, next) => (authed(req) ? next() : res.status(401).json({ error: 'Sign in first' })));
 downloads(app); // /app and /app/Ammarc.apk stay public: the phone app holds no secrets
@@ -169,6 +171,7 @@ app.post('/api/render', rate, json, async (req, res) => {
     const events = images ? images.render(r.plan, compilePrompt(r.plan, r.scene), r.image, r.mask, r.refs, r.size) : mock.mockRender(r.image);
     for await (const ev of events) send(ev);
   } catch (e) {
+    ops.fail('render', e);
     send({ type: 'error', message: (e as Error).message });
   }
   res.end();
@@ -222,9 +225,9 @@ app.post('/api/jobs/:kind', rate, json, (req, res) => {
   const job: Job = { state: 'running', n: 0, at: Date.now() };
   const run = JOB_RUNNERS[kind](req.body.body, job); // bad input and spend caps answer now, before the job exists
   jobs.set(id, job);
-  run().then(
+  ops.timed<unknown>(kind, run).then(
     (r) => Object.assign(job, { state: 'done', result: r, partial: undefined }),
-    (e: Error) => (console.error(`job ${kind}: ${e.message}`), Object.assign(job, { state: 'error', error: e.message, partial: undefined })),
+    (e: Error) => (ops.fail(`job ${kind}`, e), Object.assign(job, { state: 'error', error: e.message, partial: undefined })),
   );
   res.json({ id });
 });
@@ -233,6 +236,19 @@ app.get('/api/jobs/:id', (req, res) => {
   if (!j) return res.status(404).json({ error: 'gone' });
   const seen = Number(req.query.seen ?? -1);
   res.json({ state: j.state, n: j.n, partial: j.n > seen ? j.partial : undefined, result: j.result, error: j.error });
+});
+
+// What failed lately, with messages (signed in only), and the usage log summary.
+app.get('/api/failures', (_req, res) => res.json(ops.failures()));
+app.get('/api/usage-log', (_req, res) => {
+  const ev = store.getEvents(), by: Record<string, { n: number; failed: number; avgS: number }> = {};
+  for (const e of ev) {
+    const k = (by[e.kind] ??= { n: 0, failed: 0, avgS: 0 });
+    k.avgS = (k.avgS * k.n + e.ms / 1000) / (k.n + 1);
+    k.n++;
+    if (!e.ok) k.failed++;
+  }
+  res.json({ since: ev[0]?.at ?? null, by });
 });
 
 // Project instructions (Projects page → Instructions).
@@ -335,7 +351,8 @@ ${rows.map(([name, err]) => `<p style="padding:12px 14px;border-radius:12px;back
 app.post('/api/transcribe', rate, express.raw({ type: 'audio/*', limit: '15mb' }), async (req, res) => {
   const lang = String(req.query.lang || 'en');
   if (!Buffer.isBuffer(req.body) || !req.body.length) return res.status(400).json({ error: 'No audio' });
-  res.json({ text: images ? await images.transcribe(req.body, req.headers['content-type'] || 'audio/webm') : mock.mockTranscribe(lang) });
+  const audio = req.body, mime = req.headers['content-type'] || 'audio/webm';
+  res.json({ text: images ? await ops.timed('transcribe', () => images.transcribe(audio, mime)) : mock.mockTranscribe(lang) });
 });
 
 app.use('/api', (_req, res) => res.status(404).json({ error: 'Not found' }));
@@ -366,17 +383,17 @@ self.addEventListener('activate', (e) => e.waitUntil((async () => {
   app.get('/{*splat}', (_req, res) => res.sendFile(path.join(dist, 'index.html')));
 }
 
-app.use((err: Error, _req: Request, res: Response, _next: NextFunction) => {
+app.use((err: Error, req: Request, res: Response, _next: NextFunction) => {
   const status = err instanceof z.ZodError ? 400 : err instanceof CapReached ? 429 : 500;
-  if (status === 500) console.error(err.message);
+  if (status === 500) ops.fail(`${req.method} ${req.path}`, err);
   if (!res.headersSent) res.status(status).json({ error: status === 400 ? 'Invalid request' : err.message });
 });
 
 // A stray failed promise (a backup, a log write) must never take the server down mid-job: log it and carry on.
-process.on('unhandledRejection', (e) => console.error('Unhandled:', e instanceof Error ? e.message : e));
+process.on('unhandledRejection', (e) => ops.fail('unhandled', e));
 
 if (store.backedUp) {
-  await store.restore().then((n) => console.log(`Backup: restored ${n} project files from Supabase`), (e: Error) => console.error(`Backup restore failed: ${e.message}`));
+  await store.restore().then((n) => console.log(`Backup: restored ${n} project files from Supabase`), (e: Error) => ops.fail('backup restore', e));
   setInterval(store.ping, 24 * 3600 * 1000).unref();
 }
 else if (process.env.RENDER) console.error('No SUPABASE_URL / SUPABASE_SERVICE_KEY: pictures and projects are lost on every restart.');

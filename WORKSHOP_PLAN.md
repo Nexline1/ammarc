@@ -1,0 +1,119 @@
+# Ammarc: plan for a professional platform engineers use every working day
+
+Written 2026-12-18. Each phase ships on its own and is checked on a real phone with real use before it goes
+live (standing rule: never send or deploy what hasn't worked end to end).
+
+## 1. Who it is for, and the jobs it does
+Plant, maintenance and site engineers (smelters, refineries, utilities, factories) and the contractors who
+build what they design. In a normal day they need to:
+
+| Daily job | Today they use | What Ammarc must give |
+|---|---|---|
+| Explain a modification to a manager or contractor | Hand sketch, phone photo with arrows | A realistic picture **in the real site photo** in minutes |
+| Propose a change (MOC: management of change) | Word + PowerPoint + CAD by someone else | A proposal pack: before/after, parts list, sizes, notes, one PDF |
+| Order or quote the parts | Count from a drawing by hand | An automatic parts list with standard sizes |
+| Plan a maintenance job or guard/fixture | Experience, whiteboard | A buildable 3D layout that checks what fits |
+| Keep the history of a site | Folders of photos, lost emails | Projects per site/area with versions and who changed what |
+
+Success test for every feature: **does it save an engineer time on one of these jobs this week?**
+
+## 2. What the market has (research 2026-12-18) and our edge
+| Product | Strength | Gap = our chance |
+|---|---|---|
+| Easy Isometric | ASME sizes, labels, parts list | Can't move fittings; drawing only |
+| Bedford's Toolkit | Runs from directions, offsets | Calculator, no space to build |
+| iDrawnics / Plant 3D Pipe Assistant | Drag-and-snap fittings | Desktop, costly, weeks to learn |
+| SketchUp AI Render, Redraw | Model to realistic picture | Buildings, not plants; desktop |
+
+**Edge:** the only tool that goes *idea → touch-built layout with real sizes → realistic picture in your own
+site photo → proposal pack*, on a phone, in Arabic and English.
+
+## 3. Platform principles (apply to every phase)
+- **Trust**: numbers come from standards, every AI picture is marked "Concept", nothing invents dimensions.
+- **Speed**: open to building in under 3 s; a render in under 60 s with live progress; 60 fps on a mid phone.
+- **Never lose work**: autosave, versions, backup, works without signal on site and syncs later.
+- **Confidential**: plant photos are company property: private by default, per-account storage, delete
+  means deleted (including backups), no training on their data.
+- **Two languages, equal**: Arabic and English everywhere, including exports.
+- **Measured**: we log time-to-first-picture, renders kept vs redone, and where people give up.
+
+---
+
+## Phase 0 — Reliable foundation  · ~2 days
+1. Live health check and error alerts (to Ali) when renders or speech fail.
+2. Render jobs survive restarts; deploys only at quiet hours.
+3. Usage log: what was built, rendered, kept, redone (no photo content), for decisions later.
+Done when: a week passes with every failure visible to us before the user reports it.
+
+## Phase 1 — Feel: a workspace you want to stay in  · ~3 days
+Easy grab with a floating handle bar; one finger pans, two zoom/turn; momentum and soft stops; zoom around
+the fingers, double-tap to a part, "fit all"; snap glow + haptic tick; red join with a one-line reason;
+undo/redo for everything; 60 fps with 40 parts.
+Done when: Ali builds the pump set on his iPhone with no mis-grab or unwanted spin.
+
+## Phase 2 — Numbers engineers trust  · ~4 days
+Real DN/inch sizes and standard fitting dimensions (ASME B16.9 / B16.5, EN equivalents); pipe lengths by
+drag or typing; live distances and run lengths; size-mismatch warnings offering the reducer; materials and
+schedule (carbon steel, stainless, Sch 40/80) on each part.
+Done when: Ammar confirms the pump set's dimensions and sizes are right.
+
+## Phase 3 — Parts list and proposal pack (the daily-work deliverable)  · ~4 days
+1. **Parts list** (BOM): counts, sizes, material, lengths; copy, share, CSV.
+2. **Proposal pack PDF**: cover (title, site, author, date, revision), before photo, concept picture, 3D
+   view, parts list, notes, "Concept, not for construction" mark. Arabic or English.
+3. **Share** by link (view-only) or WhatsApp/email.
+Done when: Ammar sends one real proposal from it to his manager or a contractor.
+
+## Phase 4 — Your site, made real  · ~5 days
+1. Place the build in a site photo: move/scale/turn to match the floor, using a known size in the photo
+   (a door, a grating panel) as the scale reference.
+2. "Make it real" renders it into that photo; before/after slider.
+3. Round trip: open any picture's build back in the Workshop, change it, re-render.
+4. Describe it instead: "add a DN150 gate valve after the pump" builds it in the Workshop (AI fills the
+   layout, he adjusts by touch).
+Done when: pit photo to realistic concept in under 5 taps after building.
+
+## Phase 5 — Looks: realistic enough to present  · ~4 days
+Sun light and soft shadows, contact shading where parts meet, real materials with texture and edge light,
+floors (plant concrete, grating, gravel, pot-room floor) and backdrops, optional size tags like an isometric.
+Done when: a Workshop screenshot reads as a product render.
+
+## Phase 6 — Projects, sites and history  · ~4 days
+Projects organised by site → area → job; each with chats, builds, pictures, packs; versions with
+"revision B", who changed what and when; search across everything; works offline on site and syncs.
+Done when: Ammar finds last month's job in under 10 s.
+
+## Phase 7 — Guidance and a growing library  · ~3 days
+4-step first-time tour; next-step hints in builds; templates from real jobs (pump set, guard, platform,
+trench cover, duct run…); parts added from what users search for and don't find (supports and hangers,
+instruments, cable tray, ladders with cages, conveyors, tanks with nozzles, handrail kits).
+
+## Phase 8 — Teams and many users (gate: 3 engineers besides Ammar using it weekly)
+Accounts and company workspaces; roles (engineer, reviewer, viewer); comments and approval on a proposal;
+per-company storage and deletion; pricing per picture or per seat (every render has a real cost);
+admin usage view. Not started before the gate is met.
+
+---
+
+## Order, time and cost
+| Phase | Days | Deliverable for the day-to-day |
+|---|---|---|
+| 0 Foundation | ~2 | Nothing breaks silently |
+| 1 Feel | ~3 | Pleasant to build |
+| 2 Numbers | ~4 | Sizes he can trust |
+| 3 Parts list + pack | ~4 | A document he sends at work |
+| 4 Your site, made real | ~5 | The picture nobody else can make |
+| 5 Looks | ~4 | Presentable screenshots |
+| 6 Projects + history | ~4 | His work organised, offline-safe |
+| 7 Guidance + library | ~3 | New users get value fast |
+| 8 Teams | weeks | Only after the gate |
+
+Phases 0–7: about 29 working days. Running cost: building is free; each render costs image credits;
+Phase 8 adds hosting and storage per company.
+
+## How we know it worked
+- Ammar uses it on at least 3 working days a week, unprompted.
+- Time from idea to a picture he keeps: under 10 minutes.
+- Renders redone because they were wrong: under 1 in 4.
+- One proposal pack used in a real work decision.
+- Then the gate for Phase 8: 3 more engineers, weekly.

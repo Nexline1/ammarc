@@ -185,6 +185,14 @@ export function takeSlot(kind: 'images' | 'claude', cap: number, now = new Date(
   return true;
 }
 
+// ---------- Usage log: what was asked, how long it took, whether it worked (no content) ----------
+const EVENTS = path.join(DATA_DIR, 'events.json');
+export type UsageEvent = { at: number; kind: string; ms: number; ok: boolean };
+export const getEvents = () => readJson<UsageEvent[]>(EVENTS, []);
+export function logEvent(e: UsageEvent) {
+  writeJson(EVENTS, [...getEvents(), e].slice(-2000)).catch(() => {}); // best effort, never blocks his work
+}
+
 // ---------- Workshop tables: the build on his table follows him to any device ----------
 export const WORKSHOP_SLOTS = ['free', 'photo'] as const;
 type Slot = (typeof WORKSHOP_SLOTS)[number];

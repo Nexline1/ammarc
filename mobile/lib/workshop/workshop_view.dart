@@ -508,6 +508,8 @@ class _WorkshopViewState extends State<WorkshopView> with TickerProviderStateMix
         final ns = (startScale * d.scale).clamp(0.25, 6.0);
         pan = zoomPan(at: startLocal, base: _base, pan: startPan, s0: startScale, s1: ns) + (d.localFocalPoint - startLocal);
         scale = ns;
+        // Two fingers twisting turn the scene with them (a twist under ~6° is just an unsteady pinch).
+        if (d.rotation.abs() > 0.1) yaw = startYaw + d.rotation;
         _ping();
       case _Gesture.none:
         break;
@@ -557,6 +559,10 @@ class _WorkshopViewState extends State<WorkshopView> with TickerProviderStateMix
           _view.value = 0;
           _view.animateWith(_critical(0.35));
         }
+        g = _Gesture.none;
+      case _Gesture.zoom:
+        // After a twist, glide to the nearest standard view so parts line up again.
+        if ((yaw - startYaw).abs() > 0.05) _turnTo(nearestView);
         g = _Gesture.none;
       default:
         g = _Gesture.none;
@@ -620,6 +626,61 @@ class _WorkshopViewState extends State<WorkshopView> with TickerProviderStateMix
         return;
       }
     }
+  }
+
+  void _rotateSel(String uid) {
+    _snapshot();
+    HapticFeedback.selectionClick();
+    setState(() => a.rotate(uid));
+  }
+
+  void _copySel(String uid) {
+    _snapshot();
+    HapticFeedback.selectionClick();
+    setState(() => selected = a.copy(uid).uid);
+  }
+
+  void _deleteSel(String uid) {
+    _snapshot();
+    HapticFeedback.mediumImpact();
+    setState(() {
+      a.remove(uid);
+      selected = null;
+    });
+    _say(t('Deleted. Undo brings it back.', 'انحذفت. رجوع يردها.'));
+  }
+
+  /// The selected part's own action bar, floating just above it (never under the finger), following it as the
+  /// view moves. Hidden while it is being dragged.
+  Widget _floatBar() {
+    final p = a.parts[selected];
+    if (p == null || g == _Gesture.part || stage == Size.zero) return SizedBox.shrink();
+    final b = meshOf(p).projectedBounds(cam).shift(cam.project(_shown(p)));
+    final r = Rect.fromLTRB(centre.dx + b.left * scale, centre.dy + b.top * scale, centre.dx + b.right * scale, centre.dy + b.bottom * scale);
+    const w = 4 * 44.0 + 12, h = 48.0;
+    final x = (r.center.dx - w / 2).clamp(8.0, math.max(8.0, stage.width - w - 8)).toDouble();
+    // Above the part; if that is off the top, below it.
+    final y = r.top - h - 12 >= 8 ? r.top - h - 12 : math.min(r.bottom + 12, stage.height - h - 70).toDouble();
+    Widget b2(IconData i, String tip, VoidCallback on) => IconButton(tooltip: tip, onPressed: on, icon: Icon(i, size: 21, color: brand.warmPaper), visualDensity: VisualDensity.compact);
+    return Positioned(
+      left: x,
+      top: y,
+      child: Material(
+        color: brand.graphite,
+        elevation: 6,
+        shadowColor: Color(0x55000000),
+        shape: StadiumBorder(),
+        child: Padding(
+          padding: EdgeInsets.symmetric(horizontal: 6),
+          child: Row(mainAxisSize: MainAxisSize.min, children: [
+            b2(Icons.rotate_90_degrees_cw_rounded, t('Rotate 90°', 'لف ٩٠°'), () => _rotateSel(p.uid)),
+            b2(Icons.straighten_rounded, t('Size', 'المقاس'), () => setState(() => inspTab = 1)),
+            b2(Icons.copy_rounded, t('Copy', 'نسخ'), () => _copySel(p.uid)),
+            b2(Icons.delete_outline_rounded, t('Delete', 'حذف'), () => _deleteSel(p.uid)),
+          ]),
+        ),
+      ),
+    );
   }
 
   String _label(End e) => '${a.parts[e.uid]!.def.en.toLowerCase()} (${a.parts[e.uid]!.port(e.port).type.label})';
@@ -739,6 +800,7 @@ class _WorkshopViewState extends State<WorkshopView> with TickerProviderStateMix
                           ),
                         ),
                       ),
+                    if (selected != null) Positioned.fill(child: ValueListenableBuilder<int>(valueListenable: _tick, builder: (c, _, __) => Stack(children: [_floatBar()]))),
                     Positioned(left: 0, right: 0, bottom: 14, child: Center(child: _controls())),
                     if (a.parts.isNotEmpty) PositionedDirectional(end: 12, top: guide != null ? 190 : 14, child: _zoomPill()),
                   ]),
@@ -1191,7 +1253,7 @@ class _WorkshopViewState extends State<WorkshopView> with TickerProviderStateMix
         );
     final joined = p.ports.where((x) => !a.isFree(End(p.uid, x.id))).length;
     final body = switch (inspTab) {
-      0 => Text('${_cap(partMaterial[p.partId] ?? 'steel')}. ${t('$joined of ${p.ports.length} joints connected.', '$joined من ${p.ports.length} وصلات مركبة.')}', style: brand.ui(13.5, color: brand.graphiteSoft, height: 1.45)),
+      0 => Text('${ar ? '' : '${_cap(partMaterial[p.partId] ?? 'steel')}. '}${t('$joined of ${p.ports.length} joints connected.', '$joined من ${p.ports.length} وصلات مركبة.')}', textDirection: ar ? TextDirection.rtl : null, style: brand.ui(13.5, color: brand.graphiteSoft, height: 1.45)),
       1 => Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
           Text(p.def.label(p.size), style: brand.mono(13, weight: 600)),
           if (sizes.isNotEmpty) ...[
@@ -1252,21 +1314,9 @@ class _WorkshopViewState extends State<WorkshopView> with TickerProviderStateMix
           child: AnimatedSwitcher(duration: Duration(milliseconds: 180), child: KeyedSubtree(key: ValueKey(inspTab), child: inspTab >= 3 ? body : Align(alignment: AlignmentDirectional.centerStart, child: body))),
         ),
         Row(children: [
-          act(Icons.rotate_90_degrees_cw_rounded, t('Rotate 90°', 'لف ٩٠°'), () {
-            _snapshot();
-            setState(() => a.rotate(p.uid));
-          }),
-          act(Icons.copy_rounded, t('Copy', 'نسخ'), () {
-            _snapshot();
-            setState(() => selected = a.copy(p.uid).uid);
-          }),
-          act(Icons.delete_outline_rounded, t('Delete', 'حذف'), () {
-            _snapshot();
-            setState(() {
-              a.remove(p.uid);
-              selected = null;
-            });
-          }),
+          act(Icons.rotate_90_degrees_cw_rounded, t('Rotate 90°', 'لف ٩٠°'), () => _rotateSel(p.uid)),
+          act(Icons.copy_rounded, t('Copy', 'نسخ'), () => _copySel(p.uid)),
+          act(Icons.delete_outline_rounded, t('Delete', 'حذف'), () => _deleteSel(p.uid)),
         ]),
       ]),
     );
