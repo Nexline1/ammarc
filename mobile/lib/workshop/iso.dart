@@ -166,21 +166,25 @@ class Mesh {
 
   /// Same as [paint], from a recording kept per view: replayed at [origin].
   void paintCached(Canvas canvas, Camera cam, {required Offset origin, required double scale, double drop = 0}) {
-    final key = (cam.yaw, cam.pitch, scale, drop, darkMode);
+    // Recorded at the nearest zoom step (x1.25 apart) and stretched the rest of the way: a pinch reuses a few
+    // recordings instead of redrawing every part on every frame (that was the zoom lag on his phone).
+    final step = math.pow(1.25, (math.log(scale) / math.log(1.25)).round()).toDouble();
+    final key = (cam.yaw, cam.pitch, step, drop, darkMode);
     var pic = _pics[key];
     if (pic == null) {
-      if (_pics.length > 6) {
+      if (_pics.length > 12) {
         for (final p in _pics.values) {
           p.dispose();
         }
         _pics.clear();
       }
       final rec = ui.PictureRecorder();
-      paint(Canvas(rec), cam, scale: scale, drop: drop);
+      paint(Canvas(rec), cam, scale: step, drop: drop);
       pic = _pics[key] = rec.endRecording();
     }
     canvas.save();
     canvas.translate(origin.dx, origin.dy);
+    if (scale != step) canvas.scale(scale / step);
     canvas.drawPicture(pic);
     canvas.restore();
   }

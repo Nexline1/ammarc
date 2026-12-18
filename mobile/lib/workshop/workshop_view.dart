@@ -97,6 +97,8 @@ class _WorkshopViewState extends State<WorkshopView> with TickerProviderStateMix
   // Exploded view: 0 = together, 1 = every join slid apart. A critically damped spring, about 400 ms.
   late final AnimationController _explode = AnimationController.unbounded(vsync: this)..addListener(_ping);
   bool exploded = false;
+  bool panelOpen = true, guideOpen = false; // the tray can fold to a handle; the guide shows one line until tapped
+  bool _wide = false; // landscape phone or desktop: the tray is a rail at the side
   bool looking = false; // Recognise is reading his photo
   int libTab = 0, inspTab = 0; // bottom strip: parts | builds; inspector: overview | specs | ports
   Family? shelf; // which kind of equipment the parts strip shows (null = all)
@@ -338,6 +340,23 @@ class _WorkshopViewState extends State<WorkshopView> with TickerProviderStateMix
 
   Offset get _base => Offset(stage.width / 2, stage.height * 0.46);
 
+  /// Where the whole build is on screen now (null: empty table).
+  Rect? _screenBox([Iterable<Placed>? only]) {
+    Rect? box;
+    for (final p in only ?? a.parts.values) {
+      final b = meshOf(p).projectedBounds(cam).shift(cam.project(_shown(p)));
+      final r = Rect.fromLTRB(b.left * scale, b.top * scale, b.right * scale, b.bottom * scale).shift(centre);
+      box = box == null ? r : box.expandToInclude(r);
+    }
+    return box;
+  }
+
+  /// "Out in space": after a pan or pinch leaves nothing of the build on the table, glide it back into view.
+  void _keepInView() {
+    final r = _screenBox();
+    if (r != null && !r.overlaps((Offset.zero & stage).deflate(48))) _fit();
+  }
+
   /// Everything he built, centred and as large as fits.
   void _fit() {
     if (a.parts.isEmpty) return _glide(1.8, Offset.zero);
@@ -347,7 +366,8 @@ class _WorkshopViewState extends State<WorkshopView> with TickerProviderStateMix
       box = box == null ? b : box.expandToInclude(b);
     }
     final r = box!;
-    final s = math.min(stage.width * 0.78 / math.max(r.width, 1), stage.height * 0.55 / math.max(r.height, 1)).clamp(0.25, 6.0);
+    // Capped, so one small part isn't blown up to fill the phone.
+    final s = math.min(stage.width * 0.78 / math.max(r.width, 1), stage.height * 0.55 / math.max(r.height, 1)).clamp(0.25, math.max(3.0, scale)).toDouble();
     _glide(s, -r.center * s);
   }
 
@@ -610,10 +630,14 @@ class _WorkshopViewState extends State<WorkshopView> with TickerProviderStateMix
           _view.animateWith(_critical(0.35));
         }
         g = _Gesture.none;
+        Future.delayed(Duration(milliseconds: 420), () {
+          if (mounted && g == _Gesture.none) _keepInView();
+        });
       case _Gesture.zoom:
         // After a twist, glide to the nearest standard view so parts line up again.
         if ((yaw - startYaw).abs() > 0.05) _turnTo(nearestView);
         g = _Gesture.none;
+        _keepInView();
       default:
         g = _Gesture.none;
     }
@@ -711,7 +735,8 @@ class _WorkshopViewState extends State<WorkshopView> with TickerProviderStateMix
     const w = 4 * 44.0 + 12, h = 48.0;
     final x = (r.center.dx - w / 2).clamp(8.0, math.max(8.0, stage.width - w - 8)).toDouble();
     // Above the part; if that is off the top, below it.
-    final y = r.top - h - 12 >= 8 ? r.top - h - 12 : math.min(r.bottom + 12, stage.height - h - 70).toDouble();
+    final top = guide != null ? 66.0 : 8.0; // clear of the one-line guide
+    final y = r.top - h - 12 >= top ? r.top - h - 12 : math.max(top, math.min(r.bottom + 12, stage.height - h - 70)).toDouble();
     Widget b2(IconData i, String tip, VoidCallback on) => IconButton(tooltip: tip, onPressed: on, icon: Icon(i, size: 21, color: brand.warmPaper), visualDensity: VisualDensity.compact);
     return Positioned(
       left: x,
@@ -826,7 +851,7 @@ class _WorkshopViewState extends State<WorkshopView> with TickerProviderStateMix
     } else {
       // In view, a little above the middle; stepped towards the viewer until it overlaps nothing.
       final (lo, hi) = partById(partId).build(partById(partId).defaultSize).bounds;
-      pos = cam.unproject((Offset(stage.width / 2, stage.height * 0.4) - centre) / scale, 0) - (lo + hi) * 0.5 + V3(0, (lo + hi).y * 0.5, 0);
+      pos = cam.unproject((Offset(stage.width / 2, stage.height * (guide != null ? 0.55 : 0.45)) - centre) / scale, 0) - (lo + hi) * 0.5 + V3(0, (lo + hi).y * 0.5, 0);
       bool clashes(V3 at) => a.parts.values.any((o) {
             final (olo, ohi) = meshOf(o).bounds;
             return at.x + lo.x < o.pos.x + ohi.x && at.x + hi.x > o.pos.x + olo.x && at.z + lo.z < o.pos.z + ohi.z && at.z + hi.z > o.pos.z + olo.z;
@@ -842,6 +867,9 @@ class _WorkshopViewState extends State<WorkshopView> with TickerProviderStateMix
     final p = a.add(partId, V3(pos.x, -low, pos.z), size: sz);
     HapticFeedback.selectionClick();
     setState(() => selected = p.uid);
+    // Never out of sight: stepped clear of other parts, it may have landed off the table.
+    final box = _screenBox([p]);
+    if (box != null && !(Offset.zero & stage).deflate(12).contains(box.center)) _fit();
   }
 
   void _turnTo(IsoView v) {
@@ -884,9 +912,10 @@ class _WorkshopViewState extends State<WorkshopView> with TickerProviderStateMix
         backgroundColor: brand.warmPaper,
         body: SafeArea(
           bottom: false,
-          child: Column(children: [
-            _header(),
-            Expanded(
+          child: LayoutBuilder(builder: (context, outer) {
+            final wide = outer.maxWidth > outer.maxHeight && outer.maxWidth >= 560;
+            _wide = wide;
+            final table = Expanded(
               child: LayoutBuilder(builder: (context, c) {
                 stage = Size(c.maxWidth, c.maxHeight);
                 return DragTarget<String>(
@@ -941,25 +970,99 @@ class _WorkshopViewState extends State<WorkshopView> with TickerProviderStateMix
                       ),
                     if (selected != null) Positioned.fill(child: ValueListenableBuilder<int>(valueListenable: _tick, builder: (c, _, __) => Stack(children: [_floatBar()]))),
                     Positioned(left: 0, right: 0, bottom: 14, child: Center(child: _controls())),
-                    if (a.parts.isNotEmpty) PositionedDirectional(end: 12, top: guide != null ? 190 : 14, child: _zoomPill()),
+                    if (a.parts.isNotEmpty && MediaQuery.sizeOf(context).shortestSide >= 600) PositionedDirectional(end: 12, top: guide != null ? 96 : 14, child: _zoomPill()),
                   ]),
                 );
               }),
-            ),
-            AnimatedSize(
-              duration: Duration(milliseconds: 240),
-              curve: Curves.easeOutCubic,
-              alignment: Alignment.topCenter,
-              child: sel != null ? _inspector(sel) : _library(),
-            ),
-          ]),
+            );
+            return Column(children: [
+              _header(),
+              Expanded(child: wide ? Row(children: [table, _panel(sel, true)]) : Column(children: [table, _panel(sel, false)])),
+            ]);
+          }),
         ),
       ),
     );
   }
 
+  /// The tray or the selected part's panel. On a phone held upright it sits under the table; on a wide screen it is
+  /// a rail at the side. Either way it folds to a slim handle (his ask: "an arrow to hide it and bring it back").
+  Widget _panel(Placed? sel, bool wide) {
+    final content = sel != null ? _inspector(sel) : _library();
+    final label = sel != null ? (ar ? sel.def.ar : sel.def.en) : t('Parts', 'القطع');
+    void toggle() {
+      HapticFeedback.selectionClick();
+      setState(() => panelOpen = !panelOpen);
+    }
+
+    if (wide) {
+      return AnimatedContainer(
+        duration: Duration(milliseconds: 260),
+        curve: Curves.easeOutCubic,
+        width: panelOpen ? 340 : 56,
+        decoration: BoxDecoration(color: brand.paperRaised, border: Border(left: BorderSide(color: brand.paperLine, width: 1.5))),
+        child: ClipRect(
+          child: panelOpen
+              ? Column(children: [
+                  Align(alignment: Alignment.centerLeft, child: IconButton(tooltip: t('Hide', 'إخفاء'), onPressed: toggle, icon: Icon(Icons.chevron_right_rounded, color: brand.graphite))),
+                  Expanded(child: SingleChildScrollView(child: content)),
+                ])
+              : InkWell(
+                  onTap: toggle,
+                  child: Column(children: [
+                    SizedBox(height: 10),
+                    Icon(Icons.chevron_left_rounded, color: brand.graphite),
+                    SizedBox(height: 10),
+                    RotatedBox(quarterTurns: 3, child: Text(label, maxLines: 1, style: brand.ui(14, weight: 600))),
+                  ]),
+                ),
+        ),
+      );
+    }
+    final handle = GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: toggle,
+      onVerticalDragEnd: (d) {
+        final v = d.primaryVelocity ?? 0;
+        if ((v > 120 && panelOpen) || (v < -120 && !panelOpen)) toggle();
+      },
+      child: Container(
+        width: double.infinity,
+        padding: EdgeInsets.fromLTRB(16, 6, 12, panelOpen ? 2 : 8 + MediaQuery.paddingOf(context).bottom),
+        decoration: BoxDecoration(color: brand.paperRaised, border: Border(top: BorderSide(color: brand.paperLine, width: 1.5))),
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          // One row: the grip in the middle, the fold arrow at the end.
+          SizedBox(
+            height: panelOpen ? 22 : 6,
+            width: double.infinity,
+            child: Stack(alignment: Alignment.center, children: [
+              Container(width: 36, height: 4, decoration: BoxDecoration(color: brand.paperLine, borderRadius: BorderRadius.circular(2))),
+              if (panelOpen) Positioned(right: 0, child: Icon(Icons.keyboard_arrow_down_rounded, color: brand.graphiteSoft, size: 24)),
+            ]),
+          ),
+          if (!panelOpen)
+            Padding(
+              padding: EdgeInsets.only(top: 8),
+              child: Row(children: [
+                Icon(Icons.keyboard_arrow_up_rounded, color: brand.copper),
+                SizedBox(width: 8),
+                Expanded(child: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis, style: brand.ui(15, weight: 600))),
+                Text(t('Show', 'اعرض'), style: brand.ui(13, color: brand.graphiteSoft)),
+              ]),
+            ),
+        ]),
+      ),
+    );
+    return AnimatedSize(
+      duration: Duration(milliseconds: 240),
+      curve: Curves.easeOutCubic,
+      alignment: Alignment.topCenter,
+      child: Column(mainAxisSize: MainAxisSize.min, children: [handle, if (panelOpen) content]),
+    );
+  }
+
   Widget _header() => Container(
-        padding: EdgeInsetsDirectional.fromSTEB(4, 8, 12, 10),
+        padding: EdgeInsetsDirectional.fromSTEB(4, _wide ? 2 : 8, 12, _wide ? 2 : 10),
         decoration: BoxDecoration(color: brand.warmPaper, border: Border(bottom: BorderSide(color: brand.paperLine, width: 1.5))),
         child: Row(children: [
           IconButton(tooltip: t('Close', 'إغلاق'), icon: Icon(Icons.close_rounded, color: brand.graphite), onPressed: _close),
@@ -967,9 +1070,11 @@ class _WorkshopViewState extends State<WorkshopView> with TickerProviderStateMix
           SizedBox(width: 10),
           Expanded(
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
-              Text(t('WORKSHOP', 'الورشة'), maxLines: 1, style: brand.display(18, weight: 700).copyWith(letterSpacing: ar ? 0 : 2.2)),
-              SizedBox(height: 2),
-              Text(t('MARK · BUILD · PREVIEW', 'علّم · ركّب · شوف'), maxLines: 1, overflow: TextOverflow.fade, softWrap: false, style: brand.mono(9.5, weight: 500, color: brand.graphiteSoft).copyWith(letterSpacing: ar ? 0 : 1.6)),
+              Text(t('Workshop', 'الورشة'), maxLines: 1, overflow: TextOverflow.ellipsis, style: brand.display(19, weight: 700)),
+              if (MediaQuery.sizeOf(context).shortestSide >= 600) ...[
+                SizedBox(height: 2),
+                Text(t('MARK · BUILD · PREVIEW', 'علّم · ركّب · شوف'), maxLines: 1, overflow: TextOverflow.fade, softWrap: false, style: brand.mono(9.5, weight: 500, color: brand.graphiteSoft).copyWith(letterSpacing: ar ? 0 : 1.6)),
+              ],
             ]),
           ),
           if (widget.forPhoto)
@@ -1076,18 +1181,8 @@ class _WorkshopViewState extends State<WorkshopView> with TickerProviderStateMix
       child: Row(mainAxisSize: MainAxisSize.min, children: [
         b(Icons.undo_rounded, t('Undo', 'تراجع'), _undo.isEmpty ? null : () => _restore(_undo, _redo)),
         b(Icons.redo_rounded, t('Redo', 'إعادة'), _redo.isEmpty ? null : () => _restore(_redo, _undo)),
-        b(Icons.layers_clear_outlined, t('Clear the table', 'فضّي الطاولة'), a.parts.isEmpty || guide != null
-            ? null
-            : () {
-                _snapshot();
-                a.loadJson({'next': 1, 'parts': [], 'joins': []});
-                HapticFeedback.mediumImpact();
-                setState(() => selected = null);
-                _say(t('Table cleared. Undo brings it back.', 'فضّيت الطاولة. «تراجع» يرجّعها.'));
-              }),
         gap(),
-        b(Icons.threesixty_rounded, t('Turn', 'لف'), () => _turnTo(nearestView.next == IsoView.top ? IsoView.frontRight : nearestView.next)),
-        b(pitch == math.pi / 2 ? Icons.view_in_ar_rounded : Icons.grid_view_rounded, t('Top view', 'من فوق'), () => _turnTo(IsoView.top)),
+        b(Icons.center_focus_strong_outlined, t('Show all', 'اعرض الكل'), a.parts.isEmpty ? null : _fit),
         b(Icons.straighten_rounded, t('Measure', 'قيس'), a.parts.length < 2 ? null : () {
           HapticFeedback.selectionClick();
           setState(() {
@@ -1097,9 +1192,40 @@ class _WorkshopViewState extends State<WorkshopView> with TickerProviderStateMix
           });
           measuring ? _say(t('Tap the first part.', 'اضغط القطعة الأولى.'), stay: true) : setState(() => pill = null);
         }, hot: measuring),
+        if (exploded) ...[
+          gap(),
+          b(Icons.unfold_less_rounded, t('Put back together', 'رجّعها'), toggleExplode, hot: true),
+          b(Icons.ios_share_rounded, t('Share', 'مشاركة'), shareExploded),
+        ],
         gap(),
-        b(exploded ? Icons.unfold_less_rounded : Icons.open_in_full_rounded, exploded ? t('Put back together', 'رجّعها') : t('Explode', 'فكّك'), a.joins.isEmpty ? null : toggleExplode, hot: exploded),
-        if (exploded) b(Icons.ios_share_rounded, t('Share', 'مشاركة'), shareExploded),
+        // The rest, one tap away instead of always on screen.
+        PopupMenuButton<int>(
+          tooltip: t('More', 'المزيد'),
+          icon: Icon(Icons.more_horiz_rounded, size: 22, color: brand.graphite),
+          color: brand.paperRaised,
+          onSelected: (i) {
+            switch (i) {
+              case 0:
+                _turnTo(nearestView.next == IsoView.top ? IsoView.frontRight : nearestView.next);
+              case 1:
+                _turnTo(IsoView.top);
+              case 2:
+                toggleExplode();
+              case 3:
+                _snapshot();
+                a.loadJson({'next': 1, 'parts': [], 'joins': []});
+                HapticFeedback.mediumImpact();
+                setState(() => selected = null);
+                _say(t('Table cleared. Undo brings it back.', 'فضّيت الطاولة. «تراجع» يرجّعها.'));
+            }
+          },
+          itemBuilder: (_) => [
+            PopupMenuItem(value: 0, child: ListTile(dense: true, leading: Icon(Icons.threesixty_rounded), title: Text(t('Turn the view', 'لف المنظر')))),
+            PopupMenuItem(value: 1, child: ListTile(dense: true, leading: Icon(pitch == math.pi / 2 ? Icons.view_in_ar_rounded : Icons.grid_view_rounded), title: Text(pitch == math.pi / 2 ? t('3D view', 'منظر ثلاثي') : t('Top view', 'من فوق')))),
+            PopupMenuItem(value: 2, enabled: a.joins.isNotEmpty && !exploded, child: ListTile(dense: true, leading: Icon(Icons.open_in_full_rounded), title: Text(t('Explode', 'فكّك')))),
+            PopupMenuItem(value: 3, enabled: a.parts.isNotEmpty && guide == null, child: ListTile(dense: true, leading: Icon(Icons.layers_clear_outlined), title: Text(t('Clear the table', 'فضّي الطاولة')))),
+          ],
+        ),
       ]),
     );
   }
@@ -1205,6 +1331,9 @@ class _WorkshopViewState extends State<WorkshopView> with TickerProviderStateMix
           ),
           SizedBox(height: 12), // breathing room between the filters and the parts
         ],
+        if (_wide)
+          Padding(padding: EdgeInsets.fromLTRB(10, 2, 10, 12), child: Wrap(runSpacing: 8, children: [for (final w in _shelfItems(tab)) SizedBox(height: 108, child: w)]))
+        else
         SizedBox(
           height: 116,
           // A laptop mouse wheel only goes up and down: turn it into sideways scrolling here.
@@ -1218,7 +1347,13 @@ class _WorkshopViewState extends State<WorkshopView> with TickerProviderStateMix
             controller: _strip,
             scrollDirection: Axis.horizontal,
             padding: EdgeInsets.fromLTRB(10, 2, 10, 12),
-            children: tab == 0
+            children: _shelfItems(tab),
+          ),
+          ),
+        ),
+      ]);
+
+  List<Widget> _shelfItems(int tab) => tab == 0
                 ? [
                     if (guide == null) _myPartTile(),
                     // In a guided build each tile carries the size that step needs (a DN50 stand, a cover held open).
@@ -1239,11 +1374,7 @@ class _WorkshopViewState extends State<WorkshopView> with TickerProviderStateMix
                         onTap: () => startBuild(b),
                         child: _tile(_signature[b.n] ?? b.parts.last.$1, '${b.n}. ${ar ? b.ar : b.en}', width: 132, ticked: done.contains(b.n), on: guide?.n == b.n),
                       ),
-                  ],
-          ),
-          ),
-        ),
-      ]);
+                  ];
 
   // ---------- his own parts, from a photo ----------
   Widget _myPartTile() => GestureDetector(
@@ -1386,19 +1517,6 @@ class _WorkshopViewState extends State<WorkshopView> with TickerProviderStateMix
             ]),
           ),
         );
-    Widget act(IconData i, String label, VoidCallback on) => Expanded(
-          child: InkWell(
-            borderRadius: BorderRadius.circular(12),
-            onTap: () {
-              HapticFeedback.selectionClick();
-              on();
-            },
-            child: Padding(
-              padding: EdgeInsets.symmetric(vertical: 8),
-              child: Column(mainAxisSize: MainAxisSize.min, children: [Icon(i, color: brand.graphite, size: 22), SizedBox(height: 3), Text(label, style: brand.ui(11.5, weight: 600))]),
-            ),
-          ),
-        );
     final joined = p.ports.where((x) => !a.isFree(End(p.uid, x.id))).length;
     final body = switch (inspTab) {
       0 => Text('${ar ? '' : '${_cap(partMaterial[p.partId] ?? 'steel')}. '}${t('$joined of ${p.ports.length} joints connected.', '$joined من ${p.ports.length} وصلات مركبة.')}${_runText(p)}', textDirection: ar ? TextDirection.rtl : null, style: brand.ui(13.5, color: brand.graphiteSoft, height: 1.45)),
@@ -1453,7 +1571,7 @@ class _WorkshopViewState extends State<WorkshopView> with TickerProviderStateMix
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
         Row(children: [
           Expanded(child: Text(ar ? p.def.ar : p.def.en, maxLines: 1, overflow: TextOverflow.ellipsis, style: brand.display(19, weight: 650))),
-          IconButton(tooltip: t('Close', 'إغلاق'), visualDensity: VisualDensity.compact, onPressed: () => setState(() => selected = null), icon: Icon(Icons.keyboard_arrow_down_rounded, color: brand.graphite)),
+          IconButton(tooltip: t('Done', 'تم'), visualDensity: VisualDensity.compact, onPressed: () => setState(() => selected = null), icon: Icon(Icons.check_rounded, color: brand.graphite)),
         ]),
         SingleChildScrollView(
           scrollDirection: Axis.horizontal,
@@ -1463,11 +1581,7 @@ class _WorkshopViewState extends State<WorkshopView> with TickerProviderStateMix
           padding: EdgeInsets.fromLTRB(0, 6, 8, 6),
           child: AnimatedSwitcher(duration: Duration(milliseconds: 180), child: KeyedSubtree(key: ValueKey(inspTab), child: inspTab >= 3 ? body : Align(alignment: AlignmentDirectional.centerStart, child: body))),
         ),
-        Row(children: [
-          act(Icons.rotate_90_degrees_cw_rounded, t('Rotate 90°', 'لف ٩٠°'), () => _rotateSel(p.uid)),
-          act(Icons.copy_rounded, t('Copy', 'نسخ'), () => _copySel(p.uid)),
-          act(Icons.delete_outline_rounded, t('Delete', 'حذف'), () => _deleteSel(p.uid)),
-        ]),
+        SizedBox(height: 4),
       ]),
     );
   }
@@ -1682,7 +1796,7 @@ class _StagePainter extends CustomPainter {
     final centre = s.toScreen(at(0, 0));
     // Fade out well inside the floor's edges, so it melts into the paper with no visible border.
     final reach = corners.map((c) => (c - centre).distance).reduce(math.max) * 0.62;
-    final floorTone = brand.darkMode ? Color(0xFF0E1013) : Color(0xFFE6DCC6);
+    final floorTone = brand.darkMode ? Color(0xFF2B3037) : Color(0xFFE6DCC6); // night: slate, so dark steel reads
     canvas.drawPath(Path()..addPolygon(corners, true), Paint()
       ..shader = ui.Gradient.radial(centre, reach, [floorTone, floorTone.withValues(alpha: 0)], [0.35, 1]));
     final line = Paint()..strokeWidth = 1;
@@ -1787,6 +1901,33 @@ extension on _WorkshopViewState {
     final b = guide!;
     final total = b.steps.length;
     Widget body;
+    if (!asking && !guideOpen) {
+      final ok = stepDone;
+      return Material(
+        color: brand.warmPaper,
+        shape: StadiumBorder(side: BorderSide(color: brand.paperLine, width: 1.5)),
+        child: InkWell(
+          customBorder: StadiumBorder(),
+          onTap: () => _set(() => guideOpen = true),
+          child: Padding(
+            padding: EdgeInsets.fromLTRB(12, 6, 6, 6),
+            child: Row(children: [
+              Icon(ok ? Icons.check_circle_rounded : Icons.radio_button_unchecked_rounded, color: ok ? brand.copper : brand.aluminiumGrey, size: 20),
+              SizedBox(width: 8),
+              Text('${stepAt + 1}/$total', style: brand.mono(12, weight: 700, color: brand.graphiteSoft)),
+              SizedBox(width: 8),
+              Expanded(child: Text(ar ? b.steps[stepAt].ar : b.steps[stepAt].en, maxLines: 1, overflow: TextOverflow.ellipsis, textDirection: ar ? TextDirection.rtl : null, style: brand.ui(14, weight: 500))),
+              SizedBox(width: 6),
+              FilledButton(
+                onPressed: ok ? nextStep : null,
+                style: FilledButton.styleFrom(backgroundColor: brand.copper, disabledBackgroundColor: brand.paperLine, foregroundColor: Colors.white, shape: StadiumBorder(), minimumSize: Size(64, 36), padding: EdgeInsets.symmetric(horizontal: 12)),
+                child: Text(stepAt == total - 1 ? t('Check', 'تحقق') : t('Next', 'التالي'), style: brand.ui(13.5, weight: 600, color: ok ? Colors.white : brand.aluminiumGrey)),
+              ),
+            ]),
+          ),
+        ),
+      );
+    }
     if (!asking) {
       final ok = stepDone;
       body = Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
@@ -1875,6 +2016,8 @@ extension on _WorkshopViewState {
           ),
           SizedBox(width: 8),
           Expanded(child: Text(ar ? b.ar : b.en, maxLines: 1, overflow: TextOverflow.ellipsis, style: brand.ui(13.5, weight: 600))),
+          if (!asking) InkResponse(onTap: () => _set(() => guideOpen = false), radius: 18, child: Icon(Icons.keyboard_arrow_up_rounded, size: 22, color: brand.graphiteSoft)),
+          SizedBox(width: 6),
           InkResponse(onTap: () => _set(() => guide = null), radius: 18, child: Icon(Icons.close_rounded, size: 20, color: brand.graphiteSoft)),
         ]),
         SizedBox(height: 10),
