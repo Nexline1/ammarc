@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Council: Workshop redesign</title>
+<style>
+body{font:16px/1.55 system-ui,sans-serif;max-width:760px;margin:40px auto;padding:0 20px;color:#1c1f24;background:#fff}
+h1{font-size:24px;margin:0 0 4px}.q{color:#555;margin-bottom:28px}
+.v{border:1px solid #e2dccf;border-left:4px solid #e8743a;border-radius:10px;padding:18px 22px;margin-bottom:24px}
+h2{font-size:16px;margin:18px 0 6px}
+table{border-collapse:collapse;width:100%;margin:8px 0 24px;font-size:14px}td,th{border:1px solid #e5e5e5;padding:6px 8px;text-align:left}
+.y{background:#e8f6ee}.n{background:#fdecea}.m{background:#fff6e0}
+details{border:1px solid #e5e5e5;border-radius:8px;padding:10px 14px;margin:8px 0}summary{cursor:pointer;font-weight:600}
+footer{color:#888;font-size:13px;margin:30px 0}
+</style></head><body>
+<h1>Council verdict: Workshop redesign</h1>
+<div class="q">How should the Workshop be redesigned so it is clean, smooth and "wow" on phone portrait, phone landscape and desktop?</div>
+<div class="v">
+<h2>Where the council agrees</h2>
+<p>The canvas is the product and gets the full screen. The parts tray becomes a sheet with hidden, peek and full positions and an arrow. The guide card becomes one line. The duplicate buttons and the 5 tabs go. Getting "lost in space" is a bug: clamp the pan, double-tap to fit, fit again after adding a part, and place new parts where he can see them. The lag comes from redrawing every part on every frame. Dark parts need contrast. Landscape and desktop share one side-rail layout.</p>
+<h2>Where it clashes</h2>
+<p>"Wow" as new features (a live AI preview) against "wow" as smoothness. The council sided with smoothness. It also chose to keep his dark mode with better contrast rather than force a light canvas.</p>
+<h2>Blind spots caught in review</h2>
+<p>Measure on the real phone and set numbers (canvas at least 60% of the height, smooth pinch). Thumb reach, 44 pt targets, safe areas and Safari's edge swipe. Conflicts between dragging a part, panning, pinching and the sheet. Showing him where the hidden tray went. Arabic in the design itself. Keeping state when the phone rotates.</p>
+<h2>Recommendation</h2>
+<p>Ship a few days of subtraction in this order: tray sheet, zoom fix and bounds, one-line guide and no duplicates, then the landscape rail, then the snap polish. No live AI preview for now.</p>
+<h2>First thing to do</h2>
+<p>Fix the zoom lag (cache the drawing per zoom step) and make the tray hideable, then add bounds and auto-fit.</p>
+</div>
+<table><tr><th>Advisor</th><th>Canvas first</th><th>Tray sheet</th><th>Lag = rendering</th><th>New AI features</th><th>Review votes</th></tr>
+<tr><td>Executor</td><td class="y">yes</td><td class="y">yes</td><td class="y">yes</td><td class="n">no</td><td>3 strongest</td></tr>
+<tr><td>Outsider</td><td class="y">yes</td><td class="y">yes</td><td class="y">yes</td><td class="n">no</td><td>1 strongest</td></tr>
+<tr><td>Contrarian</td><td class="m">implied</td><td class="m">not alone</td><td class="y">yes</td><td class="n">no</td><td>1 strongest</td></tr>
+<tr><td>Expansionist</td><td class="y">yes</td><td class="y">yes</td><td class="y">yes</td><td class="y">yes</td><td>5 blind spot</td></tr>
+<tr><td>First Principles</td><td class="y">yes</td><td class="y">yes</td><td class="y">yes</td><td class="n">no</td><td>—</td></tr></table>
+<details><summary>Full advisor answers and reviews</summary><p>See council-transcript-2026-12-18-workshop.md next to this file.</p></details>
+<footer>Council run 2026-12-18 · 5 advisors, 5 peer reviews, chair synthesis</footer>
+</body></html>

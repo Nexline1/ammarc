@@ -57,6 +57,34 @@ drag or typing; live distances and run lengths; size-mismatch warnings offering 
 schedule (carbon steel, stainless, Sch 40/80) on each part.
 Done when: Ammar confirms the pump set's dimensions and sizes are right.
 
+## Phase 2.5 — Phone-first redesign (after his iPhone video, 2026-12-18)  · ~4 days
+Council verdict: `docs/council-report-2026-12-18-workshop.html`. "Wow" here means smooth and never losing the part, not new features.
+
+What his video showed: 7 layers fighting over a phone screen (header, guide card, floating bar, toolbar, zoom pill, tray/inspector), the canvas often ~200 px; zoom lag; zooming "out into space"; new parts landing under the guide card; dark parts on a near-black floor; landscape that only squeezes the portrait layout.
+
+Causes found in the code:
+- Lag: each part's drawing was cached per exact zoom value, so every pinch frame missed the cache and redrew every part.
+- Lost in space: zoom 0.25–6 with no pan limit and no re-framing; new parts placed at the screen centre, under the guide card.
+- Clutter: the inspector repeats the floating bar (Rotate/Copy/Delete) and has 5 tabs; the tray is always open.
+
+Work, in this order:
+1. **Zoom that never stutters** — cache each part per zoom step (x1.25) and stretch in between. ✅ done
+2. **Hideable tray** — a sheet with a handle and an arrow: hidden (a "Parts" button), peek (one row of tiles), full. Remembers its state; hides by itself while he drags a part.
+3. **Never lost** — pan clamped so part of the build stays on screen; double-tap = fit; fit after adding a part; new parts placed in the visible free area (below the guide, above the tray).
+4. **One bar, not four** — the selected part shows only the floating bar (+ a "Details" button). Inspector loses its duplicate buttons and keeps Overview + Specs; Ports moves into Specs; Parts/Builds tabs go (the tray does that). Toolbar keeps Undo, Redo, Fit, Measure, and "More" (clear, turn, top view, explode).
+5. **Guide in one line** — "Step 2/4 · Join the strainer [Next]", tap to open the full card.
+6. **Header** — X, short title "Workshop", one orange button. No "MARK · BUILD" line on a phone.
+7. **Landscape and desktop** — one breakpoint (width > height or width ≥ 720): canvas fills, the tray becomes a left rail, the inspector a right rail. Safe areas respected (notch side in landscape).
+8. **Dark mode contrast** — lighter part faces and a lighter floor grid at night.
+9. **Polish** — snap pulse + haptic on join, eased fit, 44 pt minimum targets.
+
+Done when (measured on the iPhone, portrait and landscape, Arabic and English):
+- The canvas takes ≥ 60% of the screen height with nothing selected, ≥ 50% with a part selected.
+- Pinch zoom stays smooth with 15 parts on the table (no visible stutter in a screen recording).
+- After any zoom or pan, one double-tap brings the whole build back.
+- A new part always appears in view, not under the guide or tray.
+- Ammar builds the pump set without asking where something went.
+
 ## Phase 3 — Parts list and proposal pack (the daily-work deliverable)  · ~4 days
 1. **Parts list** (BOM): counts, sizes, material, lengths; copy, share, CSV.
 2. **Proposal pack PDF**: cover (title, site, author, date, revision), before photo, concept picture, 3D
