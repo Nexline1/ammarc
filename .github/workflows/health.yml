@@ -1,0 +1,44 @@
+# Every 30 minutes: is the live app up, and did anything fail since the last check?
+# A problem opens (or comments on) one GitHub issue, so the repo owner gets an email before Ammar notices.
+name: health
+on:
+  schedule: [{ cron: '*/30 * * * *' }]
+  workflow_dispatch:
+permissions:
+  issues: write
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check the live app
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          h=$(curl -fsS --retry 3 --retry-delay 20 --max-time 90 https://ammarc-d68t.onrender.com/api/health) || h=''
+          problem=$(python3 - "$h" <<'EOF'
+          import json, sys, time
+          raw = sys.argv[1]
+          if not raw:
+              print('The live app did not answer /api/health (down or not starting).'); sys.exit()
+          h = json.loads(raw)
+          out = []
+          last = h.get('lastFailureAt')
+          if last and time.time() * 1000 - last < 31 * 60 * 1000:
+              out.append(f"A failure in the last 30 min, last one in {h.get('lastFailureWhere')} ({h.get('failures24h')} in 24 h). Details: sign in, then open /api/failures.")
+          if h.get('backup') is False:
+              out.append('The Supabase backup is failing: new work is not being copied.')
+          print(' '.join(out))
+          EOF
+          )
+          [ -z "$problem" ] && { echo "healthy"; exit 0; }
+          echo "$problem"
+          n=$(gh issue list --repo "$REPO" --label health --state open --json number -q '.[0].number')
+          if [ -n "$n" ]; then
+            gh issue comment "$n" --repo "$REPO" --body "$(date -u '+%Y-%m-%d %H:%M UTC'): $problem"
+          else
+            gh label create health --repo "$REPO" --color B60205 2>/dev/null || true
+            gh issue create --repo "$REPO" --label health --title "Live app problem" --body "$(date -u '+%Y-%m-%d %H:%M UTC'): $problem
+
+          Close this issue once fixed; the next problem opens a new one."
+          fi
