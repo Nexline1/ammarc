@@ -25,9 +25,11 @@ class Mic {
   final levels = ValueNotifier<List<double>>(const []);
 
   void _level(double dbfs) {
-    final v = ((dbfs + 55) / 50).clamp(0.04, 1.0); // -55 dBFS (silence) .. -5 dBFS (loud)
+    final raw = ((dbfs + 55) / 50).clamp(0.04, 1.0); // -55 dBFS (silence) .. -5 dBFS (loud)
+    final prev = levels.value.isEmpty ? raw : levels.value.last;
+    final v = prev + (raw - prev) * 0.6; // ease between readings so the wave flows instead of jumping
     final l = [...levels.value, v];
-    levels.value = l.length > 36 ? l.sublist(l.length - 36) : l;
+    levels.value = l.length > 48 ? l.sublist(l.length - 48) : l;
   }
 
   void _stopLevels() {
@@ -91,7 +93,7 @@ class Mic {
         _sub = stream.listen(_pcm.add);
       }
       // Loudness for the live wave. The recorder reports it on the phone and in the browser alike.
-      _amp = _rec.onAmplitudeChanged(const Duration(milliseconds: 60)).listen((a) => _level(a.current), onError: (_) {});
+      _amp = _rec.onAmplitudeChanged(const Duration(milliseconds: 40)).listen((a) => _level(a.current), onError: (_) {});
       s.update();
     } catch (_) {
       s.say(s.t('micDenied'));

@@ -141,6 +141,10 @@ app.put('/api/projects/:id', json, async (req, res) => {
   await store.putProject(p);
   res.json({ ok: true });
 });
+app.delete('/api/projects/:id', async (req, res) => {
+  await store.deleteProject(req.params.id);
+  res.json({ ok: true });
+});
 app.get('/api/memory', (_req, res) => res.json(store.getMemory()));
 app.put('/api/memory', json, async (req, res) => {
   await store.putMemory(body(Memory, req));
