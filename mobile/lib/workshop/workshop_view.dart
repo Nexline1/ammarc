@@ -814,9 +814,11 @@ class _WorkshopViewState extends State<WorkshopView> with TickerProviderStateMix
         ]),
       );
 
-  Widget _empty() => Center(
-        child: Padding(
-          padding: EdgeInsets.fromLTRB(24, 12, 24, 96),
+  // Arabic reads right to left here (so the full stop lands at the end), and it scrolls, so on a small phone
+  // nothing slides under the toolbar.
+  Widget _empty() => Directionality(textDirection: ar ? TextDirection.rtl : TextDirection.ltr, child: Center(
+        child: SingleChildScrollView(
+          padding: EdgeInsets.fromLTRB(24, 20, 24, 104),
           child: Column(mainAxisSize: MainAxisSize.min, children: [
             if (widget.recognise != null) ...[
               FilledButton.icon(
@@ -851,7 +853,7 @@ class _WorkshopViewState extends State<WorkshopView> with TickerProviderStateMix
             ]),
           ]),
         ),
-      );
+      ));
 
   /// The floating control pill over the paper: undo, redo, turn, top view, explode (and share while exploded).
   Widget _controls() {
@@ -1334,7 +1336,7 @@ class _StagePainter extends CustomPainter {
       text: TextSpan(text: '$view   ▢ = $cm cm', style: brand.mono(10, weight: 600, color: Color(0xFF8A8172)).copyWith(letterSpacing: 1)),
       textDirection: s.ar ? TextDirection.rtl : TextDirection.ltr,
     )..layout();
-    tp.paint(canvas, Offset(frame.left + 14, frame.top + 12));
+    if (s.a.parts.isNotEmpty) tp.paint(canvas, Offset(frame.left + 14, frame.top + 12)); // an empty table shows the welcome instead
 
     final cam = s.cam;
     // Per part, far to near (then per face inside each part, in Mesh.paint).

@@ -25,9 +25,11 @@ class Mic {
   final levels = ValueNotifier<List<double>>(const []);
 
   void _level(double dbfs) {
-    final v = ((dbfs + 55) / 50).clamp(0.04, 1.0); // -55 dBFS (silence) .. -5 dBFS (loud)
+    final raw = ((dbfs + 55) / 50).clamp(0.04, 1.0); // -55 dBFS (silence) .. -5 dBFS (loud)
+    final prev = levels.value.isEmpty ? raw : levels.value.last;
+    final v = prev + (raw - prev) * 0.6; // ease between readings so the wave flows instead of jumping
     final l = [...levels.value, v];
-    levels.value = l.length > 36 ? l.sublist(l.length - 36) : l;
+    levels.value = l.length > 48 ? l.sublist(l.length - 48) : l;
   }
 
   void _stopLevels() {
@@ -62,13 +64,18 @@ class Mic {
         mime = 'audio/wav';
       }
       s.update(() => s.busy = '…');
+      String text;
       try {
-        onText(await Api.i.transcribe(audio, mime, s.lang));
+        text = await Api.i.transcribe(audio, mime, s.lang);
       } catch (e) {
-        s.oops(e);
-      } finally {
         s.update(() => s.busy = null);
+        return s.oops(e);
       }
+      // Clear "busy" BEFORE handing the words on: send() ignores anything while busy, which silently dropped
+      // every voice message.
+      s.update(() => s.busy = null);
+      if (text.trim().isEmpty) return s.say(s.t('micEmpty'));
+      onText(text);
       return;
     }
     if (!await _rec.hasPermission()) return s.say(s.t('micDenied'));
@@ -86,7 +93,7 @@ class Mic {
         _sub = stream.listen(_pcm.add);
       }
       // Loudness for the live wave. The recorder reports it on the phone and in the browser alike.
-      _amp = _rec.onAmplitudeChanged(const Duration(milliseconds: 60)).listen((a) => _level(a.current), onError: (_) {});
+      _amp = _rec.onAmplitudeChanged(const Duration(milliseconds: 40)).listen((a) => _level(a.current), onError: (_) {});
       s.update();
     } catch (_) {
       s.say(s.t('micDenied'));

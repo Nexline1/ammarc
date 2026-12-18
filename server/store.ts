@@ -104,6 +104,12 @@ export function listProjects() {
     .sort((a, b) => b.updatedAt - a.updatedAt);
 }
 export const getProject = (id: string) => (safeId(id) ? readJson<Project | null>(path.join(PROJECTS, `${id}.json`), null) : null);
+export async function deleteProject(id: string) {
+  if (!safeId(id)) throw new Error('bad id');
+  fs.rmSync(path.join(PROJECTS, `${id}.json`), { force: true });
+  // Also from the backup, or the next restart would bring it back.
+  if (backedUp) await sb(`object/${BUCKET}/projects/${id}.json`, { method: 'DELETE' }).catch(() => null);
+}
 export function putProject(p: Project) {
   if (!safeId(p.id)) throw new Error('bad id');
   return writeJson(path.join(PROJECTS, `${p.id}.json`), Project.parse(p));

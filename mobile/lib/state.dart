@@ -172,6 +172,34 @@ class AppState extends ChangeNotifier {
     await refreshProjects();
   }
 
+  /// Ideas swiped away. Each stays as a "swipe back to restore" row for a few seconds before it is really deleted,
+  /// so a slip costs nothing.
+  final Map<String, Timer> deleting = {};
+
+  void deleteIdea(String id) {
+    if (project?.id == id) {
+      if (busy != null) return say(t('waitBusy'));
+      open(newProject()); // the open idea would save itself straight back
+    }
+    deleting[id]?.cancel();
+    deleting[id] = Timer(Duration(seconds: 10), () async {
+      deleting.remove(id);
+      projects.removeWhere((p) => p.id == id);
+      notifyListeners();
+      try {
+        await Api.i.delete('/api/projects/$id');
+      } catch (e) {
+        oops(e);
+      }
+    });
+    notifyListeners();
+  }
+
+  void restoreIdea(String id) {
+    deleting.remove(id)?.cancel();
+    notifyListeners();
+  }
+
   Future<void> openId(String id) async => open(Project.fromJson(await Api.i.get('/api/projects/$id')));
 
   void open(Project p) {

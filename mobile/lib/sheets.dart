@@ -149,11 +149,12 @@ class _ElementsState extends State<_Elements> {
                     padding: EdgeInsets.symmetric(horizontal: 12),
                     sliver: SliverGrid.count(crossAxisCount: 3, mainAxisSpacing: 8, crossAxisSpacing: 8, childAspectRatio: 0.9, children: [
                       for (final m in _mine)
-                        InkWell(
-                          borderRadius: BorderRadius.circular(14),
+                        Material(
+                          color: paperRaised,
+                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14), side: BorderSide(color: copper.withValues(alpha: 0.35))),
+                          clipBehavior: Clip.antiAlias, // a tile paints itself, inside the scrolling list (Ink painted on the sheet and slid over the search bar)
+                          child: InkWell(
                           onTap: () => widget.onMine(m.file, m.name),
-                          child: Ink(
-                            decoration: BoxDecoration(color: paperRaised, borderRadius: BorderRadius.circular(14), border: Border.all(color: copper.withValues(alpha: 0.35))),
                             child: Column(children: [
                               Expanded(child: Padding(padding: EdgeInsets.all(8), child: Image.network(Api.i.fileUrl(m.file), headers: Api.i.imageHeaders, fit: BoxFit.contain))),
                               Padding(padding: EdgeInsets.fromLTRB(6, 0, 6, 8), child: Text(m.name, maxLines: 2, textAlign: TextAlign.center, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600))),
@@ -170,11 +171,12 @@ class _ElementsState extends State<_Elements> {
                       padding: EdgeInsets.symmetric(horizontal: 12),
                       sliver: SliverGrid.count(crossAxisCount: 3, mainAxisSpacing: 8, crossAxisSpacing: 8, childAspectRatio: 0.9, children: [
                         for (final i in items.where((i) => i.cat == cat['id']))
-                          InkWell(
-                            borderRadius: BorderRadius.circular(14),
+                          Material(
+                            color: paperRaised,
+                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14), side: BorderSide(color: Color(0x14000000))),
+                            clipBehavior: Clip.antiAlias, // a tile paints itself, inside the scrolling list (Ink painted on the sheet and slid over the search bar)
+                            child: InkWell(
                             onTap: () => widget.onPick(i),
-                            child: Ink(
-                              decoration: BoxDecoration(color: paperRaised, borderRadius: BorderRadius.circular(14), border: Border.all(color: Color(0x14000000))),
                               child: Column(children: [
                                 Expanded(child: Padding(padding: EdgeInsets.all(10), child: SvgPicture.network(Api.i.abs('/elements/${i.id}.svg'), headers: Api.i.cookie))),
                                 Padding(padding: EdgeInsets.fromLTRB(6, 0, 6, 8), child: Text(ar ? i.ar : i.en, maxLines: 2, textAlign: TextAlign.center, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600))),

@@ -31,7 +31,7 @@ adb shell am start -n com.nexline.ammarc/.MainActivity
 ok=0
 for i in $(seq 30); do
   sleep 4
-  if has "Show me the spot"; then ok=1; break; fi
+  if has "Take a photo"; then ok=1; break; fi
 done
 adb exec-out screencap -p > smoke/home.png
 [ $ok = 1 ] || fail "start screen never appeared"

@@ -110,7 +110,9 @@ class _ChatHomeState extends State<ChatHome> with SingleTickerProviderStateMixin
       menu.value = target;
       return;
     }
-    menu.animateWith(SpringSimulation(SpringDescription.withDampingRatio(mass: 1, stiffness: 260, ratio: 1), menu.value, target, velocity));
+    // A spring stops "close enough" (e.g. 0.0004), and anything above 0 keeps the page locked under its dim
+    // layer: the top bar stopped taking taps after any small sideways touch. Land exactly on the target.
+    menu.animateWith(SpringSimulation(SpringDescription.withDampingRatio(mass: 1, stiffness: 260, ratio: 1), menu.value, target, velocity)).then((_) => menu.value = target);
   }
 
   void _dragEnd(DragEndDetails d) {
@@ -249,9 +251,9 @@ class _ChatHomeState extends State<ChatHome> with SingleTickerProviderStateMixin
                         child: ClipRRect(
                           borderRadius: BorderRadius.circular(30 * v),
                           child: Stack(children: [
-                            IgnorePointer(ignoring: v > 0, child: child),
+                            IgnorePointer(ignoring: v > 0.01, child: child),
                             // Tap the page that's still showing to close the menu.
-                            if (v > 0) Positioned.fill(child: GestureDetector(onTap: closeMenu, child: ColoredBox(color: Colors.black.withValues(alpha: 0.12 * v)))),
+                            if (v > 0.01) Positioned.fill(child: GestureDetector(onTap: closeMenu, child: ColoredBox(color: Colors.black.withValues(alpha: 0.12 * v)))),
                           ]),
                         ),
                       ),
@@ -724,7 +726,7 @@ class _Composer extends StatelessWidget {
           SizedBox(
             height: 46,
             child: Row(children: [
-              Expanded(child: ValueListenableBuilder<List<double>>(valueListenable: Mic.i.levels, builder: (c, l, _) => CustomPaint(painter: _WavePainter(l, copper), size: Size.infinite))),
+              Expanded(child: RepaintBoundary(child: ValueListenableBuilder<List<double>>(valueListenable: Mic.i.levels, builder: (c, l, _) => CustomPaint(painter: _WavePainter(l, copper), size: Size.infinite)))),
               SizedBox(width: 10),
               Text(t('listening'), style: ui(13, color: muted)),
             ]),
@@ -847,7 +849,54 @@ class _IdeasState extends State<_Ideas> {
                 row(Icons.cloud_off_rounded, ar ? 'النسخ الاحتياطي واقف' : 'Backup is off', () => go(() => navKey.currentState?.push(MaterialPageRoute(builder: (_) => SettingsPage())))),
               Padding(padding: EdgeInsets.fromLTRB(14, 22, 14, 8), child: Text(t('ideas'), style: ui(14, weight: 500, color: muted))),
               for (final p in _s.projects)
-                Padding(
+                // Swipe toward the start of his reading direction to delete (left in English, right in Arabic);
+                // the row then waits a few seconds as "deleted", and swiping it back restores it.
+                if (_s.deleting.containsKey(p.id))
+                  Dismissible(
+                    key: ValueKey('gone-${p.id}'),
+                    direction: ar ? DismissDirection.endToStart : DismissDirection.startToEnd,
+                    confirmDismiss: (_) async {
+                      _s.restoreIdea(p.id);
+                      return false;
+                    },
+                    background: Container(
+                      alignment: ar ? AlignmentDirectional.centerEnd : AlignmentDirectional.centerStart,
+                      padding: EdgeInsets.symmetric(horizontal: 18),
+                      decoration: BoxDecoration(color: copper.withValues(alpha: 0.15), borderRadius: BorderRadius.circular(14)),
+                      child: Icon(Icons.undo_rounded, color: copper),
+                    ),
+                    child: InkWell(
+                      borderRadius: BorderRadius.circular(14),
+                      onTap: () => _s.restoreIdea(p.id),
+                      child: Container(
+                        height: 54,
+                        margin: EdgeInsets.only(bottom: 2),
+                        padding: EdgeInsets.symmetric(horizontal: 14),
+                        decoration: BoxDecoration(borderRadius: BorderRadius.circular(14), border: Border.all(color: line)),
+                        child: Row(children: [
+                          Icon(Icons.delete_outline_rounded, size: 18, color: muted),
+                          SizedBox(width: 10),
+                          Expanded(child: Text(ar ? 'انحذفت · اسحبها رجوع تردّ' : 'Deleted · swipe back to restore', maxLines: 1, overflow: TextOverflow.ellipsis, style: ui(13.5, color: muted))),
+                        ]),
+                      ),
+                    ),
+                  )
+                else
+                Dismissible(
+                  key: ValueKey('idea-${p.id}'),
+                  direction: ar ? DismissDirection.startToEnd : DismissDirection.endToStart,
+                  dismissThresholds: {DismissDirection.startToEnd: 0.45, DismissDirection.endToStart: 0.45},
+                  confirmDismiss: (_) async {
+                    _s.deleteIdea(p.id);
+                    return false; // the row turns into its "deleted" state instead of leaving the list
+                  },
+                  background: Container(
+                    alignment: ar ? AlignmentDirectional.centerStart : AlignmentDirectional.centerEnd,
+                    padding: EdgeInsets.symmetric(horizontal: 18),
+                    decoration: BoxDecoration(color: Color(0xFFC0392B), borderRadius: BorderRadius.circular(14)),
+                    child: Icon(Icons.delete_outline_rounded, color: Colors.white),
+                  ),
+                  child: Padding(
                   padding: EdgeInsets.only(bottom: 2),
                   child: Material(
                     color: p.id == _s.project?.id ? warmPaper : Colors.transparent,
@@ -884,6 +933,7 @@ class _IdeasState extends State<_Ideas> {
                       ),
                     ),
                   ),
+                ),
                 ),
             ]),
             // The list fades out under the floating buttons instead of ending at a hard line.
@@ -922,7 +972,7 @@ class _WavePainter extends CustomPainter {
   _WavePainter(this.levels, this.color);
   final List<double> levels;
   final Color color;
-  static const n = 36;
+  static const n = 48;
 
   @override
   void paint(Canvas canvas, Size size) {
