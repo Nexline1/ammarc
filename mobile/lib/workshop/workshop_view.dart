@@ -131,6 +131,11 @@ class _WorkshopViewState extends State<WorkshopView> with TickerProviderStateMix
   String? pill;
   bool pillBad = false;
   int _pillSeq = 0;
+  (String, VoidCallback)? pillAct; // a button in the pill, e.g. "Add reducer"
+
+  // Measure mode: tap two parts, see the distance between their nearest connection points.
+  bool measuring = false;
+  String? mA, mB;
 
   bool get ar => widget.arabic;
 
@@ -366,15 +371,54 @@ class _WorkshopViewState extends State<WorkshopView> with TickerProviderStateMix
     setState(() {});
   }
 
-  void _say(String text, {bool bad = false}) {
+  void _say(String text, {bool bad = false, (String, VoidCallback)? act, bool stay = false}) {
     final seq = ++_pillSeq;
     setState(() {
       pill = text;
       pillBad = bad;
+      pillAct = act;
     });
-    Future.delayed(Duration(milliseconds: 3200), () {
+    if (stay) return;
+    Future.delayed(Duration(milliseconds: act != null ? 6500 : 3200), () {
       if (mounted && _pillSeq == seq) setState(() => pill = null);
     });
+  }
+
+  /// The two points measured between: the closest pair of connection points (a pipe end to a pipe end),
+  /// or the parts' centres when one has none.
+  (V3, V3)? get measurePts {
+    final pa = a.parts[mA], pb = a.parts[mB];
+    if (pa == null || pb == null) return null;
+    List<V3> pts(Placed p) {
+      if (p.ports.isNotEmpty) return [for (final x in p.ports) p.worldPos(x)];
+      final (lo, hi) = meshOf(p).bounds;
+      return [p.pos + (lo + hi) * 0.5];
+    }
+    (V3, V3)? best;
+    for (final x in pts(pa)) {
+      for (final y in pts(pb)) {
+        if (best == null || (x - y).length < (best.$1 - best.$2).length) best = (x, y);
+      }
+    }
+    return best;
+  }
+
+  void _measureTap(String? hit) {
+    if (hit == null) return;
+    HapticFeedback.selectionClick();
+    setState(() {
+      if (mA == null || mB != null) {
+        mA = hit;
+        mB = null;
+      } else if (hit != mA) {
+        mB = hit;
+      }
+    });
+    final m = measurePts;
+    if (m == null) return _say(t('Now tap the second part.', 'الحين اضغط القطعة الثانية.'), stay: true);
+    final d = m.$2 - m.$1, across = math.sqrt(d.x * d.x + d.z * d.z);
+    String n(double v) => '\u2066${cm(v)}\u2069'; // isolated, so "3.42 m" stays in order inside Arabic
+    _say(t('${cm(d.length)} apart · ${cm(across)} across · ${cm(d.y.abs())} up/down', 'المسافة ${n(d.length)} · أفقي ${n(across)} · رأسي ${n(d.y.abs())}'), stay: true);
   }
 
   // ---------- hit testing ----------
@@ -542,7 +586,13 @@ class _WorkshopViewState extends State<WorkshopView> with TickerProviderStateMix
             _shake.forward(from: 0);
             HapticFeedback.heavyImpact();
             refusals.add(verdict.reason!);
-            _say(verdict.reason!, bad: true);
+            final pm = a.parts[mover.uid]!.port(mover.port).size, pt = a.parts[target.uid]!.port(target.port).size;
+            final (lo, hi) = dnAll.indexOf(pm) < dnAll.indexOf(pt) ? (pm, pt) : (pt, pm);
+            final red = '$hi>$lo';
+            _say(verdict.reason!, bad: true, act: dnAll.contains(pm) && dnAll.contains(pt) && partById('pipe-reducer').sizes.contains(red) ? (t('Add reducer', 'ركّب مسلوب'), () {
+              addPart('pipe-reducer', size: red);
+              setState(() => pill = null);
+            }) : null);
           }
         }
         candidate = null;
@@ -609,6 +659,7 @@ class _WorkshopViewState extends State<WorkshopView> with TickerProviderStateMix
       return;
     }
     final hit = partAt(d.localPosition);
+    if (measuring) return _measureTap(hit);
     if (hit != selected) HapticFeedback.selectionClick();
     setState(() => selected = hit);
   }
@@ -682,6 +733,86 @@ class _WorkshopViewState extends State<WorkshopView> with TickerProviderStateMix
       ),
     );
   }
+
+  String _runText(Placed p) {
+    if (p.def.family != Family.pipework || a.group(p.uid).length < 2) return '';
+    final (len, fit) = a.run(p.uid);
+    return t('\nConnected run: ${cm(len)} of pipe, $fit fittings.', '\nالخط الموصول: ${cm(len)} أنابيب، $fit قطع.');
+  }
+
+  Widget _chip(String label, bool on, VoidCallback? tap) => ChoiceChip(
+        label: Text(label, style: brand.mono(12.5, weight: 600, color: on ? brand.warmPaper : brand.graphite)),
+        selected: on,
+        onSelected: tap == null ? null : (_) => tap(),
+        selectedColor: brand.graphite,
+        backgroundColor: brand.warmPaper,
+        side: BorderSide(color: brand.paperLine, width: 1.5),
+        showCheckmark: false,
+      );
+
+  Widget _rowLabel(String text) => Padding(padding: EdgeInsets.only(top: 10, bottom: 4), child: Text(text, style: brand.mono(10.5, weight: 700, color: brand.aluminiumGrey).copyWith(letterSpacing: 1.2)));
+
+  void _setSize(Placed p, String s) {
+    _snapshot();
+    HapticFeedback.selectionClick();
+    setState(() => p.size = s);
+  }
+
+  /// A straight pipe: bore and length chosen apart, and any length typed in.
+  List<Widget> _pipeSpecs(Placed p, bool free) {
+    final (dn, len) = pipeSpec(p.size);
+    return [
+      _rowLabel(t('BORE', 'القطر')),
+      Wrap(spacing: 8, runSpacing: 6, children: [for (final d in dnAll) _chip(dnLabel(d), d == dn, free ? () => _setSize(p, '$d@${len.round()}') : null)]),
+      _rowLabel(t('LENGTH', 'الطول')),
+      Wrap(spacing: 8, runSpacing: 6, children: [
+        for (final l in const [50.0, 100.0, 200.0, 300.0, 600.0]) _chip(cm(l), l == len, free ? () => _setSize(p, '$dn@${l.round()}') : null),
+        _chip(t('Other…', 'غيره…'), !const [50.0, 100.0, 200.0, 300.0, 600.0].contains(len), free ? () => _typeLength(p, dn, len) : null),
+      ]),
+      if (!free) Padding(padding: EdgeInsets.only(top: 6), child: Text(t('Unjoin it to change size', 'افصلها عشان تغيّر المقاس'), style: brand.ui(12, color: brand.graphiteSoft))),
+    ];
+  }
+
+  Future<void> _typeLength(Placed p, String dn, double len) async {
+    final c = TextEditingController(text: len.round().toString());
+    final v = await showDialog<double>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(t('Pipe length (cm)', 'طول الأنبوب (سم)')),
+        content: TextField(controller: c, autofocus: true, keyboardType: TextInputType.number, decoration: InputDecoration(suffixText: 'cm', helperText: t('10 to 1200 cm', 'من ١٠ إلى ١٢٠٠ سم'))),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx), child: Text(t('Cancel', 'إلغاء'))),
+          FilledButton(onPressed: () => Navigator.pop(ctx, double.tryParse(c.text.trim())), child: Text(t('Set', 'تم'))),
+        ],
+      ),
+    );
+    if (v == null || !mounted) return;
+    _setSize(p, '$dn@${v.clamp(10, 1200).round()}');
+  }
+
+  static const _mats = ['Galvanised', 'Carbon steel', 'Stainless 316', 'HDPE'];
+  static const _matsAr = ['مجلفن', 'حديد كربوني', 'ستانلس ٣١٦', 'بلاستيك HDPE'];
+  static const _schs = ['Sch 10', 'Sch 40', 'Sch 80'];
+
+  /// Material and wall schedule: they go into the picture's description and, later, the parts list.
+  List<Widget> _matSpecs(Placed p) => [
+        _rowLabel(t('MATERIAL', 'المادة')),
+        Wrap(spacing: 8, runSpacing: 6, children: [
+          for (var i = 0; i < _mats.length; i++)
+            _chip(ar ? _matsAr[i] : _mats[i], p.mat == _mats[i], () {
+              _snapshot();
+              setState(() => p.mat = p.mat == _mats[i] ? null : _mats[i]);
+            }),
+        ]),
+        _rowLabel(t('SCHEDULE', 'سماكة الجدار')),
+        Wrap(spacing: 8, runSpacing: 6, children: [
+          for (final x in _schs)
+            _chip(x, p.sch == x, () {
+              _snapshot();
+              setState(() => p.sch = p.sch == x ? null : x);
+            }),
+        ]),
+      ];
 
   String _label(End e) => '${a.parts[e.uid]!.def.en.toLowerCase()} (${a.parts[e.uid]!.port(e.port).type.label})';
 
@@ -787,7 +918,7 @@ class _WorkshopViewState extends State<WorkshopView> with TickerProviderStateMix
                     if (guide != null) Positioned(top: 10, left: 12, right: 12, child: _card()),
                     if (pill != null)
                       Positioned(
-                        top: guide != null ? null : 14, bottom: guide != null ? 74 : null, left: 16, right: 16,
+                        top: guide != null ? null : 14, bottom: guide != null ? 74 : null, left: 16, right: a.parts.isNotEmpty && guide == null ? 70 : 16, // clear of the zoom pill
                         child: Center(
                           child: Container(
                             padding: EdgeInsets.symmetric(horizontal: 14, vertical: 9),
@@ -795,7 +926,15 @@ class _WorkshopViewState extends State<WorkshopView> with TickerProviderStateMix
                             child: Row(mainAxisSize: MainAxisSize.min, children: [
                               Icon(pillBad ? Icons.block_rounded : Icons.check_circle_rounded, color: pillBad ? Colors.white : brand.warmPaper, size: 18),
                               SizedBox(width: 8),
-                              Flexible(child: Text(pill!, style: brand.ui(14, weight: 500, color: pillBad ? Colors.white : brand.warmPaper, height: 1.35))),
+                              Flexible(child: Text(pill!, textDirection: ar ? TextDirection.rtl : null, style: brand.ui(14, weight: 500, color: pillBad ? Colors.white : brand.warmPaper, height: 1.35))),
+                              if (pillAct != null) ...[
+                                SizedBox(width: 8),
+                                TextButton(
+                                  onPressed: pillAct!.$2,
+                                  style: TextButton.styleFrom(backgroundColor: Colors.white, foregroundColor: brand.graphite, shape: StadiumBorder(), padding: EdgeInsets.symmetric(horizontal: 12), minimumSize: Size(0, 34)),
+                                  child: Text(pillAct!.$1, style: brand.ui(13, weight: 650, color: brand.graphite)),
+                                ),
+                              ],
                             ]),
                           ),
                         ),
@@ -949,6 +1088,15 @@ class _WorkshopViewState extends State<WorkshopView> with TickerProviderStateMix
         gap(),
         b(Icons.threesixty_rounded, t('Turn', 'لف'), () => _turnTo(nearestView.next == IsoView.top ? IsoView.frontRight : nearestView.next)),
         b(pitch == math.pi / 2 ? Icons.view_in_ar_rounded : Icons.grid_view_rounded, t('Top view', 'من فوق'), () => _turnTo(IsoView.top)),
+        b(Icons.straighten_rounded, t('Measure', 'قيس'), a.parts.length < 2 ? null : () {
+          HapticFeedback.selectionClick();
+          setState(() {
+            measuring = !measuring;
+            mA = mB = null;
+            selected = null;
+          });
+          measuring ? _say(t('Tap the first part.', 'اضغط القطعة الأولى.'), stay: true) : setState(() => pill = null);
+        }, hot: measuring),
         gap(),
         b(exploded ? Icons.unfold_less_rounded : Icons.open_in_full_rounded, exploded ? t('Put back together', 'رجّعها') : t('Explode', 'فكّك'), a.joins.isEmpty ? null : toggleExplode, hot: exploded),
         if (exploded) b(Icons.ios_share_rounded, t('Share', 'مشاركة'), shareExploded),
@@ -1253,15 +1401,16 @@ class _WorkshopViewState extends State<WorkshopView> with TickerProviderStateMix
         );
     final joined = p.ports.where((x) => !a.isFree(End(p.uid, x.id))).length;
     final body = switch (inspTab) {
-      0 => Text('${ar ? '' : '${_cap(partMaterial[p.partId] ?? 'steel')}. '}${t('$joined of ${p.ports.length} joints connected.', '$joined من ${p.ports.length} وصلات مركبة.')}', textDirection: ar ? TextDirection.rtl : null, style: brand.ui(13.5, color: brand.graphiteSoft, height: 1.45)),
-      1 => Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+      0 => Text('${ar ? '' : '${_cap(partMaterial[p.partId] ?? 'steel')}. '}${t('$joined of ${p.ports.length} joints connected.', '$joined من ${p.ports.length} وصلات مركبة.')}${_runText(p)}', textDirection: ar ? TextDirection.rtl : null, style: brand.ui(13.5, color: brand.graphiteSoft, height: 1.45)),
+      1 => ConstrainedBox(constraints: BoxConstraints(maxHeight: 230), child: SingleChildScrollView(child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
           Text(p.def.label(p.size), style: brand.mono(13, weight: 600)),
-          if (sizes.isNotEmpty) ...[
+          if (p.partId == 'pipe-straight') ..._pipeSpecs(p, allowed.length > 1)
+          else if (sizes.isNotEmpty) ...[
             SizedBox(height: 8),
             Wrap(spacing: 8, runSpacing: 6, crossAxisAlignment: WrapCrossAlignment.center, children: [
               for (final s in sizes)
                 ChoiceChip(
-                  label: Text(s, style: brand.mono(12.5, weight: 600, color: p.size == s ? brand.warmPaper : brand.graphite)),
+                  label: Text(dnAll.contains(s) ? dnLabel(s) : s, style: brand.mono(12.5, weight: 600, color: p.size == s ? brand.warmPaper : brand.graphite)),
                   selected: p.size == s,
                   onSelected: allowed.contains(s)
                       ? (_) {
@@ -1278,7 +1427,8 @@ class _WorkshopViewState extends State<WorkshopView> with TickerProviderStateMix
               if (allowed.length == 1 && sizes.length > 1) Text(t('Unjoin it to change size', 'افصلها عشان تغيّر المقاس'), style: brand.ui(12, color: brand.graphiteSoft)),
             ]),
           ],
-        ]),
+          if (p.def.family == Family.pipework) ..._matSpecs(p),
+        ]))),
       3 => _shelf(0),
       4 => _shelf(1),
       _ => SingleChildScrollView(
@@ -1381,9 +1531,9 @@ class _StagePainter extends CustomPainter {
     canvas.clipRect(Offset.zero & size); // a CustomPaint is not clipped: the floor would spill over the header
     final floorY = _floor(canvas);
     final view = s.pitch == math.pi / 2 ? (s.ar ? 'من فوق' : 'TOP') : (s.ar ? s.nearestView.labelAr : s.nearestView.label.toUpperCase());
-    final cm = (60 / s.scale).round();
+    final gridCm = (60 / s.scale).round();
     final tp = TextPainter(
-      text: TextSpan(text: '$view   ▢ = $cm cm', style: brand.mono(10, weight: 600, color: Color(0xFF8A8172)).copyWith(letterSpacing: 1)),
+      text: TextSpan(text: '$view   ▢ = $gridCm cm', style: brand.mono(10, weight: 600, color: Color(0xFF8A8172)).copyWith(letterSpacing: 1)),
       textDirection: s.ar ? TextDirection.rtl : TextDirection.ltr,
     )..layout();
     if (s.a.parts.isNotEmpty) tp.paint(canvas, Offset(frame.left + 14, frame.top + 12)); // an empty table shows the welcome instead
@@ -1438,6 +1588,25 @@ class _StagePainter extends CustomPainter {
             ..strokeWidth = 2);
         }
       }
+    }
+
+    // Measure: a dimension line with end ticks between the two measured points.
+    final m = s.measuring ? s.measurePts : null;
+    if (m != null) {
+      final p0 = s.toScreen(m.$1), p1 = s.toScreen(m.$2);
+      final line = Paint()
+        ..color = brand.copper
+        ..strokeWidth = 2.2
+        ..strokeCap = StrokeCap.round;
+      canvas.drawLine(p0, p1, line);
+      for (final q in [p0, p1]) {
+        canvas.drawCircle(q, 5, Paint()..color = Colors.white);
+        canvas.drawCircle(q, 5, line..style = PaintingStyle.stroke);
+      }
+      final tp = TextPainter(text: TextSpan(text: cm((m.$2 - m.$1).length), style: brand.mono(12.5, weight: 700, color: Colors.white)), textDirection: TextDirection.ltr)..layout();
+      final mid = (p0 + p1) / 2, box = Rect.fromCenter(center: mid, width: tp.width + 14, height: tp.height + 8);
+      canvas.drawRRect(RRect.fromRectAndRadius(box, Radius.circular(8)), Paint()..color = brand.copper);
+      tp.paint(canvas, box.topLeft + Offset(7, 4));
     }
 
     // The snap "clack": a green ring that widens and fades where the two ports met.
@@ -1784,6 +1953,7 @@ extension on _WorkshopViewState {
           addPart(id);
           final p = a.parts[selected]!;
           if (size != 'default' && p.def.sizes.contains(size)) p.size = size;
+          if (id == 'pipe-straight' && dnAll.contains(size)) p.size = '$size@200';
         }
       }
       _set(() => selected = null);

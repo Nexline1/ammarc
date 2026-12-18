@@ -12,6 +12,7 @@ class Placed {
   String size;
   V3 pos; // world position of the part's origin, cm
   int turns; // quarter turns about y
+  String? mat, sch; // pipework: material and wall schedule he chose (null = the part's usual)
 
   PartDef get def => partById(partId);
   List<Port> get ports => def.ports(size);
@@ -19,10 +20,12 @@ class Placed {
   V3 worldPos(Port p) => pos + p.pos.turn(turns);
   V3 worldFacing(Port p) => p.facing.turn(turns);
 
-  Map<String, Object> toJson() => {'uid': uid, 'part': partId, 'size': size, 'pos': [pos.x, pos.y, pos.z], 'turns': turns};
+  Map<String, Object> toJson() => {'uid': uid, 'part': partId, 'size': size, 'pos': [pos.x, pos.y, pos.z], 'turns': turns, if (mat != null) 'mat': mat!, if (sch != null) 'sch': sch!};
   factory Placed.fromJson(Map<String, dynamic> j) {
     final p = (j['pos'] as List).cast<num>();
-    return Placed(uid: j['uid'] as String, partId: j['part'] as String, size: j['size'] as String, pos: V3(p[0].toDouble(), p[1].toDouble(), p[2].toDouble()), turns: j['turns'] as int);
+    return Placed(uid: j['uid'] as String, partId: j['part'] as String, size: j['size'] as String, pos: V3(p[0].toDouble(), p[1].toDouble(), p[2].toDouble()), turns: j['turns'] as int)
+      ..mat = j['mat'] as String?
+      ..sch = j['sch'] as String?;
   }
 }
 
@@ -174,7 +177,7 @@ class Assembly {
   void rotate(String uid) {
     final pivot = parts[uid]!.pos;
     for (final u in group(uid)) {
-      final p = parts[u]!;
+      final p = this.parts[u]!;
       p.pos = pivot + (p.pos - pivot).turn(1);
       p.turns = (p.turns + 1) % 4;
     }
@@ -183,7 +186,9 @@ class Assembly {
   Placed copy(String uid) {
     final p = parts[uid]!;
     final (lo, hi) = p.def.build(p.size).bounds;
-    return add(p.partId, p.pos + V3(math.max(30, (hi.x - lo.x) * 0.6), 0, 20), size: p.size, turns: p.turns);
+    return add(p.partId, p.pos + V3(math.max(30, (hi.x - lo.x) * 0.6), 0, 20), size: p.size, turns: p.turns)
+      ..mat = p.mat
+      ..sch = p.sch;
   }
 
   /// Sizes he may pick: any of the part's sizes when it's free; only its own size while it's joined.
@@ -377,6 +382,22 @@ extension Describe on Assembly {
     return [x1! - x0, y1! - y0!, z1! - z0!];
   }
 
+  /// The pipe run [uid] belongs to: metres of pipe and how many fittings, for the Overview.
+  (double, int) run(String uid) {
+    var cmPipe = 0.0, fittings = 0;
+    for (final u in group(uid)) {
+      final p = this.parts[u]!;
+      if (p.def.family != Family.pipework) continue;
+      final len = switch (p.partId) { 'pipe-straight' => pipeSpec(p.size).$2, 'pipe-short' => 50.0, 'pipe-support' => 100.0, 'flex-hose' => 60.0, 'gauge-spool' => 40.0, _ => null };
+      if (len != null) {
+        cmPipe += len;
+      } else {
+        fittings++;
+      }
+    }
+    return (cmPipe, fittings);
+  }
+
   /// Every part with its real size and material, then every join, then the overall size.
   String describe() {
     final names = <String, String>{};
@@ -388,7 +409,8 @@ extension Describe on Assembly {
     }
     final lines = <String>['Parts:'];
     for (final p in this.parts.values) {
-      lines.add('- ${names[p.uid]}: ${p.def.label(p.size)}, ${partMaterial[p.partId] ?? 'steel'}');
+      final spec = [if (p.mat != null) p.mat!, if (p.sch != null) p.sch!].join(', ');
+      lines.add('- ${names[p.uid]}: ${p.def.label(p.size)}, ${partMaterial[p.partId] ?? 'steel'}${spec.isEmpty ? '' : ' (specified: $spec)'}');
     }
     if (this.joins.isNotEmpty) lines.add('Joins:');
     for (final j in this.joins) {
