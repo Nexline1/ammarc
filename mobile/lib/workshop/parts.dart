@@ -66,17 +66,29 @@ class PartDef {
   String get defaultSize => first ?? (sizes.contains('DN100') ? 'DN100' : sizes.first);
 }
 
-// ---------- pipe size tables (ISO 4200, EN 1092-1 PN16, EN 558 series 14) ----------
+// ---------- pipe size tables (ISO 4200 OD, ASME B16.9 elbows/tees, EN 1092-1 PN16 flanges, EN 558 s.14) ----------
+// Equipment (pump, receiver, stands) comes in the three middle sizes; pipe, fittings and valves in all six.
 const _dn = ['DN50', 'DN100', 'DN150'];
-double od(String dn) => const {'DN50': 6.03, 'DN100': 11.43, 'DN150': 16.83}[dn]!;
-double elbowA(String dn) => const {'DN50': 7.6, 'DN100': 15.2, 'DN150': 22.9}[dn]!;
-double flangeOd(String dn) => const {'DN50': 16.5, 'DN100': 22.0, 'DN150': 28.5}[dn]!;
-double flangeLen(String dn) => const {'DN50': 9.0, 'DN100': 11.0, 'DN150': 12.0}[dn]!;
-double valveF(String dn) => const {'DN50': 15.0, 'DN100': 19.0, 'DN150': 21.0}[dn]!;
-double valveH(String dn) => const {'DN50': 32.0, 'DN100': 45.0, 'DN150': 58.0}[dn]!;
-double teeC(String dn) => const {'DN50': 6.4, 'DN100': 10.5, 'DN150': 14.3}[dn]!; // ASME B16.9 centre to end
-double wheelD(String dn) => const {'DN50': 16.0, 'DN100': 25.0, 'DN150': 32.0}[dn]!;
-int boltCount(String dn) => dn == 'DN50' ? 4 : 8;
+const dnAll = ['DN25', 'DN50', 'DN80', 'DN100', 'DN150', 'DN200'];
+const _inch = {'DN25': '1"', 'DN50': '2"', 'DN80': '3"', 'DN100': '4"', 'DN150': '6"', 'DN200': '8"'};
+/// "DN100 (4")": engineers here say both.
+String dnLabel(String dn) => _inch[dn] == null ? dn : '$dn (${_inch[dn]})';
+double od(String dn) => const {'DN25': 3.37, 'DN50': 6.03, 'DN80': 8.89, 'DN100': 11.43, 'DN150': 16.83, 'DN200': 21.91}[dn]!;
+double elbowA(String dn) => const {'DN25': 3.8, 'DN50': 7.6, 'DN80': 11.4, 'DN100': 15.2, 'DN150': 22.9, 'DN200': 30.5}[dn]!;
+double flangeOd(String dn) => const {'DN25': 11.5, 'DN50': 16.5, 'DN80': 20.0, 'DN100': 22.0, 'DN150': 28.5, 'DN200': 34.0}[dn]!;
+double flangeLen(String dn) => const {'DN25': 7.0, 'DN50': 9.0, 'DN80': 10.0, 'DN100': 11.0, 'DN150': 12.0, 'DN200': 13.0}[dn]!;
+double valveF(String dn) => const {'DN25': 14.0, 'DN50': 15.0, 'DN80': 18.0, 'DN100': 19.0, 'DN150': 21.0, 'DN200': 23.0}[dn]!;
+double valveH(String dn) => const {'DN25': 25.0, 'DN50': 32.0, 'DN80': 40.0, 'DN100': 45.0, 'DN150': 58.0, 'DN200': 75.0}[dn]!;
+double teeC(String dn) => const {'DN25': 3.8, 'DN50': 6.4, 'DN80': 8.6, 'DN100': 10.5, 'DN150': 14.3, 'DN200': 17.8}[dn]!; // ASME B16.9 centre to end
+double wheelD(String dn) => const {'DN25': 12.0, 'DN50': 16.0, 'DN80': 22.0, 'DN100': 25.0, 'DN150': 32.0, 'DN200': 40.0}[dn]!;
+int boltCount(String dn) => switch (dn) { 'DN25' || 'DN50' => 4, 'DN200' => 12, _ => 8 };
+
+/// A straight pipe's size is "DN100@237": bore and length in cm. Older builds saved just "DN100" (200 cm).
+(String, double) pipeSpec(String s) {
+  final i = s.indexOf('@');
+  return i < 0 ? (s, 200.0) : (s.substring(0, i), (double.tryParse(s.substring(i + 1)) ?? 200).clamp(10, 1200).toDouble());
+}
+String cm(double v) => v >= 100 ? '${(v / 100).toStringAsFixed(v % 100 == 0 ? 0 : 2)} m' : '${v.round()} cm';
 
 const _px = V3(1, 0, 0), _nx = V3(-1, 0, 0), _py = V3(0, 1, 0), _ny = V3(0, -1, 0), _pz = V3(0, 0, 1), _nz = V3(0, 0, -1);
 
@@ -113,10 +125,10 @@ List<Face> flangeDisc(double x0, double x1, String dn, Color c, {bool bolts = tr
   final r = flangeOd(dn) / 2;
   final faces = cylinder(V3(x0, 0, 0), V3(x1, 0, 0), r, c, sides: 20);
   if (bolts) {
-    final n = boltCount(dn), br = r - (dn == 'DN150' ? 2.6 : 2.0), hx = x1 + 0.9;
+    final n = boltCount(dn), br = r - (dn == 'DN200' ? 3.0 : dn == 'DN150' ? 2.6 : 2.0), hx = x1 + 0.9;
     for (var i = 0; i < n; i++) {
       final t = 2 * math.pi * (i + 0.5) / n;
-      faces.addAll(cylinder(V3(x1, br * math.cos(t), br * math.sin(t)), V3(hx, br * math.cos(t), br * math.sin(t)), dn == 'DN150' ? 1.0 : 0.8, tone(c, -0.12), sides: 6));
+      faces.addAll(cylinder(V3(x1, br * math.cos(t), br * math.sin(t)), V3(hx, br * math.cos(t), br * math.sin(t)), dn == 'DN150' || dn == 'DN200' ? 1.0 : 0.8, tone(c, -0.12), sides: 6));
     }
   }
   return faces;
@@ -143,15 +155,21 @@ List<Face> _mirrorFaces(List<Face> fs) => [for (final f in fs) Face([for (final 
 final parts = <PartDef>[
   // 1 ── straight pipe
   PartDef(
-    id: 'pipe-straight', en: 'Straight pipe', ar: 'أنبوب مستقيم', family: Family.pipework, sizes: _dn,
-    label: (dn) => '$dn · 200 cm',
-    build: (dn) => Mesh(tube(const V3(-100, 0, 0), const V3(100, 0, 0), od(dn) / 2, galvanised)),
-    ports: (dn) => [Port('a', PortType.pipeEnd, dn, const V3(-100, 0, 0), _nx), Port('b', PortType.pipeEnd, dn, const V3(100, 0, 0), _px)],
+    id: 'pipe-straight', en: 'Straight pipe', ar: 'أنبوب مستقيم', family: Family.pipework, sizes: [for (final d in dnAll) '$d@200'], first: 'DN100@200',
+    label: (s) => '${dnLabel(pipeSpec(s).$1)} · ${cm(pipeSpec(s).$2)}',
+    build: (s) {
+      final (dn, l) = pipeSpec(s);
+      return Mesh(tube(V3(-l / 2, 0, 0), V3(l / 2, 0, 0), od(dn) / 2, galvanised));
+    },
+    ports: (s) {
+      final (dn, l) = pipeSpec(s);
+      return [Port('a', PortType.pipeEnd, dn, V3(-l / 2, 0, 0), _nx), Port('b', PortType.pipeEnd, dn, V3(l / 2, 0, 0), _px)];
+    },
   ),
   // 2 ── 90° elbow (long radius)
   PartDef(
-    id: 'pipe-elbow-90', en: '90° pipe elbow', ar: 'كوع أنبوب ٩٠°', family: Family.pipework, sizes: _dn,
-    label: (dn) => '$dn · long radius',
+    id: 'pipe-elbow-90', en: '90° pipe elbow', ar: 'كوع أنبوب ٩٠°', family: Family.pipework, sizes: dnAll,
+    label: (dn) => '${dnLabel(dn)} · long radius',
     build: (dn) {
       final a = elbowA(dn), r = od(dn) / 2;
       return Mesh([
@@ -164,8 +182,8 @@ final parts = <PartDef>[
   ),
   // 3 ── weld-neck flange set (flange, gasket, studs)
   PartDef(
-    id: 'flange-pair', en: 'Flange set', ar: 'طقم فلنجة', family: Family.pipework, sizes: _dn,
-    label: (dn) => '$dn · PN16 · Ø${flangeOd(dn).toStringAsFixed(1)}',
+    id: 'flange-pair', en: 'Flange set', ar: 'طقم فلنجة', family: Family.pipework, sizes: dnAll,
+    label: (dn) => '${dnLabel(dn)} · PN16 · Ø${flangeOd(dn).toStringAsFixed(1)}',
     build: (dn) {
       final h = flangeLen(dn) / 2, r = od(dn) / 2;
       return Mesh([
@@ -179,8 +197,8 @@ final parts = <PartDef>[
   ),
   // 4 ── gate valve
   PartDef(
-    id: 'gate-valve', en: 'Gate valve', ar: 'محبس بوابي', family: Family.pipework, sizes: _dn,
-    label: (dn) => '$dn · ${valveF(dn).toStringAsFixed(0)} cm face to face',
+    id: 'gate-valve', en: 'Gate valve', ar: 'محبس بوابي', family: Family.pipework, sizes: dnAll,
+    label: (dn) => '${dnLabel(dn)} · ${valveF(dn).toStringAsFixed(0)} cm face to face',
     build: (dn) {
       final f = valveF(dn) / 2, r = od(dn) / 2, hgt = valveH(dn), wr = wheelD(dn) / 2;
       final half = [...flangeDisc(f - 2.0, f, dn, fireRed, bolts: false)];
@@ -348,8 +366,8 @@ final parts = <PartDef>[
   ),
   // 15 ── equal tee (the branch leaves sideways, +z)
   PartDef(
-    id: 'pipe-tee', en: 'Pipe tee', ar: 'تي أنبوب', family: Family.pipework, sizes: _dn,
-    label: (dn) => '$dn · equal tee',
+    id: 'pipe-tee', en: 'Pipe tee', ar: 'تي أنبوب', family: Family.pipework, sizes: dnAll,
+    label: (dn) => '${dnLabel(dn)} · equal tee',
     build: (dn) {
       final c = teeC(dn), r = od(dn) / 2;
       return Mesh([
@@ -366,8 +384,8 @@ final parts = <PartDef>[
   ),
   // 16 ── ball valve (quarter-turn lever)
   PartDef(
-    id: 'ball-valve', en: 'Ball valve', ar: 'محبس كروي', family: Family.pipework, sizes: _dn,
-    label: (dn) => '$dn · quarter-turn lever',
+    id: 'ball-valve', en: 'Ball valve', ar: 'محبس كروي', family: Family.pipework, sizes: dnAll,
+    label: (dn) => '${dnLabel(dn)} · quarter-turn lever',
     build: (dn) {
       final f = valveF(dn) / 2, r = od(dn) / 2;
       final half = [...flangeDisc(f - 2.0, f, dn, galvanised, bolts: false)];
@@ -384,22 +402,22 @@ final parts = <PartDef>[
   ),
   // 17 ── blind flange (closes a line)
   PartDef(
-    id: 'blind-flange', en: 'Blind flange', ar: 'فلنجة عمياء', family: Family.pipework, sizes: _dn,
-    label: (dn) => '$dn · PN16 · closes the line',
+    id: 'blind-flange', en: 'Blind flange', ar: 'فلنجة عمياء', family: Family.pipework, sizes: dnAll,
+    label: (dn) => '${dnLabel(dn)} · PN16 · closes the line',
     build: (dn) => Mesh(flangeDisc(0, 2.4, dn, galvanised)),
     ports: (dn) => [Port('face', PortType.flangeFace, dn, const V3(0, 0, 0), _nx)],
   ),
   // 18 ── short pipe
   PartDef(
-    id: 'pipe-short', en: 'Short pipe', ar: 'أنبوب قصير', family: Family.pipework, sizes: _dn,
-    label: (dn) => '$dn · 50 cm',
+    id: 'pipe-short', en: 'Short pipe', ar: 'أنبوب قصير', family: Family.pipework, sizes: dnAll,
+    label: (dn) => '${dnLabel(dn)} · 50 cm',
     build: (dn) => Mesh(tube(const V3(-25, 0, 0), const V3(25, 0, 0), od(dn) / 2, galvanised)),
     ports: (dn) => [Port('a', PortType.pipeEnd, dn, const V3(-25, 0, 0), _nx), Port('b', PortType.pipeEnd, dn, const V3(25, 0, 0), _px)],
   ),
   // 19 ── swing check valve (flow one way: the cap's arrow)
   PartDef(
-    id: 'check-valve', en: 'Check valve', ar: 'محبس عدم رجوع', family: Family.pipework, sizes: _dn,
-    label: (dn) => '$dn · swing check · one way',
+    id: 'check-valve', en: 'Check valve', ar: 'محبس عدم رجوع', family: Family.pipework, sizes: dnAll,
+    label: (dn) => '${dnLabel(dn)} · swing check · one way',
     build: (dn) {
       final f = valveF(dn) / 2, r = od(dn) / 2;
       final body = tone(galvanised, -0.18);
@@ -480,7 +498,7 @@ final parts = <PartDef>[
   ),
   // 24 ── concentric reducer: joins two pipe sizes (the kit used to refuse DN100 to DN50 outright)
   PartDef(
-    id: 'pipe-reducer', en: 'Reducer', ar: 'مسلوب (رديوسر)', family: Family.pipework, sizes: const ['DN100>DN50', 'DN150>DN100'],
+    id: 'pipe-reducer', en: 'Reducer', ar: 'مسلوب (رديوسر)', family: Family.pipework, sizes: const ['DN50>DN25', 'DN80>DN50', 'DN100>DN50', 'DN100>DN80', 'DN150>DN100', 'DN200>DN150'],
     label: (s) => '${s.replaceAll('>', ' → ')} · concentric',
     build: (s) {
       final big = od(s.split('>')[0]) / 2, small = od(s.split('>')[1]) / 2;
@@ -494,8 +512,8 @@ final parts = <PartDef>[
   ),
   // 25 ── 180° return bend (his "U pipe"): both ends face the same way, side by side
   PartDef(
-    id: 'pipe-bend-180', en: 'U-bend (180°)', ar: 'كوع U (١٨٠°)', family: Family.pipework, sizes: _dn,
-    label: (dn) => '$dn · return bend',
+    id: 'pipe-bend-180', en: 'U-bend (180°)', ar: 'كوع U (١٨٠°)', family: Family.pipework, sizes: dnAll,
+    label: (dn) => '${dnLabel(dn)} · return bend',
     build: (dn) {
       final a = elbowA(dn), r = od(dn) / 2;
       return Mesh([...bend(const V3(0, 0, 0), _nz, _px, a, r, galvanised, from: 0, to: math.pi, segs: 14)]);
@@ -505,7 +523,7 @@ final parts = <PartDef>[
   // 26 ── pipe on a support stand: a 100 cm spool resting in a U-bolt on a steel stand bolted to the floor
   PartDef(
     id: 'pipe-support', en: 'Pipe on support stand', ar: 'أنبوب على ستاند', family: Family.pipework, sizes: _dn,
-    label: (dn) => '$dn · 100 cm · axis 80 cm off the floor',
+    label: (dn) => '${dnLabel(dn)} · 100 cm · axis 80 cm off the floor',
     build: (dn) {
       final r = od(dn) / 2, steel = tone(galvanised, -0.25);
       return Mesh([
@@ -521,8 +539,8 @@ final parts = <PartDef>[
   ),
   // 27 ── braided flexible hose with flanged ends (takes up vibration at a pump or fan)
   PartDef(
-    id: 'flex-hose', en: 'Flexible hose', ar: 'هوز مرن', family: Family.pipework, sizes: _dn,
-    label: (dn) => '$dn · 60 cm · braided stainless',
+    id: 'flex-hose', en: 'Flexible hose', ar: 'هوز مرن', family: Family.pipework, sizes: dnAll,
+    label: (dn) => '${dnLabel(dn)} · 60 cm · braided stainless',
     build: (dn) {
       final r = od(dn) / 2;
       return Mesh([
@@ -537,7 +555,7 @@ final parts = <PartDef>[
   // 28 ── short spool with a pressure gauge on a root valve
   PartDef(
     id: 'gauge-spool', en: 'Pressure gauge spool', ar: 'أنبوب مع ساعة ضغط', family: Family.pipework, sizes: _dn,
-    label: (dn) => '$dn · 40 cm · 0–10 bar gauge',
+    label: (dn) => '${dnLabel(dn)} · 40 cm · 0–10 bar gauge',
     build: (dn) {
       final r = od(dn) / 2;
       return Mesh([
@@ -553,8 +571,8 @@ final parts = <PartDef>[
   ),
   // 29 ── wafer butterfly valve with lever (air, fume and water lines)
   PartDef(
-    id: 'butterfly-valve', en: 'Butterfly valve', ar: 'محبس فراشة', family: Family.pipework, sizes: _dn,
-    label: (dn) => '$dn · wafer · lever',
+    id: 'butterfly-valve', en: 'Butterfly valve', ar: 'محبس فراشة', family: Family.pipework, sizes: dnAll,
+    label: (dn) => '${dnLabel(dn)} · wafer · lever',
     build: (dn) {
       final r = flangeOd(dn) / 2;
       return Mesh([
@@ -569,8 +587,8 @@ final parts = <PartDef>[
   // ======================= more plant equipment (aluminium smelter: utilities, gas treatment, potline, structure) =======================
   // 30 ── Y-strainer: catches scale before a pump or control valve
   PartDef(
-    id: 'y-strainer', en: 'Y-strainer', ar: 'مصفاة Y', family: Family.pipework, sizes: _dn,
-    label: (dn) => '$dn · flanged · stainless screen',
+    id: 'y-strainer', en: 'Y-strainer', ar: 'مصفاة Y', family: Family.pipework, sizes: dnAll,
+    label: (dn) => '${dnLabel(dn)} · flanged · stainless screen',
     build: (dn) {
       final f = valveF(dn) / 2, r = od(dn) / 2;
       final half = flangeDisc(f - 2.0, f, dn, steelDark, bolts: false);
@@ -585,8 +603,8 @@ final parts = <PartDef>[
   ),
   // 31 ── globe valve: for throttling (gate valves are only fully open or shut)
   PartDef(
-    id: 'globe-valve', en: 'Globe valve', ar: 'محبس جلوب', family: Family.pipework, sizes: _dn,
-    label: (dn) => '$dn · flanged · for throttling',
+    id: 'globe-valve', en: 'Globe valve', ar: 'محبس جلوب', family: Family.pipework, sizes: dnAll,
+    label: (dn) => '${dnLabel(dn)} · flanged · for throttling',
     build: (dn) {
       final f = valveF(dn) / 2, r = od(dn) / 2, hgt = valveH(dn) * 0.85, wr = wheelD(dn) / 2;
       final half = flangeDisc(f - 2.0, f, dn, steelDark, bolts: false);
@@ -604,8 +622,8 @@ final parts = <PartDef>[
   ),
   // 32 ── pipe cap: closes a pipe end (welded)
   PartDef(
-    id: 'pipe-cap', en: 'Pipe cap', ar: 'غطا أنبوب', family: Family.pipework, sizes: _dn,
-    label: (dn) => '$dn · welded end cap',
+    id: 'pipe-cap', en: 'Pipe cap', ar: 'غطا أنبوب', family: Family.pipework, sizes: dnAll,
+    label: (dn) => '${dnLabel(dn)} · welded end cap',
     build: (dn) {
       final r = od(dn) / 2;
       return Mesh([
@@ -618,8 +636,8 @@ final parts = <PartDef>[
   ),
   // 33 ── bellows expansion joint: takes up heat growth between two anchors
   PartDef(
-    id: 'expansion-joint', en: 'Expansion joint', ar: 'وصلة تمدد', family: Family.pipework, sizes: _dn,
-    label: (dn) => '$dn · stainless bellows · tie rods',
+    id: 'expansion-joint', en: 'Expansion joint', ar: 'وصلة تمدد', family: Family.pipework, sizes: dnAll,
+    label: (dn) => '${dnLabel(dn)} · stainless bellows · tie rods',
     build: (dn) {
       final r = od(dn) / 2, fr = flangeOd(dn) / 2;
       return Mesh([
@@ -635,7 +653,7 @@ final parts = <PartDef>[
   // 34 ── end-suction centrifugal pump on a base frame (cooling water, process water)
   PartDef(
     id: 'centrifugal-pump', en: 'Centrifugal pump', ar: 'مضخة طاردة', family: Family.pipework, sizes: _dn,
-    label: (dn) => '$dn · 15 kW · on base frame',
+    label: (dn) => '${dnLabel(dn)} · 15 kW · on base frame',
     build: (dn) {
       final steel = tone(galvanised, -0.25);
       return Mesh([
@@ -655,7 +673,7 @@ final parts = <PartDef>[
   // 35 ── compressed-air receiver (vertical, on legs, with safety valve and drain)
   PartDef(
     id: 'air-receiver', en: 'Air receiver', ar: 'خزان هوا مضغوط', family: Family.pipework, sizes: _dn,
-    label: (dn) => '$dn · 2 m³ · 10 bar',
+    label: (dn) => '${dnLabel(dn)} · 2 m³ · 10 bar',
     build: (dn) => Mesh([
       for (final a in [0.0, 2.1, 4.2]) ...box(V3(42 * math.cos(a), 15, 42 * math.sin(a)), const V3(8, 30, 8), steelDark), // legs
       ...tube(const V3(0, 30, 0), const V3(0, 230, 0), 50, receiverGreen, slice: 50, sides: 22),
