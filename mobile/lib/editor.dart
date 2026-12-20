@@ -217,7 +217,7 @@ class _Tools extends StatelessWidget {
             },
             child: AnimatedContainer(
               duration: Duration(milliseconds: 160),
-              padding: EdgeInsets.symmetric(vertical: 7),
+              padding: EdgeInsets.symmetric(vertical: 7, horizontal: 3), // labels never run into each other
               decoration: BoxDecoration(color: on ? bubble : Colors.transparent, borderRadius: BorderRadius.circular(14)),
               child: Column(mainAxisSize: MainAxisSize.min, children: [
                 Icon(i, size: 23, color: on ? ink : muted),

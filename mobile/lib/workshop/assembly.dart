@@ -173,6 +173,26 @@ class Assembly {
 
   void unjoin(Join j) => joins.remove(j);
 
+  /// Joins the just-added part [uid] to the first free joint of [toUid] it fits: its own size first, then its
+  /// other sizes. Returns the joined pair, or null (and the part unchanged) when nothing fits.
+  (End, End)? attach(String uid, String toUid) {
+    final p = parts[uid]!, to = parts[toUid]!;
+    final first = p.size;
+    for (final s in [first, ...p.def.sizes.where((s) => s != first)]) {
+      p.size = s;
+      for (final tp in to.ports) {
+        final t = End(toUid, tp.id);
+        if (!isFree(t)) continue;
+        for (final mp in p.ports) {
+          final m = End(uid, mp.id);
+          if (join(m, t).ok) return (m, t);
+        }
+      }
+    }
+    p.size = first;
+    return null;
+  }
+
   /// Turn a part a quarter turn about its own origin, carrying everything joined to it.
   void rotate(String uid) {
     final pivot = parts[uid]!.pos;
