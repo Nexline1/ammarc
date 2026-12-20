@@ -100,7 +100,7 @@ export function listProjects() {
   return fs.readdirSync(PROJECTS).filter((f) => f.endsWith('.json'))
     .map((f) => readJson<Project | null>(path.join(PROJECTS, f), null))
     .filter((p): p is Project => !!p)
-    .map(({ id, name, folder, updatedAt, versions, current }) => ({ id, name, folder, updatedAt, thumb: versions.find((v) => v.id === current)?.file ?? null }))
+    .map(({ id, name, folder, updatedAt, versions, current }) => ({ id, name, folder, updatedAt, thumb: ((v) => (v && v.note !== 'blank' ? v.file : null))(versions.find((v) => v.id === current)) }))
     .sort((a, b) => b.updatedAt - a.updatedAt);
 }
 export const getProject = (id: string) => (safeId(id) ? readJson<Project | null>(path.join(PROJECTS, `${id}.json`), null) : null);

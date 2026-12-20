@@ -865,11 +865,28 @@ class _WorkshopViewState extends State<WorkshopView> with TickerProviderStateMix
     final sz = size ?? partById(partId).defaultSize;
     final low = partById(partId).build(sz).bounds.$1.y;
     final p = a.add(partId, V3(pos.x, -low, pos.z), size: sz);
-    HapticFeedback.selectionClick();
+    // With a part selected, a tapped part joins straight onto its next free joint: no dragging small rings on a phone.
+    final to = selected;
+    final joined = at == null && to != null && a.parts.containsKey(to) ? a.attach(p.uid, to) : null;
+    if (joined != null) {
+      _flashAt = a.parts[to]!.worldPos(a.parts[to]!.port(joined.$2.port));
+      _flash.forward(from: 0);
+      HapticFeedback.mediumImpact();
+      _say(t('Joined: ${_label(joined.$1)} to ${_label(joined.$2)}. Tap another part to keep going.', 'تم الوصل. اضغط قطعة ثانية تكمل.'));
+    } else {
+      HapticFeedback.selectionClick();
+      // Didn't fit: say why, from the same rules a drag uses, so he knows what to add in between.
+      final free = to == null || !a.parts.containsKey(to) ? null : a.parts[to]!.ports.map((x) => End(to, x.id)).where(a.isFree).firstOrNull;
+      if (at == null && free != null && p.ports.isNotEmpty) {
+        final why = a.check(End(p.uid, p.ports.first.id), free).reason;
+        if (why != null) _say(t('Placed loose. $why', 'انحطت بروحها، ما تركب على القطعة المختارة.'), bad: true);
+      }
+    }
     setState(() => selected = p.uid);
     // Never out of sight: stepped clear of other parts, it may have landed off the table.
     final box = _screenBox([p]);
-    if (box != null && !(Offset.zero & stage).deflate(12).contains(box.center)) _fit();
+    final room = (Offset.zero & stage).deflate(12);
+    if (box != null && room.intersect(box) != box) _fit(); // any of it off screen: show it all
   }
 
   void _turnTo(IsoView v) {
@@ -947,7 +964,7 @@ class _WorkshopViewState extends State<WorkshopView> with TickerProviderStateMix
                     if (guide != null) Positioned(top: 10, left: 12, right: 12, child: _card()),
                     if (pill != null)
                       Positioned(
-                        top: guide != null ? null : 14, bottom: guide != null ? 74 : null, left: 16, right: a.parts.isNotEmpty && guide == null ? 70 : 16, // clear of the zoom pill
+                        bottom: 74, left: 16, right: 16, // just above the toolbar: never over the part or its action bar
                         child: Center(
                           child: Container(
                             padding: EdgeInsets.symmetric(horizontal: 14, vertical: 9),
@@ -1102,7 +1119,7 @@ class _WorkshopViewState extends State<WorkshopView> with TickerProviderStateMix
                   Icon(Icons.menu_book_rounded, size: 18, color: brand.graphite),
                   SizedBox(width: 8),
                   Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
-                    Text(t('BUILDS', 'تركيبات'), style: brand.mono(9, weight: 700).copyWith(letterSpacing: 1.2)),
+                    Text(t('BUILDS', 'تركيبات'), style: brand.mono(11, weight: 700).copyWith(letterSpacing: 1.2)),
                     SizedBox(height: 4),
                     SizedBox(
                       width: 58, height: 4,
@@ -1262,9 +1279,9 @@ class _WorkshopViewState extends State<WorkshopView> with TickerProviderStateMix
             setState(() => libTab = i);
           },
           child: Padding(
-            padding: EdgeInsets.fromLTRB(4, 8, 14, 6),
+            padding: EdgeInsets.fromLTRB(4, 12, 18, 8),
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text(label, style: brand.mono(11, weight: 700, color: libTab == i ? brand.graphite : brand.aluminiumGrey).copyWith(letterSpacing: 1.4)),
+              Text(label, style: brand.mono(12.5, weight: 700, color: libTab == i ? brand.graphite : brand.aluminiumGrey).copyWith(letterSpacing: 1.4)),
               SizedBox(height: 4),
               AnimatedContainer(duration: Duration(milliseconds: 200), height: 2, width: libTab == i ? 28 : 0, color: brand.copper),
             ]),
@@ -1509,9 +1526,9 @@ class _WorkshopViewState extends State<WorkshopView> with TickerProviderStateMix
             setState(() => inspTab = i);
           },
           child: Padding(
-            padding: EdgeInsets.fromLTRB(0, 6, 16, 6),
+            padding: EdgeInsets.fromLTRB(0, 12, 18, 8),
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text(label, style: brand.mono(10.5, weight: 700, color: inspTab == i ? brand.graphite : brand.aluminiumGrey).copyWith(letterSpacing: 1.3)),
+              Text(label, style: brand.mono(12.5, weight: 700, color: inspTab == i ? brand.graphite : brand.aluminiumGrey).copyWith(letterSpacing: 1.3)),
               SizedBox(height: 4),
               AnimatedContainer(duration: Duration(milliseconds: 200), height: 2, width: inspTab == i ? 24 : 0, color: brand.copper),
             ]),
