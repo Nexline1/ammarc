@@ -398,6 +398,13 @@ if (store.backedUp) {
 }
 else if (process.env.RENDER) console.error('No SUPABASE_URL / SUPABASE_SERVICE_KEY: pictures and projects are lost on every restart.');
 
+// Render's free plan sleeps after 15 idle minutes and shows its own "waking up" page for ~1 minute.
+// GitHub's scheduled ping runs hours late, so the server pings its own public address every 10 minutes:
+// that counts as a visit and it never sleeps (one service 24/7 fits Render's 750 free hours a month).
+if (process.env.RENDER_EXTERNAL_URL) {
+  setInterval(() => fetch(`${process.env.RENDER_EXTERNAL_URL}/api/status`).catch(() => {}), 10 * 60 * 1000);
+}
+
 app.listen(PORT, HOST, () => {
   console.log(`${BRAND.name} on http://localhost:${PORT}${MOCK ? '  (demo mode: no API keys)' : ''}`);
   if (HOST === '127.0.0.1') console.log('  Real API keys and no APP_PASSWORD: only this computer can open it. Set APP_PASSWORD to use it from a phone.');
