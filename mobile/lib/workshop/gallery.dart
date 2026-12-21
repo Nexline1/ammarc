@@ -106,6 +106,7 @@ class PartPainter extends CustomPainter {
     final b = mesh.projectedBounds(cam);
     final k = math.min(size.width / b.width, size.height / b.height) * 0.86;
     final origin = Offset(size.width / 2, size.height / 2) - b.center * k;
+    canvas.clipRect(Offset.zero & size); // the shadow stays inside its tile
     mesh.paint(canvas, cam, origin: origin, scale: k);
     for (final p in ports) {
       final c = origin + cam.project(p.pos) * k;

@@ -301,10 +301,7 @@ class _WorkshopViewState extends State<WorkshopView> with TickerProviderStateMix
   Mesh meshOf(Placed p) => _meshes.putIfAbsent('${p.partId}|${p.size}|${p.turns}', () {
         final m = p.def.build(p.size);
         if (p.turns == 0) return m;
-        return Mesh([
-          for (final f in m.faces)
-            Face([for (final q in f.pts) q.turn(p.turns)], f.color, normal: f.normal.turn(p.turns), opacity: f.opacity, edge: f.edge, twoSided: f.twoSided, lines: [for (final (x, y) in f.lines) (x.turn(p.turns), y.turn(p.turns))])
-        ]);
+        return Mesh([for (final f in m.faces) f.map((q) => q.turn(p.turns))]);
       });
 
   V3 _shown(Placed p) {
@@ -446,7 +443,7 @@ class _WorkshopViewState extends State<WorkshopView> with TickerProviderStateMix
 
   /// The front-most part under [local], tested against its drawn faces.
   String? partAt(Offset local) {
-    final order = a.parts.values.toList()..sort((x, y) => _depth(y).compareTo(_depth(x))); // nearest first
+    final order = _farToNear().reversed; // nearest first
     for (final p in order) {
       final origin = toScreen(_shown(p));
       for (final f in meshOf(p).faces) {
@@ -480,9 +477,20 @@ class _WorkshopViewState extends State<WorkshopView> with TickerProviderStateMix
     return (p - (a + ab * t)).distance;
   }
 
-  double _depth(Placed p) {
-    final (lo, hi) = meshOf(p).bounds;
-    return cam.depth(_shown(p) + (lo + hi) * 0.5);
+  /// The parts far to near, exactly where a plane separates them (a joint is one).
+  List<Placed> _farToNear() {
+    final ps = a.parts.values.toList(), at = {for (var i = 0; i < ps.length; i++) ps[i].uid: i};
+    return [
+      for (final i in drawOrder([
+        for (final p in ps)
+          () {
+            final (lo, hi) = meshOf(p).bounds;
+            final o = _shown(p);
+            return (o + lo, o + hi);
+          }()
+      ], cam, joints: {for (final j in a.joins) (at[j.a.uid]!, at[j.b.uid]!): a.parts[j.a.uid]!.worldFacing(a.parts[j.a.uid]!.port(j.a.port))}))
+        ps[i]
+    ];
   }
 
   /// The nearest free port pair (mover's group → any other part) within 40 px on screen.
@@ -1633,42 +1641,41 @@ class _PaperPainter extends CustomPainter {
     final r = Offset.zero & size;
     canvas.drawRect(r, Paint()
       ..shader = RadialGradient(center: Alignment(0, -0.15), radius: 0.95, colors: [brand.paperRaised, brand.warmPaper, brand.paperDeep], stops: [0, 0.6, 1]).createShader(r));
-    // Drafting paper (the reference look): a fine 12 px grid, a stronger line every 5 squares, a ruled frame,
-    // and a small title block with the view and what one big square measures.
-    final minor = Paint()
-      ..color = brand.gridMinor
-      ..strokeWidth = 0.7;
-    final major = Paint()
-      ..color = brand.gridMajor
-      ..strokeWidth = 1.1;
-    for (var x = 0.0, i = 0; x < size.width; x += 12, i++) {
-      canvas.drawLine(Offset(x, 0), Offset(x, size.height), i % 5 == 0 ? major : minor);
-    }
-    for (var y = 0.0, i = 0; y < size.height; y += 12, i++) {
-      canvas.drawLine(Offset(0, y), Offset(size.width, y), i % 5 == 0 ? major : minor);
-    }
-    const inset = 10.0;
-    final frame = Rect.fromLTRB(inset, inset, size.width - inset, size.height - inset);
-    final ink = Paint()
-      ..color = brand.gridFrame
+    // One quiet frame round the sheet. The only grid is the floor's, because that one measures something.
+    canvas.drawRRect(RRect.fromRectAndRadius(r.deflate(10), Radius.circular(6)), Paint()
+      ..color = brand.gridFrame.withValues(alpha: 0.55)
       ..style = PaintingStyle.stroke
-      ..strokeWidth = 1.2;
-    canvas.drawRRect(RRect.fromRectAndRadius(frame, Radius.circular(6)), ink);
-    for (var x = inset + 12, i = 1; x < frame.right - 6; x += 12, i++) {
-      final l = i % 5 == 0 ? 7.0 : 3.5;
-      canvas.drawLine(Offset(x, frame.top), Offset(x, frame.top + l), ink);
-      canvas.drawLine(Offset(x, frame.bottom), Offset(x, frame.bottom - l), ink);
-    }
-    for (var y = inset + 12, i = 1; y < frame.bottom - 6; y += 12, i++) {
-      final l = i % 5 == 0 ? 7.0 : 3.5;
-      canvas.drawLine(Offset(frame.left, y), Offset(frame.left + l, y), ink);
-      canvas.drawLine(Offset(frame.right, y), Offset(frame.right - l, y), ink);
-    }
+      ..strokeWidth = 1);
   }
 
   @override
   bool shouldRepaint(_PaperPainter old) => old.dark != dark;
 }
+
+/// The concrete's grain: soft patches and fine specks on white, made once, tiled every [_grainCm].
+const _grainPx = 256.0, _grainCm = 220.0;
+final ui.ImageShader _grain = () {
+  final rec = ui.PictureRecorder(), rnd = math.Random(7);
+  final c = Canvas(rec)..drawColor(Color(0xFFFFFFFF), BlendMode.src);
+  void spot(double r, Color col, double blur) {
+    final x = rnd.nextDouble() * _grainPx, y = rnd.nextDouble() * _grainPx;
+    final p = Paint()..color = col;
+    if (blur > 0) p.maskFilter = MaskFilter.blur(BlurStyle.normal, blur);
+    for (final dx in [-_grainPx, 0.0, _grainPx]) {
+      for (final dy in [-_grainPx, 0.0, _grainPx]) {
+        c.drawCircle(Offset(x + dx, y + dy), r, p); // wrapped, so the tiles meet without a seam
+      }
+    }
+  }
+
+  for (var i = 0; i < 14; i++) {
+    spot(18 + rnd.nextDouble() * 26, Color(0x06000000), 16);
+  }
+  for (var i = 0; i < 700; i++) {
+    spot(0.4 + rnd.nextDouble() * 0.7, Color(i.isEven ? 0x1A000000 : 0x0E000000), 0);
+  }
+  return ui.ImageShader(rec.endRecording().toImageSync(_grainPx.toInt(), _grainPx.toInt()), TileMode.repeated, TileMode.repeated, Matrix4.identity().storage, filterQuality: FilterQuality.medium);
+}();
 
 class _StagePainter extends CustomPainter {
   _StagePainter(this.s) : super(repaint: s._tick);
@@ -1683,18 +1690,25 @@ class _StagePainter extends CustomPainter {
     final view = s.pitch == math.pi / 2 ? (s.ar ? 'من فوق' : 'TOP') : (s.ar ? s.nearestView.labelAr : s.nearestView.label.toUpperCase());
     final gridCm = (60 / s.scale).round();
     final tp = TextPainter(
-      text: TextSpan(text: '$view   ▢ = $gridCm cm', style: brand.mono(10, weight: 600, color: Color(0xFF8A8172)).copyWith(letterSpacing: 1)),
+      text: TextSpan(text: s.ar ? '$view · المربع $gridCm سم' : '$view · GRID $gridCm CM', style: brand.mono(10, weight: 600, color: Color(0xFF8A8172)).copyWith(letterSpacing: 1)),
       textDirection: s.ar ? TextDirection.rtl : TextDirection.ltr,
     )..layout();
     if (s.a.parts.isNotEmpty) tp.paint(canvas, Offset(frame.left + 14, frame.top + 12)); // an empty table shows the welcome instead
 
     final cam = s.cam;
-    // Per part, far to near (then per face inside each part, in Mesh.paint).
-    final order = s.a.parts.values.toList()..sort((x, y) => s._depth(x).compareTo(s._depth(y)));
-    for (final p in order) {
+    s._shadowsUnder(canvas, (p) => s.toScreen(s._shown(p)), s.scale, Mesh.shadowOpacity);
+    final drawn = <String>{};
+    for (final p in s._farToNear()) {
       final origin = s.toScreen(s._shown(p));
       final m = s.meshOf(p);
       m.paintCached(canvas, cam, origin: origin, scale: s.scale, drop: ((s._shown(p).y + m.bounds.$1.y) - floorY).clamp(0.0, 400.0).roundToDouble());
+      // A weld goes on with the nearer of its two parts, so anything in front of the joint covers it.
+      drawn.add(p.uid);
+      for (final j in s.a.joins) {
+        if ((j.a.uid != p.uid && j.b.uid != p.uid) || !drawn.contains(j.a.uid) || !drawn.contains(j.b.uid)) continue;
+        final q = s.a.parts[j.a.uid]!, port = q.port(j.a.port);
+        if (port.type == PortType.pipeEnd) _weld(canvas, cam, s._shown(q) + port.pos.turn(q.turns), q.worldFacing(port), od(port.size) / 2 + 0.35);
+      }
       if (p.uid == s.selected) {
         final b = s.meshOf(p).projectedBounds(cam);
         final r = Rect.fromLTRB(origin.dx + b.left * s.scale, origin.dy + b.top * s.scale, origin.dx + b.right * s.scale, origin.dy + b.bottom * s.scale).inflate(8);
@@ -1714,9 +1728,7 @@ class _StagePainter extends CustomPainter {
         final e = End(p.uid, port.id);
         final at = s.toScreen(s._shown(p) + port.pos.turn(p.turns));
         if (!s.a.isFree(e)) {
-          if (port.type == PortType.pipeEnd) {
-            _weld(canvas, cam, s._shown(p) + port.pos.turn(p.turns), p.worldFacing(port), od(port.size) / 2 + 0.35);
-          } else if (focus.contains(p.uid)) {
+          if (port.type != PortType.pipeEnd && focus.contains(p.uid)) {
             canvas.drawCircle(at, 3.5, Paint()..color = _ink); // other joins: a small mark, only on what he is handling
           }
           continue;
@@ -1828,13 +1840,29 @@ class _StagePainter extends CustomPainter {
     final n = (half / step).ceil();
     final r = n * step;
     V3 at(double x, double z) => V3(cx + x, floorY, cz + z);
-    final corners = [for (final c in [(-r, -r), (r, -r), (r, r), (-r, r)]) s.toScreen(at(c.$1, c.$2))];
-    final centre = s.toScreen(at(0, 0));
-    // Fade out well inside the floor's edges, so it melts into the paper with no visible border.
-    final reach = corners.map((c) => (c - centre).distance).reduce(math.max) * 0.62;
-    final floorTone = brand.darkMode ? Color(0xFF2B3037) : Color(0xFFE6DCC6); // night: slate, so dark steel reads
-    canvas.drawPath(Path()..addPolygon(corners, true), Paint()
-      ..shader = ui.Gradient.radial(centre, reach, [floorTone, floorTone.withValues(alpha: 0)], [0.35, 1]));
+    // Concrete, lit from above: a disc of rings that melts into the paper, with a tiled grain that stays put on the
+    // floor when he pans, zooms and turns.
+    final tone = brand.darkMode ? Color(0xFF3A4048) : Color(0xFFDCD5C5);
+    final xy = <Offset>[], uv = <Offset>[], col = <Color>[];
+    const rings = [(0.0, 1.0), (0.45, 0.95), (0.75, 0.45), (1.0, 0.0)];
+    void corner(int ring, int k) {
+      final (d, alpha) = rings[ring];
+      final x = r * d * math.cos(k * math.pi / 18), z = r * d * math.sin(k * math.pi / 18);
+      xy.add(s.toScreen(at(x, z)));
+      uv.add(Offset(cx + x, cz + z) * (_grainPx / _grainCm));
+      col.add(tone.withValues(alpha: alpha));
+    }
+
+    for (var ring = 0; ring < 3; ring++) {
+      for (var k = 0; k < 36; k++) {
+        for (final (a, b) in [(0, 0), (1, 0), (1, 1), (0, 0), (1, 1), (0, 1)]) {
+          corner(ring + a, k + b);
+        }
+      }
+    }
+    final v = ui.Vertices(VertexMode.triangles, xy, textureCoordinates: uv, colors: col);
+    canvas.drawVertices(v, BlendMode.modulate, Paint()..shader = _grain);
+    v.dispose();
     final line = Paint()..strokeWidth = 1;
     final ink = brand.darkMode ? Color(0xFFF1EBDD) : Color(0xFF6B5E48);
     for (var i = -n; i <= n; i++) {
@@ -1847,7 +1875,7 @@ class _StagePainter extends CustomPainter {
         final t0 = -r + j * r / 3, t1 = t0 + r / 3;
         final fj = 1 - math.max(t0.abs(), t1.abs()) / r * 0.999;
         if (fj <= 0.01) continue;
-        final p = line..color = ink.withValues(alpha: (strong ? 0.20 : 0.10) * fade * math.sqrt(fj));
+        final p = line..color = ink.withValues(alpha: (strong ? 0.17 : 0.07) * fade * math.sqrt(fj));
         canvas.drawLine(s.toScreen(at(k, t0)), s.toScreen(at(k, t1)), p);
         canvas.drawLine(s.toScreen(at(t0, k)), s.toScreen(at(t1, k)), p);
       }
@@ -2094,6 +2122,18 @@ extension on _WorkshopViewState {
   }
 
   /// The whole assembly as drawn now (exploded or not), on transparent; also its size in cm.
+  /// Every part's shadow, merged in one layer so two that overlap don't turn twice as dark.
+  void _shadowsUnder(Canvas canvas, Offset Function(Placed) at, double k, double opacity) {
+    if (a.parts.isEmpty) return;
+    final floorY = a.parts.values.map((p) => _shown(p).y + meshOf(p).bounds.$1.y).reduce(math.min);
+    canvas.saveLayer(null, Paint()..color = Color.fromRGBO(0, 0, 0, opacity));
+    for (final p in a.parts.values) {
+      final m = meshOf(p);
+      m.paintShadow(canvas, cam, origin: at(p), scale: k, drop: (_shown(p).y + m.bounds.$1.y - floorY).clamp(0.0, 400.0).roundToDouble());
+    }
+    canvas.restore();
+  }
+
   Future<(Uint8List, Rect)> _renderPng({bool paper = false}) async {
     final cam = this.cam;
     Rect? box;
@@ -2112,9 +2152,10 @@ extension on _WorkshopViewState {
       c.drawColor(const Color(0xFFF4EEDF), BlendMode.src); // always light paper: this picture goes to the AI
       c.translate(m.toDouble(), m.toDouble());
     }
-    final order = a.parts.values.toList()..sort((x, y) => _depth(x).compareTo(_depth(y)));
-    for (final p in order) {
-      meshOf(p).paint(c, cam, origin: (cam.project(_shown(p)) - r.topLeft) * k, scale: k, shadow: paper); // on his photo the AI casts the real shadow; a drawn one would be cut at the edges
+    Offset at(Placed p) => (cam.project(_shown(p)) - r.topLeft) * k;
+    if (paper) _shadowsUnder(c, at, k, 0.5);
+    for (final p in _farToNear()) {
+      meshOf(p).paint(c, cam, origin: at(p), scale: k, shadow: false); // on his photo the AI casts the real shadow; a drawn one would be cut at the edges
     }
     if (_explode.value > 0.02) drawJointLines(c, a, _shown, (v) => (cam.project(v) - r.topLeft) * k);
     final img = await rec.endRecording().toImage(w, h);
