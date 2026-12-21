@@ -183,6 +183,20 @@ export const WORKSHOP_PARTS = ['pipe-straight', 'pipe-elbow-90', 'flange-pair', 
   'check-valve', 'ball-valve', 'butterfly-valve', 'globe-valve', 'y-strainer', 'pipe-tee', 'pipe-reducer', 'pipe-support', 'expansion-joint',
   'centrifugal-pump', 'air-receiver', 'fire-hydrant', 'safety-shower', 'duct-damper', 'duct-fan', 'bag-filter', 'exhaust-stack',
   'steel-column', 'steel-beam', 'angle-bracket', 'flat-bar', 'concrete-trench', 'hinged-cover', 'crucible', 'anode-assembly', 'jib-crane'] as const;
+/// Everything on the Workshop's shelf, for a model read from a sketch.
+export const SKETCH_PARTS = [...WORKSHOP_PARTS,
+  'control-valve', 'motor-valve', 'relief-valve', 'flow-meter', 'pressure-transmitter', 'temperature-probe', 'sight-glass', 'spectacle-blind',
+  'pipe-cross', 'pipe-wall-bracket', 'pipe-hanger', 'steam-trap', 'filter-vessel', 'hose-reel', 'water-tap', 'vertical-pump',
+  'gear-pump', 'dosing-pump', 'sump-pump', 'air-compressor', 'blower', 'centrifugal-fan', 'heat-exchanger', 'plate-exchanger',
+  'cooling-tower', 'vertical-tank', 'horizontal-tank', 'mixing-tank', 'ibc-tank', 'hopper', 'silo', 'belt-conveyor',
+  'conveyor-drive', 'screw-conveyor', 'bucket-elevator', 'electric-motor', 'gearbox', 'generator', 'drum', 'cable-tray',
+  'cable-tray-bend', 'cable-tray-support', 'control-panel', 'mcc-panel', 'junction-box', 'push-button-station', 'transformer', 'light-pole',
+  'light-fitting', 'camera-pole', 'beacon', 'caged-ladder', 'work-platform', 'crossover', 'scaffold', 'roof-truss',
+  'cross-brace', 'steel-channel', 'square-tube', 'concrete-plinth', 'concrete-column', 'wall-plain', 'wall-door', 'wall-window',
+  'roller-door', 'roof-sheet', 'site-cabin', 'fence', 'guard-barrier', 'bollard', 'concrete-barrier', 'bund',
+  'fire-extinguisher', 'safety-sign', 'traffic-cone', 'pallet', 'waste-skip', 'person', 'overhead-crane', 'gantry',
+  'scissor-lift', 'forklift',
+] as const;
 export const RecogniseRequest = z.object({ image: DataUrl, lang: Lang });
 export const Recognised = z.object({
   parts: z.array(z.object({
@@ -265,7 +279,7 @@ export const Model3D = z.object({
   })).max(24),
   roof: z.enum(['none', 'gable']),
   pipes: z.array(z.object({ dn: z.enum(['DN25', 'DN50', 'DN80', 'DN100', 'DN150', 'DN200']), points: z.array(At).min(2).max(10) })).max(10),
-  parts: z.array(z.object({ id: z.enum(WORKSHOP_PARTS), at: At, turns: z.number().int().min(0).max(3) })).max(20),
+  parts: z.array(z.object({ id: z.enum(SKETCH_PARTS), at: At, turns: z.number().int().min(0).max(3) })).max(20),
 });
 export type Model3D = z.infer<typeof Model3D>;
 export const SketchRequest = z.object({

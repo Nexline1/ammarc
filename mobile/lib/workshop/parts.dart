@@ -7,6 +7,8 @@ import 'package:flutter/painting.dart';
 import 'drawn.dart' show drawnPart;
 import 'iso.dart';
 
+part 'more_parts.dart';
+
 // ---------- materials (plan §3) ----------
 const galvanised = Color(0xFF9AA3AD);
 const aluminium = Color(0xFFC9D0D8);
@@ -31,18 +33,19 @@ const castIron = Color(0xFF4A4D52);
 const alu = Color(0xFFD5DADF); // bright aluminium rod
 
 // ---------- ports (plan §2) ----------
-enum PortType { pipeEnd, flangeFace, ductOpening, doorFrame, deckEdge, railPost, ladderTop, beamFlange, hook, boltPlate }
+enum PortType { pipeEnd, flangeFace, ductOpening, doorFrame, deckEdge, railPost, ladderTop, beamFlange, hook, boltPlate, section }
 
-enum Family { pipework, ductwork, platform, lifting, structure }
+enum Family { pipework, ductwork, platform, lifting, structure, equipment, electric, building }
 
 extension PortTypeInfo on PortType {
-  String get label => const ['pipe end', 'flange face', 'duct opening', 'door frame', 'deck edge', 'rail joint', 'ladder top', 'beam end', 'hook', 'bolted plate'][index];
+  String get label => const ['pipe end', 'flange face', 'duct opening', 'door frame', 'deck edge', 'rail joint', 'ladder top', 'beam end', 'hook', 'bolted plate', 'section joint'][index];
   Family get family => switch (this) {
         PortType.pipeEnd || PortType.flangeFace => Family.pipework,
         PortType.ductOpening || PortType.doorFrame => Family.ductwork,
         PortType.deckEdge || PortType.railPost || PortType.ladderTop => Family.platform,
         PortType.beamFlange || PortType.hook => Family.lifting,
         PortType.boltPlate => Family.structure,
+        PortType.section => Family.building, // lengths of the same thing: cable tray, conveyor, wall, fence
       };
 }
 
@@ -56,13 +59,15 @@ class Port {
 }
 
 class PartDef {
-  const PartDef({required this.id, required this.en, required this.ar, required this.family, required this.sizes, required this.label, required this.build, required this.ports, this.first});
+  const PartDef({required this.id, required this.en, required this.ar, required this.family, required this.sizes, required this.label, required this.build, required this.ports, this.first, this.words, this.tags = ''});
   final String id, en, ar;
   final Family family;
   final List<String> sizes; // the sizes he can pick; the first is the default... see [defaultSize]
   final String Function(String size) label; // "DN100 · 200 cm"
   final Mesh Function(String size) build;
   final List<Port> Function(String size) ports;
+  final String? words; // what it looks like, for the picture
+  final String tags; // other names he might search for
   final String? first; // his own parts: the size seen in the photo
   String get defaultSize => first ?? (sizes.contains('DN100') ? 'DN100' : sizes.first);
 }
@@ -973,6 +978,7 @@ final parts = <PartDef>[
     ]),
     ports: (_) => [const Port('eye', PortType.hook, '1t', V3(300, 392, 0), _ny)],
   ),
+  ..._moreParts,
 ];
 
 final partsById = {for (final p in parts) p.id: p, 'drawn': drawnPart};
@@ -983,3 +989,15 @@ PartDef partById(String id) => partsById[id] ?? PartDef(
 
 /// Ports drawn as rings for checking and for snapping: colour by state.
 const portIdle = Color(0xFF16191D), portOk = Color(0xFF1FA85A), portBad = Color(0xFFD63B2F);
+
+/// The parts whose name (either language) or other names contain every word he typed; names that start with it come first.
+List<PartDef> findParts(String q, List<PartDef> all) {
+  String plain(String s) => s.toLowerCase().replaceAll(RegExp('[أإآ]'), 'ا').replaceAll('ة', 'ه').replaceAll('ى', 'ي').replaceAll(RegExp('[\u064B-\u0652]'), '');
+  final words = plain(q).trim().split(RegExp(r'\s+'));
+  // "valves" finds "valve"; "الخزان" finds "خزان".
+  bool has(String text, String w) => text.contains(w) || (w.length > 3 && w.endsWith('s') && text.contains(w.substring(0, w.length - 1))) || (w.length > 4 && w.startsWith('ال') && text.contains(w.substring(2)));
+  final hits = [for (final p in all) if (words.every((w) => has(plain('${p.en} ${p.ar} ${p.tags} ${p.id}'), w))) p];
+  int rank(PartDef p) => plain(p.en).startsWith(words.first) || plain(p.ar).startsWith(words.first) ? 0 : has(plain('${p.en} ${p.ar}'), words.first) ? 1 : 2;
+  final order = {for (final (i, p) in hits.indexed) p: rank(p) * 1000 + i};
+  return hits..sort((a, b) => order[a]!.compareTo(order[b]!));
+}

@@ -123,6 +123,7 @@ const reasonH = "Two ladders can't hook onto each other. Hook the ladder onto a 
 const reasonJ = 'A hook hangs from the trolley under the beam, not from the end of the beam.';
 const reasonK = 'Hang the hoist by its top hook from the trolley, and lift the load with its bottom hook. A load never hangs straight from the trolley.';
 const reasonP = "These belong to different kinds of equipment. A pipe, a duct, a platform, steelwork and a hoist don't connect to each other.";
+const reasonT = 'Only lengths of the same thing join here: tray to tray, belt to belt, wall to wall.';
 const reasonS = 'A hinged cover sits on the edge of a trench, and a trench edge only takes a cover.';
 
 class Assembly {
@@ -199,6 +200,7 @@ class Assembly {
     final rule = _pairRule(pa, a, pb, b);
     if (rule != null) return Verdict.no(rule);
     if (_sizeMatters(a.type) && a.size != b.size) {
+      if (a.type == PortType.section) return const Verdict.no(reasonT);
       return Verdict.no("${b.size} ${_noun(pb.partId)} won't meet ${a.size} ${_noun(pa.partId)}: different sizes. Put a Reducer between them.");
     }
     if (!isFree(mover) || !isFree(target)) return const Verdict.no(reasonTaken);
@@ -334,7 +336,7 @@ bool _same(V3 a, V3 b) => (a - b).length < 1e-6;
 bool _isPostBase(Placed p, Port port) => p.partId == 'handrail-post' && port.id == 'base';
 
 bool _sizeMatters(PortType t) => switch (t) {
-      PortType.pipeEnd || PortType.flangeFace || PortType.ductOpening || PortType.doorFrame || PortType.railPost || PortType.beamFlange => true,
+      PortType.pipeEnd || PortType.flangeFace || PortType.ductOpening || PortType.doorFrame || PortType.railPost || PortType.beamFlange || PortType.section => true,
       _ => false,
     };
 
@@ -375,7 +377,7 @@ String? _pairRule(Placed pa, Port a, Placed pb, Port b) {
         String k(Placed p, Port port) => '${p.partId}.${port.id}';
         final s = {k(pa, a), k(pb, b)};
         // What a hoist hangs from, and the loads it (or a sling under it) can lift.
-        final carrier = s.contains('beam-trolley.eye') || s.contains('jib-crane.eye');
+        final carrier = s.contains('beam-trolley.eye') || s.contains('jib-crane.eye') || s.contains('overhead-crane.eye') || s.contains('gantry.eye');
         final load = s.any((x) => x.startsWith('steel-tank.lug')) || s.contains('crucible.bail') || s.contains('anode-assembly.top');
         final ok = (s.contains('chain-hoist.top') && carrier) ||
             (s.contains('chain-hoist.load') && (load || s.contains('wire-sling.top'))) ||
@@ -388,6 +390,8 @@ String? _pairRule(Placed pa, Port a, Placed pb, Port b) {
       final isEdge = a.size == 'trench' || b.size == 'trench';
       if (isEdge) return trench.length == 2 && a.size == b.size ? null : reasonS;
       return null;
+    case Family.equipment || Family.electric || Family.building:
+      return null; // sections of the same thing: the size check has already matched them
   }
 }
 
@@ -447,6 +451,8 @@ const partMaterial = {
   'jib-crane': 'safety-yellow pillar jib crane on a concrete pad with a trolley on the arm',
 };
 
+String materialOf(PartDef d) => d.words ?? partMaterial[d.id] ?? 'steel';
+
 String _how(PortType a, PortType b) {
   final t = {a, b};
   if (t.length == 1 && a == PortType.pipeEnd) return 'welded';
@@ -503,7 +509,7 @@ extension Describe on Assembly {
     final lines = <String>['Parts:'];
     for (final p in this.parts.values) {
       final spec = [if (p.mat != null) p.mat!, if (p.sch != null) p.sch!].join(', ');
-      lines.add('- ${names[p.uid]}: ${p.def.label(p.size)}, ${p.partId == 'drawn' ? Drawn.of(p.size).words : partMaterial[p.partId] ?? 'steel'}${spec.isEmpty ? '' : ' (specified: $spec)'}');
+      lines.add('- ${names[p.uid]}: ${p.def.label(p.size)}, ${p.partId == 'drawn' ? Drawn.of(p.size).words : materialOf(p.def)}${spec.isEmpty ? '' : ' (specified: $spec)'}');
     }
     if (this.joins.isNotEmpty) lines.add('Joins:');
     for (final j in this.joins) {

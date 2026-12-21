@@ -120,6 +120,8 @@ class _WorkshopViewState extends State<WorkshopView> with TickerProviderStateMix
   bool _wide = false; // landscape phone or desktop: the tray is a rail at the side
   bool looking = false; // Recognise is reading his photo
   int libTab = 0, inspTab = 0; // bottom strip: parts | builds; inspector: overview | specs | ports
+  final find = TextEditingController(); // the shelf's search box
+  bool finding = false;
   Family? shelf; // which kind of equipment the parts strip shows (null = all)
   Map<String, V3> _explodeOff = {};
   late final AnimationController _settle = AnimationController(vsync: this)..addListener(_onSettle);
@@ -1776,7 +1778,20 @@ class _WorkshopViewState extends State<WorkshopView> with TickerProviderStateMix
           SizedBox(height: 4),
           SizedBox(
             height: 38,
-            child: ListView(scrollDirection: Axis.horizontal, padding: EdgeInsets.symmetric(horizontal: 12), children: [
+            child: finding ? _findBox() : ListView(scrollDirection: Axis.horizontal, padding: EdgeInsets.symmetric(horizontal: 12), children: [
+              Padding(
+                padding: EdgeInsetsDirectional.only(end: 6),
+                child: ActionChip(
+                  avatar: Icon(Icons.search_rounded, size: 17, color: brand.copper),
+                  label: Text(t('Find', 'دوّر')),
+                  onPressed: () => setState(() => finding = true),
+                  visualDensity: VisualDensity.compact,
+                  labelStyle: brand.ui(12, weight: 600, color: brand.graphite),
+                  backgroundColor: brand.paperRaised,
+                  side: BorderSide(color: brand.paperLine),
+                  shape: StadiumBorder(),
+                ),
+              ),
               for (final (f, en, ar) in <(Family?, String, String)>[
                 (null, 'All', 'الكل'),
                 (Family.pipework, 'Pipes & valves', 'أنابيب ومحابس'),
@@ -1784,6 +1799,9 @@ class _WorkshopViewState extends State<WorkshopView> with TickerProviderStateMix
                 (Family.platform, 'Platforms', 'منصات'),
                 (Family.structure, 'Steelwork', 'حديد إنشائي'),
                 (Family.lifting, 'Lifting', 'رفع'),
+                (Family.equipment, 'Machines', 'مكاين'),
+                (Family.electric, 'Electrical', 'كهرباء'),
+                (Family.building, 'Building & site', 'مبنى وموقع'),
               ])
                 Padding(
                   padding: EdgeInsetsDirectional.only(end: 6),
@@ -1830,13 +1848,53 @@ class _WorkshopViewState extends State<WorkshopView> with TickerProviderStateMix
         ),
       ]);
 
+  Widget _findBox() => Padding(
+        padding: EdgeInsets.symmetric(horizontal: 12),
+        child: TextField(
+          controller: find,
+          autofocus: true,
+          textInputAction: TextInputAction.search,
+          onChanged: (_) {
+            setState(() {});
+            if (_strip.hasClients) _strip.jumpTo(0);
+          },
+          style: brand.ui(14.5, color: brand.graphite),
+          decoration: InputDecoration(
+            hintText: t('Pump, valve, crane…', 'مضخة، محبس، كرين…'),
+            isDense: true,
+            filled: true,
+            fillColor: brand.paperRaised,
+            contentPadding: EdgeInsets.symmetric(vertical: 8),
+            prefixIcon: Icon(Icons.search_rounded, size: 19, color: brand.copper),
+            suffixIcon: IconButton(
+              padding: EdgeInsets.zero,
+              tooltip: t('Close search', 'سكّر البحث'),
+              icon: Icon(Icons.close_rounded, size: 18, color: brand.graphiteSoft),
+              onPressed: () => setState(() {
+                find.clear();
+                finding = false;
+              }),
+            ),
+            border: OutlineInputBorder(borderRadius: BorderRadius.circular(20), borderSide: BorderSide(color: brand.paperLine)),
+            enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(20), borderSide: BorderSide(color: brand.paperLine)),
+            focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(20), borderSide: BorderSide(color: brand.copper, width: 1.5)),
+          ),
+        ),
+      );
+
+  /// What the shelf shows: his search if he is searching, else the chosen kind.
+  List<PartDef> get _onShelf => finding && find.text.trim().isNotEmpty
+      ? findParts(find.text, [...myParts, ...parts])
+      : [for (final p in [...myParts, ...parts]) if (finding || shelf == null || p.family == shelf) p];
+
   List<Widget> _shelfItems(int tab) => tab == 0
                 ? [
-                    if (guide == null) _drawTile(),
-                    if (guide == null) _myPartTile(),
+                    if (guide == null && !finding) _drawTile(),
+                    // A part we don't have: he describes it, and it is built.
+                    if (guide == null && (!finding || _onShelf.isEmpty)) _myPartTile(),
                     // In a guided build each tile carries the size that step needs (a DN50 stand, a cover held open).
                     for (final (p, sz) in guide == null
-                        ? [for (final d in [...myParts, ...parts].where((p) => shelf == null || p.family == shelf)) (d, null)]
+                        ? [for (final d in _onShelf) (d, null)]
                         : [for (final (id, s) in guide!.parts) (partById(id), s)])
                       Draggable<String>(
                         data: p.id,
@@ -1998,7 +2056,7 @@ class _WorkshopViewState extends State<WorkshopView> with TickerProviderStateMix
     final joined = p.ports.where((x) => !a.isFree(End(p.uid, x.id))).length;
     final body = switch (inspTab) {
       0 when p.partId == 'drawn' && p.ports.isEmpty => Text(t('You drew this. Pull its copper handles, or set exact sizes under Specs.', 'هذا من رسمك. اسحب مقابضه النحاسية، أو حط المقاس بالضبط من «المقاسات».'), textDirection: ar ? TextDirection.rtl : null, style: brand.ui(13.5, color: brand.graphiteSoft, height: 1.45)),
-      0 => Text('${ar ? '' : '${_cap(partMaterial[p.partId] ?? 'steel')}. '}${t('$joined of ${p.ports.length} joints connected.', '$joined من ${p.ports.length} وصلات مركبة.')}${_runText(p)}', textDirection: ar ? TextDirection.rtl : null, style: brand.ui(13.5, color: brand.graphiteSoft, height: 1.45)),
+      0 => Text('${ar ? '' : '${_cap(materialOf(p.def))}. '}${t('$joined of ${p.ports.length} joints connected.', '$joined من ${p.ports.length} وصلات مركبة.')}${_runText(p)}', textDirection: ar ? TextDirection.rtl : null, style: brand.ui(13.5, color: brand.graphiteSoft, height: 1.45)),
       1 => ConstrainedBox(constraints: BoxConstraints(maxHeight: 230), child: SingleChildScrollView(child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
           if (p.partId != 'drawn') Text(p.def.label(p.size), style: brand.mono(13, weight: 600)),
           if (p.partId == 'drawn') ..._drawnSpecs(p)
@@ -2254,7 +2312,7 @@ class _StagePainter extends CustomPainter {
   void _running(Canvas canvas, Camera cam, Placed p, Offset origin) {
     final sim = s.sim!;
     Offset at(V3 v) => origin + cam.project(p.out(v)) * s.scale;
-    final air = p.def.family == Family.ductwork;
+    final air = p.def.family == Family.ductwork || sim.air.contains(p.uid);
     final water = air ? const Color(0xFFFFB45C) : const Color(0xFF39A9FF);
     for (final leg in sim.legs) {
       if (leg.uid != p.uid) continue;

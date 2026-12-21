@@ -3,13 +3,24 @@
 import 'assembly.dart';
 import 'parts.dart';
 
-const _movers = {'centrifugal-pump': ('suction', 'discharge'), 'duct-fan': ('a', 'b')};
-const _stores = {'air-receiver', 'steel-tank'};
+const _movers = {
+  'centrifugal-pump': ('suction', 'discharge'), 'vertical-pump': ('suction', 'discharge'), 'gear-pump': ('suction', 'discharge'),
+  'duct-fan': ('a', 'b'), 'centrifugal-fan': ('a', 'b'),
+  'air-compressor': ('', 'discharge'), 'blower': ('', 'discharge'), 'sump-pump': ('', 'discharge'), 'dosing-pump': ('', 'discharge'),
+};
+/// These draw from where they stand, so only their outlet needs a pipe.
+const _draws = <String, Words>{
+  'air-compressor': (en: 'the open air', ar: 'الهوا الخارجي'), 'blower': (en: 'the open air', ar: 'الهوا الخارجي'),
+  'sump-pump': (en: 'the sump', ar: 'الحفرة'), 'dosing-pump': (en: 'its own tank', ar: 'خزانها'),
+};
+const _airy = {'duct-fan', 'centrifugal-fan', 'air-compressor', 'blower'};
+const _fans = {'duct-fan', 'centrifugal-fan'};
+const _stores = {'air-receiver', 'steel-tank', 'vertical-tank', 'horizontal-tank', 'mixing-tank', 'ibc-tank', 'cooling-tower'};
 bool _isStore(Placed p) => _stores.contains(p.partId) || p.partId == 'drawn'; // a drawn shape with a pipe joint is a tank
 const _sources = {'reduction-pot'};
-const _outlets = {'fire-hydrant', 'safety-shower', 'exhaust-stack'};
+const _outlets = {'fire-hydrant', 'safety-shower', 'exhaust-stack', 'hose-reel', 'water-tap'};
 const _deadEnds = {'blind-flange', 'pipe-cap'};
-const valves = {'gate-valve', 'ball-valve', 'butterfly-valve', 'globe-valve', 'duct-damper'};
+const valves = {'gate-valve', 'ball-valve', 'butterfly-valve', 'globe-valve', 'control-valve', 'motor-valve', 'duct-damper'};
 
 typedef Words = ({String en, String ar});
 
@@ -18,6 +29,7 @@ typedef Leg = ({String uid, String from, String to, double at});
 
 class Sim {
   final legs = <Leg>[];
+  final air = <String>{}; // parts carrying air, not water
   final turning = <String>{}; // pumps and fans that are doing their job
   final fills = <String, int>{}; // tanks: +1 filling, -1 emptying, 0 both
   final ends = <(End, bool)>[]; // open pipe ends carrying on into the plant; true = flowing out
@@ -90,7 +102,7 @@ Iterable<Port> _through(Placed p) => p.ports.where((x) => const {PortType.pipeEn
     left[p.uid] = e.port;
     final before = came[e.uid];
     dist[p.uid] = dist[e.uid]! + (before == null ? 0 : _len(a, e.uid, before.$2, e.port));
-    queue.addAll([for (final x in _through(p)) if (x.id != o.port) End(p.uid, x.id)]);
+    queue.addAll([for (final x in _through(p)) if (x.id != o.port && (!p.partId.endsWith('-exchanger') || x.id[0] == o.port[0])) End(p.uid, x.id)]); // an exchanger's two sides never mix
   }
   return (legs: legs.values.toList(), to: to, stops: stops, fills: fills, ends: ends);
 }
@@ -107,8 +119,11 @@ Sim simulate(Assembly a) {
   }
   for (final m in movers) {
     final (i, o) = _movers[m.partId]!;
-    final up = _trace(a, End(m.uid, i), false), down = _trace(a, End(m.uid, o), true);
-    final pump = m.partId == 'centrifugal-pump';
+    final draws = _draws[m.partId];
+    final up = draws == null ? _trace(a, End(m.uid, i), false) : (legs: <Leg>[], to: [draws], stops: <Words>[], fills: <String, int>{}, ends: <(End, bool)>[]);
+    final down = _trace(a, End(m.uid, o), true);
+    final pump = !_airy.contains(m.partId), fan = _fans.contains(m.partId);
+    final Words it = pump ? (en: 'pump', ar: 'المضخة') : fan ? (en: 'fan', ar: 'المروحة') : (en: m.en.toLowerCase(), ar: m.ar);
     if (up.to.isEmpty) {
       final why = up.stops.firstOrNull;
       sim.problems.add((en: '${why?.en ?? ''} The ${pump ? 'pump would run dry' : 'fan pulls nothing'}.', ar: '${why?.ar ?? ''} ${pump ? 'المضخة بتشتغل ناشفة' : 'المروحة ما تسحب شي'}.'));
@@ -116,11 +131,13 @@ Sim simulate(Assembly a) {
     }
     if (down.to.isEmpty) {
       final why = down.stops.firstOrNull;
-      sim.problems.add((en: '${why?.en ?? ''} The ${pump ? 'pump' : 'fan'} pushes against a blocked line.', ar: '${why?.ar ?? ''} ${pump ? 'المضخة' : 'المروحة'} تدفع على خط مسدود.'));
+      sim.problems.add((en: '${why?.en ?? ''} The ${it.en} pushes against a blocked line.', ar: '${why?.ar ?? ''} ${it.ar} تدفع على خط مسدود.'));
       continue;
     }
     sim.turning.add(m.uid);
-    sim.legs.addAll([...up.legs, (uid: m.uid, from: i, to: o, at: 0.0), ...down.legs]);
+    final legs = [...up.legs, if (draws == null) (uid: m.uid, from: i, to: o, at: 0.0), ...down.legs];
+    sim.legs.addAll(legs);
+    if (!pump) sim.air.addAll([for (final l in legs) l.uid]);
     for (final f in [up.fills, down.fills]) {
       f.forEach((k, v) => sim.fills[k] = (sim.fills[k] ?? 0) + v);
     }
