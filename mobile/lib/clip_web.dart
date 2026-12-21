@@ -14,3 +14,14 @@ Future<bool> copyImage(Future<Uint8List> png) async {
     return false; // an older browser: the share sheet instead
   }
 }
+
+/// Straight to the Downloads folder.
+bool download(Uint8List bytes, String name, String mime) {
+  final url = web.URL.createObjectURL(web.Blob([bytes.toJS].toJS, web.BlobPropertyBag(type: mime)));
+  (web.document.createElement('a') as web.HTMLAnchorElement)
+    ..href = url
+    ..download = name
+    ..click();
+  Future<void>.delayed(const Duration(minutes: 1), () => web.URL.revokeObjectURL(url));
+  return true;
+}

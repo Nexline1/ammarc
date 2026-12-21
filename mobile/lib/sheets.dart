@@ -352,8 +352,8 @@ class _ShareState extends State<_Share> {
     setState(() => saving = true);
     try {
       final pic = await compose(await currentBase(), _s.project!.scene, marks: withMarks ? 'annotations' : 'none');
-      final (bytes, name, mime) = await exportAs(format, picture: pic, project: _s.project!, rtl: _s.lang == 'ar', pitch: {for (final k in keys) k: fields[k]!.text});
-      await SharePlus.instance.share(ShareParams(files: [XFile.fromData(bytes, mimeType: mime, name: name)], fileNameOverrides: [name]));
+      final saved = await give(await exportAs(format, picture: pic, project: _s.project!, rtl: _s.lang == 'ar', pitch: {for (final k in keys) k: fields[k]!.text}));
+      if (saved) _s.say(_s.lang == 'ar' ? 'انحفظ في التنزيلات.' : 'Saved to Downloads.');
     } catch (e) {
       _s.oops(e);
     } finally {

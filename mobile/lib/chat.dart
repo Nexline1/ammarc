@@ -1,9 +1,9 @@
 // The home screen: one conversation, like ChatGPT. His photos and every picture Ammarc makes live inside it;
 // tapping a picture opens the editor to mark it. Ideas are the conversations in the side menu.
+import 'dart:convert' show utf8;
 import 'dart:math' as math;
 import 'dart:ui' show ImageFilter;
 
-import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'package:flutter/material.dart';
 import 'package:flutter/physics.dart';
 import 'package:flutter/services.dart';
@@ -15,6 +15,7 @@ import 'api.dart';
 import 'clip.dart';
 import 'brand.dart';
 import 'editor.dart';
+import 'export.dart';
 import 'mic.dart';
 import 'models.dart';
 import 'projects.dart';
@@ -141,7 +142,7 @@ class _ChatHomeState extends State<ChatHome> with SingleTickerProviderStateMixin
     if (msg == null) return;
     _s.toast = null;
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg), behavior: SnackBarBehavior.floating));
+      if (mounted) (ScaffoldMessenger.of(context)..clearSnackBars()).showSnackBar(SnackBar(content: Text(msg), behavior: SnackBarBehavior.floating));
     });
   }
 
@@ -428,16 +429,16 @@ class Bubble extends StatelessWidget {
               padding: EdgeInsets.only(top: v != null ? 6 : 0, left: 48),
               child: GestureDetector(
                 // On a phone the message itself is the button: tap or hold it for its menu.
-                onTap: _hasMouse ? null : () => _messageMenu(context),
-                onLongPress: _hasMouse ? null : () => _messageMenu(context),
+                onTap: hasMouse ? null : () => _messageMenu(context),
+                onLongPress: hasMouse ? null : () => _messageMenu(context),
                 child: Container(
                   padding: EdgeInsets.symmetric(horizontal: 16, vertical: 10),
                   decoration: BoxDecoration(color: bubble, borderRadius: BorderRadius.circular(22)),
-                  child: _hasMouse ? SelectableText(m.text, textDirection: dirOf(m.text), style: style) : Text(m.text, textDirection: dirOf(m.text), style: style),
+                  child: hasMouse ? SelectableText(m.text, textDirection: dirOf(m.text), style: style) : Text(m.text, textDirection: dirOf(m.text), style: style),
                 ),
               ),
             ),
-          if (_hasMouse)
+          if (hasMouse)
             _tools(over, [
               if (m.text.isNotEmpty) _CopyButton(() => _copyText(m.text)),
               if (m.text.isNotEmpty) _tool(Icons.edit_outlined, _l('Edit', 'تعديل'), _s.busy == null ? () => _editMessage(context) : null),
@@ -476,7 +477,6 @@ class Bubble extends StatelessWidget {
                 if (v.parent != null) _Action(Icons.compare_rounded, t('compare'), () => _compare(context, v)),
                 // Any earlier picture is one tap away: the next request edits it, not the broken one after it.
                 if (_s.project?.current != v.id) _Action(Icons.restore_rounded, t('useThis'), () => _useThis(v)),
-                _Action(Icons.ios_share_rounded, t('export'), () => _share(context, v)),
               ])),
             ],
             if (m.chips != null || m.fix != null || m.rule != null || (latestImage && v != null)) SizedBox(height: 8),
@@ -494,11 +494,11 @@ class Bubble extends StatelessWidget {
                 ]),
               ),
             ],
-            // His answers can be copied, never deleted. A picture already has its own Share button above.
+            // His answers can be copied and exported, never deleted.
             if (v != null || m.text.isNotEmpty)
               _tools(over, [
                 _CopyButton(() => v != null ? _copyPicture(v) : _copyText(m.text)),
-                if (v == null && !_hasMouse) _tool(Icons.ios_share_rounded, _s.t('export'), () => SharePlus.instance.share(ShareParams(text: m.text)).ignore()),
+                Builder(builder: (at) => _tool(Icons.ios_share_rounded, _l('Export', 'تصدير'), () => _export(at, v))),
               ]),
           ]),
         ),
@@ -508,10 +508,43 @@ class Bubble extends StatelessWidget {
 
   /// The quiet row under a message: always there on a phone, on a computer only while the mouse is over the message.
   Widget _tools(bool over, List<Widget> children) => AnimatedOpacity(
-        opacity: over || !_hasMouse ? 1 : 0,
+        opacity: over || !hasMouse ? 1 : 0,
         duration: Duration(milliseconds: 120),
         child: Transform.translate(offset: Offset(m.role == 'user' ? 0 : (_s.lang == 'ar' ? 10 : -10), 0), child: Row(mainAxisSize: MainAxisSize.min, children: children)),
       );
+
+  /// The formats that fit this answer: a picture as a picture, PDF or slides; words as PDF or a text file.
+  Future<void> _export(BuildContext at, Version? v) async {
+    final context = navKey.currentContext!;
+    final pick = await _popMenu(context, at, [
+      if (v != null) ...[
+        _menuItem('png', Icons.image_outlined, 'PNG', hint: _l('Best quality', 'أعلى جودة')),
+        _menuItem('jpg', Icons.photo_outlined, 'JPG', hint: _l('Smaller file', 'ملف أصغر')),
+        _menuItem('pdf', Icons.picture_as_pdf_outlined, 'PDF', hint: _l('Print, email', 'طباعة وإيميل')),
+        _menuItem('slides', Icons.slideshow_outlined, _l('Slides', 'شرائح'), hint: _l('Every step', 'كل الخطوات')),
+        PopupMenuDivider(height: 9),
+        _menuItem('more', Icons.tune_rounded, _l('With marks or proposal…', 'مع علاماتي أو مقترح…')),
+      ] else ...[
+        _menuItem('pdf', Icons.picture_as_pdf_outlined, 'PDF', hint: _l('Print, email', 'طباعة وإيميل')),
+        _menuItem('txt', Icons.notes_rounded, _l('Text file', 'ملف نصي'), hint: 'TXT'),
+      ],
+    ]);
+    final p = _s.project;
+    if (pick == null || p == null) return;
+    if (pick == 'more') return context.mounted ? _share(context, v!) : null;
+    final rtl = v == null ? dirOf(m.text) == TextDirection.rtl : _s.lang == 'ar';
+    try {
+      _s.say(_l('Preparing…', 'يجهّز…'));
+      final saved = await give(v != null
+          ? await exportAs(Format.values.byName(pick), picture: await loadImage(Api.i.fileUrl(v.file)), project: p, rtl: rtl, pitch: p.pitch)
+          : pick == 'pdf'
+              ? (await textPdf(m.text, rtl: rtl), '${fileName(p)}.pdf', 'application/pdf')
+              : (utf8.encode(m.text), '${fileName(p)}.txt', 'text/plain'));
+      if (saved) _s.say(_l('Saved to Downloads.', 'انحفظ في التنزيلات.'));
+    } catch (e) {
+      _s.oops(e);
+    }
+  }
 
   void _delete() {
     if (_s.busy != null) return _s.say(_s.t('waitBusy'));
@@ -659,9 +692,6 @@ class Bubble extends StatelessWidget {
 
 String _l(String en, String ar) => _s.lang == 'ar' ? ar : en;
 
-/// A computer has a mouse to hover with; a phone or tablet doesn't, so there everything stays visible.
-bool get _hasMouse => switch (defaultTargetPlatform) { TargetPlatform.windows || TargetPlatform.macOS || TargetPlatform.linux => true, _ => false };
-
 class _Hover extends StatefulWidget {
   const _Hover(this.builder);
   final Widget Function(bool over) builder;
@@ -677,6 +707,32 @@ class _HoverState extends State<_Hover> {
         onExit: (_) => setState(() => over = false),
         child: widget.builder(over),
       );
+}
+
+PopupMenuItem<String> _menuItem(String v, IconData i, String label, {String? hint, Color? color}) => PopupMenuItem(
+      value: v,
+      height: 44,
+      child: Row(children: [
+        Icon(i, size: 19, color: color ?? muted),
+        SizedBox(width: 14),
+        Flexible(child: Text(label, style: ui(15.5, color: color ?? ink))),
+        if (hint != null) ...[SizedBox(width: 18), Text(hint, style: ui(12.5, color: muted))],
+      ]),
+    );
+
+/// A small menu under the end of [anchor] (the dots on a row, a button under a message).
+Future<String?> _popMenu(BuildContext context, BuildContext anchor, List<PopupMenuEntry<String>> items) {
+  final box = anchor.findRenderObject()! as RenderBox, screen = Navigator.of(context).overlay!.context.findRenderObject()! as RenderBox;
+  final at = box.localToGlobal(Offset.zero, ancestor: screen) & box.size, ar = _s.lang == 'ar';
+  return showMenu<String>(
+    context: context,
+    color: paperRaised,
+    elevation: 8,
+    constraints: BoxConstraints(minWidth: 210, maxWidth: 320),
+    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16), side: BorderSide(color: line)),
+    position: RelativeRect.fromLTRB(ar ? at.left : at.right - 40, at.bottom - 6, ar ? screen.size.width - at.left - 40 : screen.size.width - at.right, 0),
+    items: items,
+  );
 }
 
 Widget _tool(IconData icon, String tip, VoidCallback? on) => _toolButton(Icon(icon, size: 19, color: muted.withValues(alpha: on == null ? 0.4 : 1)), tip, on);
@@ -1069,30 +1125,14 @@ class _IdeasState extends State<_Ideas> {
   String? _over, _menuOf; // the idea under the mouse; the one whose menu is open
 
   Future<void> _ideaMenu(BuildContext row, ProjectSummary p) async {
-    final box = row.findRenderObject()! as RenderBox, screen = Overlay.of(context).context.findRenderObject()! as RenderBox;
-    final at = box.localToGlobal(Offset.zero, ancestor: screen) & box.size, ar = _s.lang == 'ar';
-    PopupMenuItem<String> item(String v, IconData i, String label, {Color? color}) => PopupMenuItem(
-          value: v,
-          height: 44,
-          child: Row(children: [Icon(i, size: 19, color: color ?? muted), SizedBox(width: 14), Text(label, style: ui(15.5, color: color ?? ink))]),
-        );
     setState(() => _menuOf = p.id);
-    final pick = await showMenu<String>(
-      context: context,
-      color: paperRaised,
-      elevation: 8,
-      constraints: BoxConstraints(minWidth: 210),
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16), side: BorderSide(color: line)),
-      // Under the end of the row, where the dots are.
-      position: RelativeRect.fromLTRB(ar ? at.left : at.right - 40, at.bottom - 6, ar ? screen.size.width - at.left - 40 : screen.size.width - at.right, 0),
-      items: [
-        p.pinned ? item('pin', Icons.push_pin_rounded, _l('Unpin', 'فك التثبيت')) : item('pin', Icons.push_pin_outlined, _l('Pin', 'تثبيت')),
-        item('name', Icons.edit_outlined, _l('Rename', 'غيّر الاسم')),
-        item('move', Icons.folder_outlined, _l('Move to project', 'انقلها لمشروع')),
-        PopupMenuDivider(height: 9),
-        item('delete', Icons.delete_outline_rounded, _l('Delete', 'حذف'), color: Color(0xFFC0392B)),
-      ],
-    );
+    final pick = await _popMenu(context, row, [
+      p.pinned ? _menuItem('pin', Icons.push_pin_rounded, _l('Unpin', 'فك التثبيت')) : _menuItem('pin', Icons.push_pin_outlined, _l('Pin', 'تثبيت')),
+      _menuItem('name', Icons.edit_outlined, _l('Rename', 'غيّر الاسم')),
+      _menuItem('move', Icons.folder_outlined, _l('Move to project', 'انقلها لمشروع')),
+      PopupMenuDivider(height: 9),
+      _menuItem('delete', Icons.delete_outline_rounded, _l('Delete', 'حذف'), color: Color(0xFFC0392B)),
+    ]);
     if (!mounted) return;
     setState(() => _menuOf = null);
     try {
@@ -1220,7 +1260,7 @@ class _IdeasState extends State<_Ideas> {
                           ),
                           if (p.pinned) Padding(padding: EdgeInsets.symmetric(horizontal: 4), child: Icon(Icons.push_pin_outlined, size: 15, color: muted)),
                           // Only on the idea under the mouse, the open one, or the one whose menu is up.
-                          if (_hasMouse && (_over == p.id || _menuOf == p.id || p.id == _s.project?.id))
+                          if (hasMouse && (_over == p.id || _menuOf == p.id || p.id == _s.project?.id))
                             SizedBox(
                               width: 32,
                               height: 32,
