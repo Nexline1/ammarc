@@ -48,7 +48,7 @@ class WorkshopResult {
   final List<double> sizeCm; // the picture's width × height in cm
 }
 
-enum _Gesture { none, part, pan, zoom }
+enum _Gesture { none, part, pan, zoom, quickZoom }
 
 /// The pan that keeps the stage point [at] where it is while the scale goes from [s0] to [s1]
 /// ([base] is the stage's origin before panning). Pinch, wheel, double-tap and the buttons all use it.
@@ -72,6 +72,7 @@ class _WorkshopViewState extends State<WorkshopView> with TickerProviderStateMix
   // Where the finger first touched: a drag is only recognised after ~18 px, so tracking and hit-testing
   // start here, or the part would trail the finger by that much.
   Offset? downLocal;
+  int _fingers = 0; // on the glass now
   double startYaw = 0, startScale = 1;
   Offset startPan = Offset.zero;
   (End, End, Verdict)? candidate;
@@ -514,7 +515,12 @@ class _WorkshopViewState extends State<WorkshopView> with TickerProviderStateMix
   void _start(ScaleStartDetails d) {
     _view.stop();
     _yawAnim.stop(); // grab it mid-turn: it stays where it is
-    lastLocal = startLocal = d.pointerCount == 1 && downLocal != null ? downLocal! : d.localFocalPoint;
+    // [downLocal] only belongs to a first finger's own drag. A finger left on the glass when the other lifts
+    // off a pinch starts a new gesture: it pans from where it is now and never grabs a part. (It used to start
+    // from where a finger first touched, so the view jumped "into space" or the pump came along with it.)
+    final fresh = d.pointerCount == 1 && downLocal != null;
+    lastLocal = startLocal = fresh ? downLocal! : d.localFocalPoint;
+    downLocal = null;
     startYaw = yaw;
     startScale = scale;
     startPan = pan;
@@ -522,7 +528,12 @@ class _WorkshopViewState extends State<WorkshopView> with TickerProviderStateMix
       g = _Gesture.zoom;
       return;
     }
-    final hit = partAt(startLocal);
+    // Double-tap and hold, then slide: zoom with one thumb, as in Maps.
+    if (fresh && DateTime.now().difference(_lastTap).inMilliseconds < 320 && (startLocal - _lastTapAt).distance < 40) {
+      g = _Gesture.quickZoom;
+      return;
+    }
+    final hit = fresh ? partAt(startLocal) : null;
     if (hit != null) {
       _snapshot();
       g = _Gesture.part;
@@ -574,6 +585,12 @@ class _WorkshopViewState extends State<WorkshopView> with TickerProviderStateMix
         scale = ns;
         // Two fingers twisting turn the scene with them (a twist under ~6° is just an unsteady pinch).
         if (d.rotation.abs() > 0.1) yaw = startYaw + d.rotation;
+        _ping();
+      case _Gesture.quickZoom:
+        // Down zooms in, up zooms out, about the spot he tapped.
+        final ns = (startScale * math.exp((d.localFocalPoint.dy - startLocal.dy) / 150)).clamp(0.25, 6.0);
+        pan = zoomPan(at: startLocal, base: _base, pan: startPan, s0: startScale, s1: ns);
+        scale = ns;
         _ping();
       case _Gesture.none:
         break;
@@ -633,7 +650,7 @@ class _WorkshopViewState extends State<WorkshopView> with TickerProviderStateMix
         Future.delayed(Duration(milliseconds: 420), () {
           if (mounted && g == _Gesture.none) _keepInView();
         });
-      case _Gesture.zoom:
+      case _Gesture.zoom || _Gesture.quickZoom:
         // After a twist, glide to the nearest standard view so parts line up again.
         if ((yaw - startYaw).abs() > 0.05) _turnTo(nearestView);
         g = _Gesture.none;
@@ -943,7 +960,9 @@ class _WorkshopViewState extends State<WorkshopView> with TickerProviderStateMix
                   builder: (context, _, __) => Stack(children: [
                     Positioned.fill(
                       child: Listener(
-                        onPointerDown: (e) => downLocal = e.localPosition,
+                        onPointerDown: (e) => downLocal = ++_fingers == 1 ? e.localPosition : null,
+                        onPointerUp: (_) => _fingers = math.max(0, _fingers - 1),
+                        onPointerCancel: (_) => _fingers = math.max(0, _fingers - 1),
                         onPointerSignal: _wheel,
                         child: GestureDetector(
                           behavior: HitTestBehavior.opaque,
