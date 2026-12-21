@@ -86,7 +86,7 @@ int boltCount(String dn) => switch (dn) { 'DN25' || 'DN50' => 4, 'DN200' => 12, 
 /// A straight pipe's size is "DN100@237": bore and length in cm. Older builds saved just "DN100" (200 cm).
 (String, double) pipeSpec(String s) {
   final i = s.indexOf('@');
-  return i < 0 ? (s, 200.0) : (s.substring(0, i), (double.tryParse(s.substring(i + 1)) ?? 200).clamp(10, 1200).toDouble());
+  return i < 0 ? (s, 200.0) : (s.substring(0, i), (double.tryParse(s.substring(i + 1)) ?? 200).clamp(0.05, 1200).toDouble());
 }
 String cm(double v) => v >= 100 ? '${(v / 100).toStringAsFixed(v % 100 == 0 ? 0 : 2)} m' : '${v.round()} cm';
 

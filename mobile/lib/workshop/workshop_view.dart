@@ -26,6 +26,7 @@ import 'gallery.dart' show PartPainter, thumbMesh;
 import 'iso.dart';
 import 'my_parts.dart';
 import 'parts.dart';
+import 'routing.dart';
 import '../raster.dart' show decode, forClaude;
 
 const _ink = outlineInk;
@@ -48,7 +49,7 @@ class WorkshopResult {
   final List<double> sizeCm; // the picture's width × height in cm
 }
 
-enum _Gesture { none, part, pan, zoom, quickZoom, orbit }
+enum _Gesture { none, part, pan, zoom, quickZoom, orbit, link }
 
 /// The pan that keeps the stage point [at] where it is while the scale goes from [s0] to [s1]
 /// ([base] is the stage's origin before panning). Pinch, wheel, double-tap and the buttons all use it.
@@ -219,7 +220,7 @@ class _WorkshopViewState extends State<WorkshopView> with TickerProviderStateMix
 
   Future<void> _saveDraft() async {
     // A guided build is the lesson's table, not his: it never overwrites his own build.
-    if (!_loaded || guide != null) return;
+    if (!_loaded || guide != null || _lifts.isNotEmpty) return; // mid-move, its pipes are off the table
     final body = _body();
     if (body == _saved) return;
     _saved = body;
@@ -296,6 +297,10 @@ class _WorkshopViewState extends State<WorkshopView> with TickerProviderStateMix
   void dispose() {
     _autosave?.cancel();
     _wheelRest?.cancel();
+    if (_lifts.isNotEmpty) {
+      if (a.relay(_lifts) != null) a.loadJson(jsonDecode(_undo.removeLast()) as Map<String, dynamic>);
+      _lifts = [];
+    }
     _saveDraft();
     _turnAnim.dispose();
     _settle.dispose();
@@ -308,10 +313,69 @@ class _WorkshopViewState extends State<WorkshopView> with TickerProviderStateMix
 
   // ---------- model helpers ----------
 
-  Mesh meshOf(Placed p) => _meshes.putIfAbsent('${p.partId}|${p.size}|${p.turns}', () {
+  // ---------- pipes that lay themselves ----------
+  String? linkFrom; // "Connect" was pressed on this part: the next part he taps gets a pipe to it
+  End? linkEnd, linkTo; // dragging a pipe out of a joint, and the joint under the finger
+  Offset linkAt = Offset.zero;
+  List<LiftedRun> _lifts = []; // pipes taken up while an end is being moved
+
+  Offset _joint(End e) {
+    final p = a.parts[e.uid]!;
+    return toScreen(_shown(p) + p.out(p.port(e.port).pos));
+  }
+
+  End? _nearestOpen(Offset at, Iterable<String> uids, double within) {
+    End? best;
+    for (final e in uids.expand(a.openPipes)) {
+      final d = (_joint(e) - at).distance;
+      if (d < within) {
+        within = d;
+        best = e;
+      }
+    }
+    return best;
+  }
+
+  String _noRoute(String why) => ar ? (why == tooClose ? 'ما في مجال للأكواع. بعّد القطعتين شوي.' : 'المقاسات بعيدة عن بعض، ما في مسلوب يوصلهم. غيّر مقاس وحدة.') : why;
+
+  void _connect(String from, String to, {End? start, End? end}) {
+    linkFrom = null;
+    final pair = start != null && end != null ? (start, end) : a.bestPair(from, to, start: start);
+    if (pair == null) {
+      final open = a.openPipes(from).isNotEmpty && a.openPipes(to).isNotEmpty;
+      return _say(open ? _noRoute(tooClose) : t('That part has no open pipe joint.', 'هالقطعة ما فيها وصلة أنبوب فاضية.'), bad: true);
+    }
+    _snapshot();
+    final before = a.parts.length;
+    final why = a.connect(pair.$1, pair.$2);
+    if (why != null) {
+      _undo.removeLast();
+      return _say(_noRoute(why), bad: true);
+    }
+    HapticFeedback.mediumImpact();
+    final laid = a.parts.values.skip(before).toList();
+    final len = laid.where((p) => p.partId == 'pipe-straight').fold(0.0, (v, p) => v + pipeSpec(p.size).$2);
+    final bends = laid.where((p) => p.partId == 'pipe-elbow-90').length;
+    _flashAt = a.parts[pair.$2.uid]!.worldPos(a.parts[pair.$2.uid]!.port(pair.$2.port));
+    _flash.forward(from: 0);
+    _say(t('Connected: ${cm(len)} of pipe, $bends elbows.', 'تم التوصيل: \u2066${cm(len)}\u2069 أنبوب و$bends أكواع.'));
+    setState(() => selected = null);
+  }
+
+  /// The pipes to a part he moved or turned, laid again; with no room for them it goes back where it was.
+  void _relay() {
+    final why = a.relay(_lifts);
+    _lifts = [];
+    if (why == null) return;
+    a.loadJson(jsonDecode(_undo.removeLast()) as Map<String, dynamic>);
+    HapticFeedback.heavyImpact();
+    _say(_noRoute(why), bad: true);
+  }
+
+  Mesh meshOf(Placed p) => _meshes.putIfAbsent('${p.partId}|${p.size}|${p.turns}|${p.up}', () {
         final m = p.def.build(p.size);
-        if (p.turns == 0) return m;
-        return Mesh([for (final f in m.faces) f.map((q) => q.turn(p.turns))]);
+        if (p.turns == 0 && p.up == 0) return m;
+        return Mesh([for (final f in m.faces) f.map(p.out)]);
       });
 
   V3 _shown(Placed p) {
@@ -620,11 +684,22 @@ class _WorkshopViewState extends State<WorkshopView> with TickerProviderStateMix
       g = _Gesture.quickZoom;
       return;
     }
+    // From an open joint of the part he picked: pull a pipe out of it.
+    final from = fresh && selected != null && a.parts.containsKey(selected) ? _nearestOpen(startLocal, [selected!], 18) : null;
+    if (from != null) {
+      g = _Gesture.link;
+      linkEnd = from;
+      linkAt = startLocal;
+      HapticFeedback.selectionClick();
+      setState(() {});
+      return;
+    }
     final hit = fresh ? partAt(startLocal) : null;
     if (hit != null) {
       _snapshot();
       g = _Gesture.part;
       dragUid = hit;
+      _lifts = a.lift(hit);
       _settle.stop();
       _settleFrom = {};
       if (selected != hit) HapticFeedback.selectionClick();
@@ -646,7 +721,9 @@ class _WorkshopViewState extends State<WorkshopView> with TickerProviderStateMix
       if (g == _Gesture.part && _undo.isNotEmpty) {
         // The first finger landed on a part, but this is a pinch: the part goes back, nothing was edited.
         a.loadJson(jsonDecode(_undo.removeLast()) as Map<String, dynamic>);
+        _lifts = [];
       }
+      linkEnd = linkTo = null;
       if (g != _Gesture.orbit) {
         g = _Gesture.zoom;
         _undecided = true;
@@ -681,6 +758,12 @@ class _WorkshopViewState extends State<WorkshopView> with TickerProviderStateMix
         // A faint tick when a good match comes into reach.
         if (c != null && c.$3.ok && (candidate == null || c.$2 != candidate!.$2)) HapticFeedback.selectionClick();
         candidate = c;
+        _ping();
+      case _Gesture.link:
+        linkAt = d.localFocalPoint;
+        final to = _nearestOpen(linkAt, a.parts.keys.where((u) => u != linkEnd!.uid), 44);
+        if (to != null && to != linkTo) HapticFeedback.selectionClick();
+        linkTo = to;
         _ping();
       case _Gesture.pan:
         // The paper slides with the finger, like a map. (It used to turn the scene, so a missed grab spun everything.)
@@ -748,7 +831,14 @@ class _WorkshopViewState extends State<WorkshopView> with TickerProviderStateMix
         }
         candidate = null;
         g = _Gesture.none;
+        if (_lifts.isNotEmpty) _relay();
         setState(() {});
+      case _Gesture.link:
+        final from = linkEnd!, to = linkTo, on = to?.uid ?? partAt(linkAt);
+        g = _Gesture.none;
+        linkEnd = linkTo = null;
+        setState(() {});
+        if (on != null && on != from.uid) _connect(from.uid, on, start: from, end: to);
       case _Gesture.pan:
         // A flick carries on a little and settles (projected momentum, critically damped).
         final v = d.velocity.pixelsPerSecond;
@@ -851,6 +941,15 @@ class _WorkshopViewState extends State<WorkshopView> with TickerProviderStateMix
     }
     final hit = partAt(d.localPosition);
     if (measuring) return _measureTap(hit);
+    final link = linkFrom;
+    if (link != null && a.parts.containsKey(link)) {
+      if (hit != null && hit != link) return _connect(link, hit);
+      setState(() {
+        linkFrom = null;
+        pill = null;
+      });
+      return;
+    }
     if (hit != selected) HapticFeedback.selectionClick();
     setState(() => selected = hit);
   }
@@ -873,7 +972,10 @@ class _WorkshopViewState extends State<WorkshopView> with TickerProviderStateMix
   void _rotateSel(String uid) {
     _snapshot();
     HapticFeedback.selectionClick();
-    setState(() => a.rotate(uid));
+    _lifts = a.lift(uid);
+    a.rotate(uid);
+    _relay();
+    setState(() {});
   }
 
   void _copySel(String uid) {
@@ -899,7 +1001,9 @@ class _WorkshopViewState extends State<WorkshopView> with TickerProviderStateMix
     if (p == null || g == _Gesture.part || stage == Size.zero) return SizedBox.shrink();
     final b = meshOf(p).projectedBounds(cam).shift(cam.project(_shown(p)));
     final r = Rect.fromLTRB(centre.dx + b.left * scale, centre.dy + b.top * scale, centre.dx + b.right * scale, centre.dy + b.bottom * scale);
-    const w = 4 * 44.0 + 12, h = 48.0;
+    final open = a.openPipes(p.uid).isNotEmpty && a.parts.length > 1;
+    final w = (open ? 5 : 4) * 44.0 + 12;
+    const h = 48.0;
     final x = (r.center.dx - w / 2).clamp(8.0, math.max(8.0, stage.width - w - 8)).toDouble();
     // Above the part; if that is off the top, below it.
     final top = guide != null ? 66.0 : 8.0; // clear of the one-line guide
@@ -916,6 +1020,12 @@ class _WorkshopViewState extends State<WorkshopView> with TickerProviderStateMix
         child: Padding(
           padding: EdgeInsets.symmetric(horizontal: 6),
           child: Row(mainAxisSize: MainAxisSize.min, children: [
+            if (open)
+              b2(Icons.polyline_outlined, t('Connect with pipe', 'وصّل بأنبوب'), () {
+                HapticFeedback.selectionClick();
+                linkFrom = p.uid;
+                _say(t('Now tap the part to connect it to.', 'الحين اضغط القطعة اللي توصلها.'), stay: true);
+              }),
             b2(Icons.rotate_90_degrees_cw_rounded, t('Rotate 90°', 'لف ٩٠°'), () => _rotateSel(p.uid)),
             b2(Icons.straighten_rounded, t('Size', 'المقاس'), () => setState(() => inspTab = 1)),
             b2(Icons.copy_rounded, t('Copy', 'نسخ'), () => _copySel(p.uid)),
@@ -1046,7 +1156,7 @@ class _WorkshopViewState extends State<WorkshopView> with TickerProviderStateMix
       final free = to == null || !a.parts.containsKey(to) ? null : a.parts[to]!.ports.map((x) => End(to, x.id)).where(a.isFree).firstOrNull;
       if (at == null && free != null && p.ports.isNotEmpty) {
         final why = a.check(End(p.uid, p.ports.first.id), free).reason;
-        if (why != null) _say(t('Placed loose. $why', 'انحطت بروحها، ما تركب على القطعة المختارة.'), bad: true);
+        if (why != null) _say(t('Placed loose. $why', 'انحطت بروحها، ما تركب على القطعة المختارة.'), bad: true, act: a.openPipes(p.uid).isEmpty || a.openPipes(to!).isEmpty ? null : (t('Connect with pipe', 'وصّل بأنبوب'), () => _connect(to, p.uid)));
       }
     }
     setState(() => selected = p.uid);
@@ -1113,6 +1223,7 @@ class _WorkshopViewState extends State<WorkshopView> with TickerProviderStateMix
                   builder: (context, _, __) => Stack(children: [
                     Positioned.fill(
                       child: Listener(
+                        key: const ValueKey('stage'),
                         onPointerDown: (e) {
                           if (e.buttons & (kSecondaryMouseButton | kMiddleMouseButton) != 0) {
                             _mouseTurning = true; // right-drag turns the view, whatever is under the mouse
@@ -1878,7 +1989,7 @@ class _StagePainter extends CustomPainter {
       for (final j in s.a.joins) {
         if ((j.a.uid != p.uid && j.b.uid != p.uid) || !drawn.contains(j.a.uid) || !drawn.contains(j.b.uid)) continue;
         final q = s.a.parts[j.a.uid]!, port = q.port(j.a.port);
-        if (port.type == PortType.pipeEnd) _weld(canvas, cam, s._shown(q) + port.pos.turn(q.turns), q.worldFacing(port), od(port.size) / 2 + 0.35);
+        if (port.type == PortType.pipeEnd) _weld(canvas, cam, s._shown(q) + q.out(port.pos), q.worldFacing(port), od(port.size) / 2 + 0.35);
       }
       if (p.uid == s.selected) {
         final b = s.meshOf(p).projectedBounds(cam);
@@ -1894,10 +2005,11 @@ class _StagePainter extends CustomPainter {
     final dragging = s.g == _Gesture.part && s.dragUid != null;
     final focus = dragging ? s.a.group(s.dragUid!) : (s.selected == null ? <String>{} : s.a.group(s.selected!));
     final c = s.candidate;
+    final linking = s.linkFrom != null || s.g == _Gesture.link;
     for (final p in s.a.parts.values) {
       for (final port in p.ports) {
         final e = End(p.uid, port.id);
-        final at = s.toScreen(s._shown(p) + port.pos.turn(p.turns));
+        final at = s.toScreen(s._shown(p) + p.out(port.pos));
         if (!s.a.isFree(e)) {
           if (port.type != PortType.pipeEnd && focus.contains(p.uid)) {
             canvas.drawCircle(at, 3.5, Paint()..color = _ink); // other joins: a small mark, only on what he is handling
@@ -1913,7 +2025,7 @@ class _StagePainter extends CustomPainter {
             ..color = col
             ..style = PaintingStyle.stroke
             ..strokeWidth = 3);
-        } else if (focus.contains(p.uid) || dragging) {
+        } else if (focus.contains(p.uid) || dragging || (linking && port.type.family == Family.pipework)) {
           canvas.drawCircle(at, 6, Paint()..color = Colors.white);
           canvas.drawCircle(at, 6, Paint()
             ..color = portIdle
@@ -1921,6 +2033,25 @@ class _StagePainter extends CustomPainter {
             ..strokeWidth = 2);
         }
       }
+    }
+
+    // A pipe being pulled out of a joint, and pipes waiting to be laid again: a dashed copper line.
+    final lines = <(Offset, Offset)>[
+      if (s.linkEnd != null) (s._joint(s.linkEnd!), s.linkTo == null ? s.linkAt : s._joint(s.linkTo!)),
+      for (final r in s._lifts) (s._joint(r.from), s._joint(r.to)),
+    ];
+    for (final (p, q) in lines) {
+      final n = math.max(1, ((q - p).distance / 11).floor());
+      for (var i = 0; i < n; i++) {
+        canvas.drawLine(Offset.lerp(p, q, i / n)!, Offset.lerp(p, q, (i + 0.55) / n)!, Paint()
+          ..color = brand.copper
+          ..strokeWidth = 4
+          ..strokeCap = StrokeCap.round);
+      }
+    }
+    if (s.linkTo != null) {
+      canvas.drawCircle(s._joint(s.linkTo!), 15, Paint()..color = portOk.withValues(alpha: 0.3));
+      canvas.drawCircle(s._joint(s.linkTo!), 9, Paint()..color = portOk);
     }
 
     // Measure: a dimension line with end ticks between the two measured points.
@@ -2395,7 +2526,7 @@ void drawJointLines(Canvas canvas, Assembly a, V3 Function(Placed) shown, Offset
     ..strokeWidth = 1.2;
   for (final j in a.joins) {
     final pa = a.parts[j.a.uid]!, pb = a.parts[j.b.uid]!;
-    final p0 = toScreen(shown(pa) + pa.port(j.a.port).pos.turn(pa.turns)), p1 = toScreen(shown(pb) + pb.port(j.b.port).pos.turn(pb.turns));
+    final p0 = toScreen(shown(pa) + pa.out(pa.port(j.a.port).pos)), p1 = toScreen(shown(pb) + pb.out(pb.port(j.b.port).pos));
     final d = p1 - p0, len = d.distance;
     if (len < 2) continue;
     for (var t = 0.0; t < len; t += 8) {

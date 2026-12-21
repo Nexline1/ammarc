@@ -32,6 +32,16 @@ class V3 {
         _ => V3(z, y, -x),
       };
 
+  /// Stand it on another side: which of its own axes points up (0 y, 1 x, 2 -x, 3 -y, 4 z, 5 -z).
+  V3 tip(int up) => switch (up) {
+        1 => V3(-y, x, z),
+        2 => V3(y, -x, z),
+        3 => V3(x, -y, -z),
+        4 => V3(x, z, -y),
+        5 => V3(x, -z, y),
+        _ => this,
+      };
+
   @override
   String toString() => '(${x.toStringAsFixed(1)}, ${y.toStringAsFixed(1)}, ${z.toStringAsFixed(1)})';
 }

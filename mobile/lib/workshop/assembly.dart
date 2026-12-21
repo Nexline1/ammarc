@@ -12,18 +12,40 @@ class Placed {
   String size;
   V3 pos; // world position of the part's origin, cm
   int turns; // quarter turns about y
+  int up = 0; // which side it stands on, before turning ([V3.tip]): a riser is a pipe with its end up
+  String? run; // laid by Ammarc as part of this pipe run: laid again when an end moves
   String? mat, sch; // pipework: material and wall schedule he chose (null = the part's usual)
 
   PartDef get def => partById(partId);
   List<Port> get ports => def.ports(size);
   Port port(String id) => ports.firstWhere((p) => p.id == id);
-  V3 worldPos(Port p) => pos + p.pos.turn(turns);
-  V3 worldFacing(Port p) => p.facing.turn(turns);
+  V3 out(V3 v) => v.tip(up).turn(turns); // part space to world directions
+  V3 worldPos(Port p) => pos + out(p.pos);
+  V3 worldFacing(Port p) => out(p.facing);
 
-  Map<String, Object> toJson() => {'uid': uid, 'part': partId, 'size': size, 'pos': [pos.x, pos.y, pos.z], 'turns': turns, if (mat != null) 'mat': mat!, if (sch != null) 'sch': sch!};
+  /// Stand and turn it so its own x points along [x] and its own y along [y].
+  void face(V3 x, V3 y) {
+    for (up = 0; up < 6; up++) {
+      for (turns = 0; turns < 4; turns++) {
+        if (_same(out(const V3(1, 0, 0)), x) && _same(out(const V3(0, 1, 0)), y)) return;
+      }
+    }
+    throw ArgumentError('not square: $x $y');
+  }
+
+  static final _boxes = <String, (V3, V3)>{};
+  (V3, V3) get worldBox {
+    final (lo, hi) = _boxes['$partId|$size'] ??= def.build(size).bounds;
+    final a = pos + out(lo), b = pos + out(hi);
+    return (V3(math.min(a.x, b.x), math.min(a.y, b.y), math.min(a.z, b.z)), V3(math.max(a.x, b.x), math.max(a.y, b.y), math.max(a.z, b.z)));
+  }
+
+  Map<String, Object> toJson() => {'uid': uid, 'part': partId, 'size': size, 'pos': [pos.x, pos.y, pos.z], 'turns': turns, if (up != 0) 'up': up, if (run != null) 'run': run!, if (mat != null) 'mat': mat!, if (sch != null) 'sch': sch!};
   factory Placed.fromJson(Map<String, dynamic> j) {
     final p = (j['pos'] as List).cast<num>();
     return Placed(uid: j['uid'] as String, partId: j['part'] as String, size: j['size'] as String, pos: V3(p[0].toDouble(), p[1].toDouble(), p[2].toDouble()), turns: j['turns'] as int)
+      ..up = (j['up'] as int?) ?? 0
+      ..run = j['run'] as String?
       ..mat = j['mat'] as String?
       ..sch = j['sch'] as String?;
   }
@@ -98,6 +120,7 @@ const reasonS = 'A hinged cover sits on the edge of a trench, and a trench edge 
 class Assembly {
   final parts = <String, Placed>{};
   final joins = <Join>[];
+  final runs = <String, (End, End)>{}; // pipes Ammarc laid between two joints
   int _next = 1;
 
   String newUid() => 'p${_next++}';
@@ -124,6 +147,29 @@ class Assembly {
       }
     }
     return seen;
+  }
+
+  /// The same, stopping at pipes Ammarc laid: those follow by being laid again.
+  Set<String> rigid(String uid) {
+    final seen = {uid}, todo = [uid];
+    while (todo.isNotEmpty) {
+      final u = todo.removeLast();
+      for (final j in joinsOf(u)) {
+        final o = j.a.uid == u ? j.b.uid : j.a.uid;
+        if (parts[o]!.run == null && seen.add(o)) todo.add(o);
+      }
+    }
+    return seen;
+  }
+
+  /// He changed a laid pipe by hand: from now on it is ordinary pipe.
+  void _settle(Iterable<String?> ids) {
+    for (final id in ids.whereType<String>().toSet()) {
+      runs.remove(id);
+      for (final p in parts.values) {
+        if (p.run == id) p.run = null;
+      }
+    }
   }
 
   void moveGroup(String uid, V3 delta) {
@@ -171,7 +217,10 @@ class Assembly {
     return v;
   }
 
-  void unjoin(Join j) => joins.remove(j);
+  void unjoin(Join j) {
+    joins.remove(j);
+    _settle([parts[j.a.uid]?.run, parts[j.b.uid]?.run]);
+  }
 
   /// Joins the just-added part [uid] to the first free joint of [toUid] it fits: its own size first, then its
   /// other sizes. Returns the joined pair, or null (and the part unchanged) when nothing fits.
@@ -207,6 +256,7 @@ class Assembly {
     final p = parts[uid]!;
     final (lo, hi) = p.def.build(p.size).bounds;
     return add(p.partId, p.pos + V3(math.max(30, (hi.x - lo.x) * 0.6), 0, 20), size: p.size, turns: p.turns)
+      ..up = p.up
       ..mat = p.mat
       ..sch = p.sch;
   }
@@ -218,6 +268,7 @@ class Assembly {
   }
 
   void remove(String uid) {
+    _settle([parts[uid]?.run, for (final MapEntry(:key, :value) in runs.entries) if (value.$1.uid == uid || value.$2.uid == uid) key]);
     joins.removeWhere((j) => j.a.uid == uid || j.b.uid == uid);
     parts.remove(uid);
   }
@@ -226,6 +277,7 @@ class Assembly {
         'next': _next,
         'parts': [for (final p in parts.values) p.toJson(), ..._unknown],
         'joins': [for (final j in joins) [j.a.uid, j.a.port, j.b.uid, j.b.port], ..._unknownJoins],
+        if (runs.isNotEmpty) 'runs': {for (final MapEntry(:key, :value) in runs.entries) key: [value.$1.uid, value.$1.port, value.$2.uid, value.$2.port]},
       };
 
   final _unknown = <Map<String, dynamic>>[], _unknownJoins = <List<String>>[];
@@ -233,6 +285,7 @@ class Assembly {
   void loadJson(Map<String, dynamic> j) {
     parts.clear();
     joins.clear();
+    runs.clear();
     _unknown.clear();
     _unknownJoins.clear();
     _next = j['next'] as int;
@@ -254,6 +307,14 @@ class Assembly {
         _unknownJoins.add(l);
       }
     }
+    for (final MapEntry(:key, :value) in ((j['runs'] as Map<String, dynamic>?) ?? const {}).entries) {
+      final l = (value as List).cast<String>();
+      if (parts.containsKey(l[0]) && parts.containsKey(l[2])) runs[key] = (End(l[0], l[1]), End(l[2], l[3]));
+    }
+    for (final p in parts.values) {
+      if (!runs.containsKey(p.run)) p.run = null;
+    }
+    runs.removeWhere((k, _) => !parts.values.any((p) => p.run == k));
   }
 }
 
@@ -391,7 +452,7 @@ extension Describe on Assembly {
     for (final p in this.parts.values) {
       for (final f in p.def.build(p.size).faces) {
         for (final q in f.pts) {
-          final w = p.pos + q.turn(p.turns);
+          final w = p.pos + p.out(q);
           x0 = math.min(x0 ?? w.x, w.x); x1 = math.max(x1 ?? w.x, w.x);
           y0 = math.min(y0 ?? w.y, w.y); y1 = math.max(y1 ?? w.y, w.y);
           z0 = math.min(z0 ?? w.z, w.z); z1 = math.max(z1 ?? w.z, w.z);
