@@ -1,6 +1,6 @@
 // The Workshop: snap real plant equipment together on engineering paper. One finger on a part drags it (and
 // everything joined to it); near a free port the rings glow green (it will snap) or red (with the plain
-// reason). One finger on empty paper moves the view (Turn button turns it); two fingers zoom and pan. Motion follows Apple's
+// reason). One finger on empty paper moves the view; two fingers zoom, twist to turn and slide up or down to tilt; the cube, a right-drag or Shift-drag turns it too. Motion follows Apple's
 // fluid-interface rules: 1:1 tracking from the grab point, critically damped springs that start from the
 // current value, momentum projected to the nearest view, a haptic tick on the same frame as the snap.
 import 'dart:async';
@@ -9,7 +9,7 @@ import 'dart:math' as math;
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
-import 'package:flutter/gestures.dart' show PointerSignalEvent, PointerScrollEvent, PointerScaleEvent;
+import 'package:flutter/gestures.dart' show PointerSignalEvent, PointerScrollEvent, PointerScaleEvent, kSecondaryMouseButton, kMiddleMouseButton;
 import 'package:flutter/material.dart';
 import 'package:flutter/physics.dart';
 import 'package:flutter/services.dart';
@@ -48,7 +48,7 @@ class WorkshopResult {
   final List<double> sizeCm; // the picture's width × height in cm
 }
 
-enum _Gesture { none, part, pan, zoom, quickZoom }
+enum _Gesture { none, part, pan, zoom, quickZoom, orbit }
 
 /// The pan that keeps the stage point [at] where it is while the scale goes from [s0] to [s1]
 /// ([base] is the stage's origin before panning). Pinch, wheel, double-tap and the buttons all use it.
@@ -73,7 +73,9 @@ class _WorkshopViewState extends State<WorkshopView> with TickerProviderStateMix
   // start here, or the part would trail the finger by that much.
   Offset? downLocal;
   int _fingers = 0; // on the glass now
-  double startYaw = 0, startScale = 1;
+  double startYaw = 0, startPitch = 0, startScale = 1;
+  double _twist = 0, _lastRotation = 0;
+  bool _undecided = false; // two fingers down, not yet clear whether they pinch, twist or tilt
   Offset startPan = Offset.zero;
   (End, End, Verdict)? candidate;
 
@@ -81,19 +83,26 @@ class _WorkshopViewState extends State<WorkshopView> with TickerProviderStateMix
   // Smoothness: per-frame changes (a drag, a pinch, a spring) repaint only the stage through [_tick]. The screen
   // around it (strip, inspector, header) is rebuilt only when something it shows changes, like the view's name.
   final _tick = ValueNotifier<int>(0);
-  IsoView? _shownView;
+  String? _shownView;
   void _ping() {
-    if (nearestView != _shownView) {
-      _shownView = nearestView;
+    if (viewName != _shownView) {
+      _shownView = viewName;
       setState(() {});
     } else {
       _tick.value++;
     }
   }
 
-  late final AnimationController _yawAnim = AnimationController.unbounded(vsync: this)..addListener(() {
-      yaw = _yawAnim.value;
+  // Gliding to a standard view: yaw and pitch together, on one spring.
+  double _turnY0 = 0, _turnY1 = 0, _turnP0 = 0, _turnP1 = 0;
+  late final AnimationController _turnAnim = AnimationController.unbounded(vsync: this)
+    ..addListener(() {
+      final k = _turnAnim.value;
+      _turn(_turnY0 + (_turnY1 - _turnY0) * k, _turnP0 + (_turnP1 - _turnP0) * k);
       _ping();
+    })
+    ..addStatusListener((s) {
+      if (s == AnimationStatus.completed) _keepInView();
     });
   // Exploded view: 0 = together, 1 = every join slid apart. A critically damped spring, about 400 ms.
   late final AnimationController _explode = AnimationController.unbounded(vsync: this)..addListener(_ping);
@@ -286,8 +295,9 @@ class _WorkshopViewState extends State<WorkshopView> with TickerProviderStateMix
   @override
   void dispose() {
     _autosave?.cancel();
+    _wheelRest?.cancel();
     _saveDraft();
-    _yawAnim.dispose();
+    _turnAnim.dispose();
     _settle.dispose();
     _view.dispose();
     _explode.dispose();
@@ -321,6 +331,7 @@ class _WorkshopViewState extends State<WorkshopView> with TickerProviderStateMix
   Offset toScreen(V3 w) => centre + cam.project(w) * scale;
 
   void _glide(double s, Offset p) {
+    _turnAnim.stop(); // both move the pan: one at a time
     _viewS0 = scale;
     _viewP0 = pan;
     _viewS1 = s.clamp(0.25, 6.0);
@@ -336,6 +347,60 @@ class _WorkshopViewState extends State<WorkshopView> with TickerProviderStateMix
     _glide(s, zoomPan(at: at ?? _base, base: _base, pan: pan, s0: scale, s1: s));
   }
 
+  bool get isTop => pitch > math.pi / 2 - 0.03;
+  bool get isBelow => pitch < -0.03;
+  String get viewName => isTop ? t('Top', 'من فوق') : isBelow ? t('From below', 'من تحت') : pitch < 0.12 ? t('Side', 'من الجنب') : (ar ? nearestView.labelAr : nearestView.label);
+
+  /// The point the view turns about: what he is working on, kept where it is on the screen. (It used to turn about
+  /// one fixed spot on the floor, so a build standing away from that spot swung right off the screen.)
+  V3 _pivot = V3.zero;
+  void _pickPivot() {
+    V3 middle(Iterable<Placed> ps) {
+      var lo = const V3(double.infinity, double.infinity, double.infinity), hi = lo * -1;
+      for (final p in ps) {
+        final (a, b) = meshOf(p).bounds;
+        final o = _shown(p), x = o + a, y = o + b;
+        lo = V3(math.min(lo.x, x.x), math.min(lo.y, x.y), math.min(lo.z, x.z));
+        hi = V3(math.max(hi.x, y.x), math.max(hi.y, y.y), math.max(hi.z, y.z));
+      }
+      return (lo + hi) * 0.5;
+    }
+
+    if (a.parts.isEmpty) {
+      _pivot = V3.zero;
+      return;
+    }
+    final view = Offset.zero & stage;
+    final sel = a.parts[selected];
+    final all = middle(a.parts.values);
+    if (sel != null && view.contains(toScreen(middle([sel])))) {
+      _pivot = middle([sel]);
+    } else if (view.contains(toScreen(all))) {
+      _pivot = all;
+    } else {
+      // Zoomed in on one corner of a big build: the part nearest the middle of the screen.
+      double off(Placed p) => (toScreen(middle([p])) - view.center).distance;
+      _pivot = middle([a.parts.values.reduce((x, y) => off(x) <= off(y) ? x : y)]);
+    }
+  }
+
+  /// Set the camera angle, with [_pivot] staying where it is on the screen. Down to 80° from underneath.
+  void _turn(double y, double p) {
+    final at = toScreen(_pivot);
+    yaw = y;
+    pitch = p.clamp(-1.4, math.pi / 2);
+    pan += at - toScreen(_pivot);
+  }
+
+  /// Turn with the hand, by [d] pixels of drag: the near side follows it sideways, down looks more from above.
+  void _orbit(Offset d, [double perPx = 0.008]) {
+    _turn(yaw - d.dx * perPx, pitch + d.dy * perPx);
+    _ping();
+  }
+
+  bool _mouseTurning = false;
+  Timer? _wheelRest;
+
   Offset get _base => Offset(stage.width / 2, stage.height * 0.46);
 
   /// Where the whole build is on screen now (null: empty table).
@@ -348,6 +413,11 @@ class _WorkshopViewState extends State<WorkshopView> with TickerProviderStateMix
     }
     return box;
   }
+
+  @visibleForTesting
+  Rect? get buildOnScreen => _screenBox();
+  @visibleForTesting
+  void showAll() => _fit();
 
   /// "Out in space": after a pan or pinch leaves nothing of the build on the table, glide it back into view.
   void _keepInView() {
@@ -521,8 +591,10 @@ class _WorkshopViewState extends State<WorkshopView> with TickerProviderStateMix
   // ---------- gestures ----------
 
   void _start(ScaleStartDetails d) {
+    if (_mouseTurning) return; // a right-drag: the Listener turns the view
+    _twist = _lastRotation = 0;
     _view.stop();
-    _yawAnim.stop(); // grab it mid-turn: it stays where it is
+    _turnAnim.stop(); // grab it mid-turn: it stays where it is
     // [downLocal] only belongs to a first finger's own drag. A finger left on the glass when the other lifts
     // off a pinch starts a new gesture: it pans from where it is now and never grabs a part. (It used to start
     // from where a finger first touched, so the view jumped "into space" or the pump came along with it.)
@@ -530,14 +602,21 @@ class _WorkshopViewState extends State<WorkshopView> with TickerProviderStateMix
     lastLocal = startLocal = fresh ? downLocal! : d.localFocalPoint;
     downLocal = null;
     startYaw = yaw;
+    startPitch = pitch;
     startScale = scale;
     startPan = pan;
+    _pickPivot();
     if (d.pointerCount > 1) {
       g = _Gesture.zoom;
+      _undecided = true;
+      return;
+    }
+    if (HardwareKeyboard.instance.isShiftPressed) {
+      g = _Gesture.orbit; // a laptop without an easy right-drag
       return;
     }
     // Double-tap and hold, then slide: zoom with one thumb, as in Maps.
-    if (fresh && DateTime.now().difference(_lastTap).inMilliseconds < 320 && (startLocal - _lastTapAt).distance < 40) {
+    if (fresh && now().difference(_lastTap).inMilliseconds < 320 && (startLocal - _lastTapAt).distance < 40) {
       g = _Gesture.quickZoom;
       return;
     }
@@ -557,16 +636,38 @@ class _WorkshopViewState extends State<WorkshopView> with TickerProviderStateMix
   }
 
   void _update(ScaleUpdateDetails d) {
+    if (_mouseTurning) return;
+    // Two fingers side by side: the reported angle can hop by a whole turn on the slightest wobble, which used to
+    // spin the build out of sight. Add up the small steps instead.
+    final step = d.rotation - _lastRotation;
+    _twist += math.atan2(math.sin(step), math.cos(step));
+    _lastRotation = d.rotation;
     if (d.pointerCount > 1 && g != _Gesture.zoom) {
       if (g == _Gesture.part && _undo.isNotEmpty) {
         // The first finger landed on a part, but this is a pinch: the part goes back, nothing was edited.
         a.loadJson(jsonDecode(_undo.removeLast()) as Map<String, dynamic>);
       }
-      g = _Gesture.zoom;
-      startScale = scale;
-      startPan = pan;
-      startLocal = d.localFocalPoint;
-      candidate = null;
+      if (g != _Gesture.orbit) {
+        g = _Gesture.zoom;
+        _undecided = true;
+        startScale = scale;
+        startPan = pan;
+        startLocal = lastLocal = d.localFocalPoint;
+        candidate = null;
+      }
+    }
+    // Two fingers sliding up or down together, without spreading or twisting: tilt the view, as in Maps.
+    if (g == _Gesture.zoom && _undecided) {
+      final moved = d.localFocalPoint - startLocal;
+      if ((d.scale - 1).abs() > 0.05 || _twist.abs() > 0.1) {
+        _undecided = false;
+      } else if (moved.distance > 14) {
+        _undecided = false;
+        if (moved.dy.abs() > moved.dx.abs() * 1.4) {
+          g = _Gesture.orbit;
+          lastLocal = d.localFocalPoint;
+        }
+      }
     }
     switch (g) {
       case _Gesture.part:
@@ -589,11 +690,16 @@ class _WorkshopViewState extends State<WorkshopView> with TickerProviderStateMix
         // Zoom about the fingers: the point that was under them when the pinch began stays under them
         // (it used to drift towards the middle of the screen), and two fingers moving together pan.
         final ns = (startScale * d.scale).clamp(0.25, 6.0);
+        yaw = startYaw;
+        pitch = startPitch;
         pan = zoomPan(at: startLocal, base: _base, pan: startPan, s0: startScale, s1: ns) + (d.localFocalPoint - startLocal);
         scale = ns;
         // Two fingers twisting turn the scene with them (a twist under ~6° is just an unsteady pinch).
-        if (d.rotation.abs() > 0.1) yaw = startYaw + d.rotation;
+        if (_twist.abs() > 0.1) _turn(startYaw + (_twist - 0.1 * _twist.sign) * (pitch < 0 ? -1 : 1), startPitch);
         _ping();
+      case _Gesture.orbit:
+        _orbit(d.localFocalPoint - lastLocal);
+        lastLocal = d.localFocalPoint;
       case _Gesture.quickZoom:
         // Down zooms in, up zooms out, about the spot he tapped.
         final ns = (startScale * math.exp((d.localFocalPoint.dy - startLocal.dy) / 150)).clamp(0.25, 6.0);
@@ -658,15 +764,48 @@ class _WorkshopViewState extends State<WorkshopView> with TickerProviderStateMix
         Future.delayed(Duration(milliseconds: 420), () {
           if (mounted && g == _Gesture.none) _keepInView();
         });
-      case _Gesture.zoom || _Gesture.quickZoom:
-        // After a twist, glide to the nearest standard view so parts line up again.
-        if ((yaw - startYaw).abs() > 0.05) _turnTo(nearestView);
-        g = _Gesture.none;
+      case _Gesture.zoom || _Gesture.quickZoom || _Gesture.orbit:
+        g = _Gesture.none; // the view stays exactly as he left it
         _keepInView();
       default:
         g = _Gesture.none;
     }
   }
+
+  void _lifted() {
+    if (_mouseTurning) {
+      _mouseTurning = false;
+      _keepInView();
+      return;
+    }
+    _fingers = math.max(0, _fingers - 1);
+  }
+
+  /// Which way he is looking, always in the corner: drag it to turn (one thumb is enough), tap it for a straight view.
+  Widget _cube() => Tooltip(
+        message: t('Drag to turn, tap to straighten', 'اسحبه يلف المنظر، واضغطه يعدّله'),
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onPanStart: (_) {
+            _view.stop();
+            _turnAnim.stop();
+            _pickPivot();
+          },
+          onPanUpdate: (d) => _orbit(d.delta, 0.016),
+          onPanEnd: (_) => _keepInView(),
+          onTap: () {
+            final straight = (yaw - Camera.yawOf(nearestView)).remainder(2 * math.pi).abs() < 0.02 && (pitch - Camera.isoPitch).abs() < 0.02;
+            final next = IsoView.values[(nearestView.index + 1) % 4];
+            _turnTo(straight ? next : nearestView);
+          },
+          child: Container(
+            width: 58,
+            height: 58,
+            decoration: BoxDecoration(color: brand.paperRaised.withValues(alpha: 0.9), shape: BoxShape.circle, border: Border.all(color: brand.paperLine)),
+            child: RepaintBoundary(child: CustomPaint(painter: _CubePainter(this))),
+          ),
+        ),
+      );
 
   void _onSettle() {
     if (_settle.isCompleted) _settleFrom = {};
@@ -686,6 +825,8 @@ class _WorkshopViewState extends State<WorkshopView> with TickerProviderStateMix
     pan = zoomPan(at: e.localPosition, base: _base, pan: pan, s0: scale, s1: ns);
     scale = ns;
     _ping();
+    _wheelRest?.cancel();
+    _wheelRest = Timer(const Duration(milliseconds: 350), _keepInView);
   }
 
   /// Critically damped spring (no bounce) whose "response" is [seconds], like Apple's damping 1.0.
@@ -696,10 +837,11 @@ class _WorkshopViewState extends State<WorkshopView> with TickerProviderStateMix
 
   // Double-tap: zoom in twice as close about that spot; when already close, back out to everything.
   // Timed here, not with onDoubleTap, which would hold every single tap back ~300 ms.
+  DateTime Function() now = DateTime.now; // tests bring their own clock
   DateTime _lastTap = DateTime(0);
   Offset _lastTapAt = Offset.zero;
   void _tap(TapUpDetails d) {
-    final now = DateTime.now();
+    final now = this.now();
     final twice = now.difference(_lastTap).inMilliseconds < 320 && (d.localPosition - _lastTapAt).distance < 40;
     _lastTap = twice ? DateTime(0) : now;
     _lastTapAt = d.localPosition;
@@ -914,21 +1056,24 @@ class _WorkshopViewState extends State<WorkshopView> with TickerProviderStateMix
     if (box != null && room.intersect(box) != box) _fit(); // any of it off screen: show it all
   }
 
-  void _turnTo(IsoView v) {
+  void _turnTo(IsoView v) => v == IsoView.top ? _glideTo(yaw, isTop ? Camera.isoPitch : math.pi / 2) : _glideTo(Camera.yawOf(v), Camera.isoPitch);
+
+  void _glideTo(double target, double toPitch) {
     HapticFeedback.selectionClick();
-    if (v == IsoView.top) {
-      setState(() => pitch = pitch == math.pi / 2 ? Camera.isoPitch : math.pi / 2);
-      return;
-    }
-    _yawAnim.value = yaw;
-    var target = Camera.yawOf(v);
+    _view.stop();
+    _pickPivot();
     while (target - yaw > math.pi) {
       target -= 2 * math.pi;
     }
     while (yaw - target > math.pi) {
       target += 2 * math.pi;
     }
-    _yawAnim.animateWith(SpringSimulation(SpringDescription(mass: 1, stiffness: 260, damping: 2 * math.sqrt(260.0)), yaw, target, 0));
+    _turnY0 = yaw;
+    _turnY1 = target;
+    _turnP0 = pitch;
+    _turnP1 = toPitch;
+    _turnAnim.value = 0;
+    _turnAnim.animateWith(SpringSimulation(SpringDescription(mass: 1, stiffness: 260, damping: 2 * math.sqrt(260.0)), 0, 1, 0, snapToEnd: true));
   }
 
   IsoView get nearestView {
@@ -968,9 +1113,21 @@ class _WorkshopViewState extends State<WorkshopView> with TickerProviderStateMix
                   builder: (context, _, __) => Stack(children: [
                     Positioned.fill(
                       child: Listener(
-                        onPointerDown: (e) => downLocal = ++_fingers == 1 ? e.localPosition : null,
-                        onPointerUp: (_) => _fingers = math.max(0, _fingers - 1),
-                        onPointerCancel: (_) => _fingers = math.max(0, _fingers - 1),
+                        onPointerDown: (e) {
+                          if (e.buttons & (kSecondaryMouseButton | kMiddleMouseButton) != 0) {
+                            _mouseTurning = true; // right-drag turns the view, whatever is under the mouse
+                            _view.stop();
+                            _turnAnim.stop();
+                            _pickPivot();
+                            return;
+                          }
+                          downLocal = ++_fingers == 1 ? e.localPosition : null;
+                        },
+                        onPointerMove: (e) {
+                          if (_mouseTurning) _orbit(e.localDelta);
+                        },
+                        onPointerUp: (_) => _lifted(),
+                        onPointerCancel: (_) => _lifted(),
                         onPointerSignal: _wheel,
                         child: GestureDetector(
                           behavior: HitTestBehavior.opaque,
@@ -1014,7 +1171,8 @@ class _WorkshopViewState extends State<WorkshopView> with TickerProviderStateMix
                       ),
                     if (selected != null) Positioned.fill(child: ValueListenableBuilder<int>(valueListenable: _tick, builder: (c, _, __) => Stack(children: [_floatBar()]))),
                     Positioned(left: 0, right: 0, bottom: 14, child: Center(child: _controls())),
-                    if (a.parts.isNotEmpty && MediaQuery.sizeOf(context).shortestSide >= 600) PositionedDirectional(end: 12, top: guide != null ? 96 : 14, child: _zoomPill()),
+                    if (a.parts.isNotEmpty) Positioned(right: 12, top: guide != null ? 84 : 14, child: _cube()),
+                    if (a.parts.isNotEmpty && MediaQuery.sizeOf(context).shortestSide >= 600) PositionedDirectional(end: 12, top: guide != null ? 152 : 82, child: _zoomPill()),
                   ]),
                 );
               }),
@@ -1253,6 +1411,8 @@ class _WorkshopViewState extends State<WorkshopView> with TickerProviderStateMix
                 _turnTo(nearestView.next == IsoView.top ? IsoView.frontRight : nearestView.next);
               case 1:
                 _turnTo(IsoView.top);
+              case 4:
+                _glideTo(yaw, isBelow ? Camera.isoPitch : -Camera.isoPitch);
               case 2:
                 toggleExplode();
               case 3:
@@ -1265,7 +1425,8 @@ class _WorkshopViewState extends State<WorkshopView> with TickerProviderStateMix
           },
           itemBuilder: (_) => [
             PopupMenuItem(value: 0, child: ListTile(dense: true, leading: Icon(Icons.threesixty_rounded), title: Text(t('Turn the view', 'لف المنظر')))),
-            PopupMenuItem(value: 1, child: ListTile(dense: true, leading: Icon(pitch == math.pi / 2 ? Icons.view_in_ar_rounded : Icons.grid_view_rounded), title: Text(pitch == math.pi / 2 ? t('3D view', 'منظر ثلاثي') : t('Top view', 'من فوق')))),
+            PopupMenuItem(value: 1, child: ListTile(dense: true, leading: Icon(isTop ? Icons.view_in_ar_rounded : Icons.grid_view_rounded), title: Text(isTop ? t('3D view', 'منظر ثلاثي') : t('Top view', 'من فوق')))),
+            PopupMenuItem(value: 4, child: ListTile(dense: true, leading: Icon(Icons.flip_camera_android_outlined), title: Text(isBelow ? t('3D view', 'منظر ثلاثي') : t('From below', 'من تحت')))),
             PopupMenuItem(value: 2, enabled: a.joins.isNotEmpty && !exploded, child: ListTile(dense: true, leading: Icon(Icons.open_in_full_rounded), title: Text(t('Explode', 'فكّك')))),
             PopupMenuItem(value: 3, enabled: a.parts.isNotEmpty && guide == null, child: ListTile(dense: true, leading: Icon(Icons.layers_clear_outlined), title: Text(t('Clear the table', 'فضّي الطاولة')))),
           ],
@@ -1677,6 +1838,16 @@ final ui.ImageShader _grain = () {
   return ui.ImageShader(rec.endRecording().toImageSync(_grainPx.toInt(), _grainPx.toInt()), TileMode.repeated, TileMode.repeated, Matrix4.identity().storage, filterQuality: FilterQuality.medium);
 }();
 
+class _CubePainter extends CustomPainter {
+  _CubePainter(this.s) : super(repaint: s._tick);
+  final _WorkshopViewState s;
+  static final _mesh = Mesh([...box(V3.zero, const V3(10, 10, 10), galvanised), ...box(const V3(0, 5.4, 0), const V3(10, 0.8, 10), brand.copper)]); // copper is up
+  @override
+  void paint(Canvas canvas, Size size) => _mesh.paint(canvas, s.cam, origin: size.center(Offset.zero), scale: 2.1, shadow: false);
+  @override
+  bool shouldRepaint(_CubePainter old) => true;
+}
+
 class _StagePainter extends CustomPainter {
   _StagePainter(this.s) : super(repaint: s._tick);
   final _WorkshopViewState s;
@@ -1687,7 +1858,7 @@ class _StagePainter extends CustomPainter {
     final frame = Rect.fromLTRB(inset, inset, size.width - inset, size.height - inset);
     canvas.clipRect(Offset.zero & size); // a CustomPaint is not clipped: the floor would spill over the header
     final floorY = _floor(canvas);
-    final view = s.pitch == math.pi / 2 ? (s.ar ? 'من فوق' : 'TOP') : (s.ar ? s.nearestView.labelAr : s.nearestView.label.toUpperCase());
+    final view = s.viewName.toUpperCase();
     final gridCm = (60 / s.scale).round();
     final tp = TextPainter(
       text: TextSpan(text: s.ar ? '$view · المربع $gridCm سم' : '$view · GRID $gridCm CM', style: brand.mono(10, weight: 600, color: Color(0xFF8A8172)).copyWith(letterSpacing: 1)),
@@ -1696,7 +1867,7 @@ class _StagePainter extends CustomPainter {
     if (s.a.parts.isNotEmpty) tp.paint(canvas, Offset(frame.left + 14, frame.top + 12)); // an empty table shows the welcome instead
 
     final cam = s.cam;
-    s._shadowsUnder(canvas, (p) => s.toScreen(s._shown(p)), s.scale, Mesh.shadowOpacity);
+    if (s.pitch > 0.03) s._shadowsUnder(canvas, (p) => s.toScreen(s._shown(p)), s.scale, Mesh.shadowOpacity); // from below the floor is glass
     final drawn = <String>{};
     for (final p in s._farToNear()) {
       final origin = s.toScreen(s._shown(p));
@@ -1860,9 +2031,11 @@ class _StagePainter extends CustomPainter {
         }
       }
     }
+    if (s.pitch > 0.03) {
     final v = ui.Vertices(VertexMode.triangles, xy, textureCoordinates: uv, colors: col);
     canvas.drawVertices(v, BlendMode.modulate, Paint()..shader = _grain);
     v.dispose();
+    }
     final line = Paint()..strokeWidth = 1;
     final ink = brand.darkMode ? Color(0xFFF1EBDD) : Color(0xFF6B5E48);
     for (var i = -n; i <= n; i++) {

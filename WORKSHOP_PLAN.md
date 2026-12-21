@@ -160,8 +160,8 @@ Phase 8 adds hosting and storage per company.
 
 | # | Step | What he gets | Needs | Done when |
 |---|---|---|---|---|
-| B1 | **The view never jumps away** | Turning, zooming or switching to top view keeps the build where it was on screen | — | A test turns, tilts and zooms a build placed off-centre: it never leaves the screen, and "Show all" is never needed |
-| B2 | **Turn freely, even underneath** | Mouse: right-drag turns. Phone: twist with two fingers to turn, slide two fingers up or down to tilt. A small cube shows where he is; tap it for a standard view. From below, the floor turns see-through | B1 | He looks at a pump's base from below with only the mouse, and with only his fingers |
+| B1 | **The view never jumps away** (built, waiting for the iPhone check) | Turning, zooming or switching to top view keeps the build where it was on screen | — | A test turns, tilts and zooms a build placed off-centre: it never leaves the screen, and "Show all" is never needed |
+| B2 | **Turn freely, even underneath** (built, waiting for the iPhone check) | Mouse: right-drag turns. Phone: twist with two fingers to turn, slide two fingers up or down to tilt. A small cube shows where he is; tap it for a standard view. From below, the floor turns see-through | B1 | He looks at a pump's base from below with only the mouse, and with only his fingers |
 | B3 | **Live for real** | Real AI answers on the live app, no sleeping, smooth on his phone | Anthropic credit (Ali) | One real picture, one real edit and one voice message work live; zoom with 15 parts recorded on the iPhone without stutter |
 | B4 | **Connections that help** | Drag from one open joint to another and Ammarc runs the pipe between them, elbows included. Moving a pump takes its pipes along | B1 | Pump to tank connected with one drag; the parts list is right |
 | B5 | **See it run** | "Run" on a finished build: the motor turns, water moves through the pipes, the tank fills. He can close a valve and see what stops. Dead ends, a closed suction or a missing part are pointed out | B4 | The cooling-water pump set runs, stops when the valve is closed, and says why |
