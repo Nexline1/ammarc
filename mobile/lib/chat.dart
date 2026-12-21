@@ -510,7 +510,7 @@ class Bubble extends StatelessWidget {
   Widget _tools(bool over, List<Widget> children) => AnimatedOpacity(
         opacity: over || !hasMouse ? 1 : 0,
         duration: Duration(milliseconds: 120),
-        child: Transform.translate(offset: Offset(m.role == 'user' ? 0 : (_s.lang == 'ar' ? 10 : -10), 0), child: Row(mainAxisSize: MainAxisSize.min, children: children)),
+        child: Transform.translate(offset: Offset(m.role == 'user' ? 0 : -10, 0), child: Row(mainAxisSize: MainAxisSize.min, children: children)),
       );
 
   /// The formats that fit this answer: a picture as a picture, PDF or slides; words as PDF or a text file.
@@ -723,14 +723,14 @@ PopupMenuItem<String> _menuItem(String v, IconData i, String label, {String? hin
 /// A small menu under the end of [anchor] (the dots on a row, a button under a message).
 Future<String?> _popMenu(BuildContext context, BuildContext anchor, List<PopupMenuEntry<String>> items) {
   final box = anchor.findRenderObject()! as RenderBox, screen = Navigator.of(context).overlay!.context.findRenderObject()! as RenderBox;
-  final at = box.localToGlobal(Offset.zero, ancestor: screen) & box.size, ar = _s.lang == 'ar';
+  final at = box.localToGlobal(Offset.zero, ancestor: screen) & box.size;
   return showMenu<String>(
     context: context,
     color: paperRaised,
     elevation: 8,
     constraints: BoxConstraints(minWidth: 210, maxWidth: 320),
     shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16), side: BorderSide(color: line)),
-    position: RelativeRect.fromLTRB(ar ? at.left : at.right - 40, at.bottom - 6, ar ? screen.size.width - at.left - 40 : screen.size.width - at.right, 0),
+    position: RelativeRect.fromLTRB(at.right - 40, at.bottom - 6, screen.size.width - at.right, 0),
     items: items,
   );
 }
@@ -1065,7 +1065,7 @@ class _Composer extends StatelessWidget {
           onSubmitted: (_) => onSend(),
           style: ui(17.5, color: ink),
           decoration: InputDecoration(
-            hintText: Mic.i.on ? t('listening') : t('message'),
+            hintTextDirection: _s.lang == 'ar' ? TextDirection.rtl : TextDirection.ltr, hintText: Mic.i.on ? t('listening') : t('message'),
             hintStyle: ui(17.5, color: muted),
             border: InputBorder.none,
             isDense: true,
