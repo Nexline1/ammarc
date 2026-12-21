@@ -4,6 +4,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/painting.dart';
 
+import 'drawn.dart' show drawnPart;
 import 'iso.dart';
 
 // ---------- materials (plan §3) ----------
@@ -974,7 +975,7 @@ final parts = <PartDef>[
   ),
 ];
 
-final partsById = {for (final p in parts) p.id: p};
+final partsById = {for (final p in parts) p.id: p, 'drawn': drawnPart};
 /// An id this phone doesn't know yet (his own part, still loading) draws as a plain grey box instead of crashing.
 PartDef partById(String id) => partsById[id] ?? PartDef(
       id: id, en: 'Part', ar: 'قطعة', family: Family.pipework, sizes: const ['as built'], label: (_) => '',

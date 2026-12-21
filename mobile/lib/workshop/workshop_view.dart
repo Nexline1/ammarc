@@ -23,6 +23,7 @@ import '../brand.dart' as brand;
 import '../chat.dart' show ChatHome;
 import 'assembly.dart';
 import 'builds.dart';
+import 'drawn.dart';
 import 'flow.dart';
 import 'gallery.dart' show PartPainter, thumbMesh;
 import 'iso.dart';
@@ -30,6 +31,8 @@ import 'my_parts.dart';
 import 'parts.dart';
 import 'routing.dart';
 import '../raster.dart' show decode, forClaude;
+
+part 'draw_view.dart';
 
 const _ink = outlineInk;
 
@@ -51,7 +54,7 @@ class WorkshopResult {
   final List<double> sizeCm; // the picture's width × height in cm
 }
 
-enum _Gesture { none, part, pan, zoom, quickZoom, orbit, link }
+enum _Gesture { none, part, pan, zoom, quickZoom, orbit, link, draw, pull }
 
 /// The pan that keeps the stage point [at] where it is while the scale goes from [s0] to [s1]
 /// ([base] is the stage's origin before panning). Pinch, wheel, double-tap and the buttons all use it.
@@ -105,7 +108,9 @@ class _WorkshopViewState extends State<WorkshopView> with TickerProviderStateMix
       _ping();
     })
     ..addStatusListener((s) {
-      if (s == AnimationStatus.completed) _keepInView();
+      if (s != AnimationStatus.completed) return;
+      _fitAfterTurn ? _fit() : _keepInView();
+      _fitAfterTurn = false;
     });
   // Exploded view: 0 = together, 1 = every join slid apart. A critically damped spring, about 400 ms.
   late final AnimationController _explode = AnimationController.unbounded(vsync: this)..addListener(_ping);
@@ -316,6 +321,15 @@ class _WorkshopViewState extends State<WorkshopView> with TickerProviderStateMix
 
   // ---------- model helpers ----------
 
+  // The pencil (draw_view.dart).
+  _Pen? pen; // what he is drawing now
+  String penDn = 'DN100';
+  final ink = <V3>[]; // the stroke, on the table
+  V3 _penAt = V3.zero, _penN = const V3(0, 1, 0); // the plane he draws on
+  (int, V3, V3)? pulling; // the handle in his hand
+  Drawn? _pullFrom;
+  bool _fitAfterTurn = false;
+
   // ---------- Run: see the finished build work ----------
   Sim? sim; // non-null while it runs
   final level = <String, double>{}; // how full each tank is, 0..1
@@ -337,8 +351,8 @@ class _WorkshopViewState extends State<WorkshopView> with TickerProviderStateMix
         halted = true;
         setState(() => sim = Sim()
           ..problems.add(full
-              ? (en: 'The ${p.def.en.toLowerCase()} is full, so the pump stopped. Press Run to start again.', ar: '${p.def.ar} امتلى، فوقفت المضخة. اضغط «شغّل» تعيدها.')
-              : (en: 'The ${p.def.en.toLowerCase()} is empty, so the pump stopped. Press Run to start again.', ar: '${p.def.ar} فضى، فوقفت المضخة. اضغط «شغّل» تعيدها.')));
+              ? (en: 'The ${p.en.toLowerCase()} is full, so the pump stopped. Press Run to start again.', ar: '${p.ar} امتلى، فوقفت المضخة. اضغط «شغّل» تعيدها.')
+              : (en: 'The ${p.en.toLowerCase()} is empty, so the pump stopped. Press Run to start again.', ar: '${p.ar} فضى، فوقفت المضخة. اضغط «شغّل» تعيدها.')));
         return;
       }
     }
@@ -459,6 +473,7 @@ class _WorkshopViewState extends State<WorkshopView> with TickerProviderStateMix
   }
 
   Mesh meshOf(Placed p) => _meshes.putIfAbsent('${p.partId}|${p.size}|${p.turns}|${p.up}', () {
+        if (_meshes.length > 400) Future.microtask(_meshes.clear); // pulling a side makes a new one each step
         final m = p.def.build(p.size);
         if (p.turns == 0 && p.up == 0) return m;
         return Mesh([for (final f in m.faces) f.map(p.out)]);
@@ -765,6 +780,12 @@ class _WorkshopViewState extends State<WorkshopView> with TickerProviderStateMix
       g = _Gesture.orbit; // a laptop without an easy right-drag
       return;
     }
+    if (pen != null) {
+      g = pen == _Pen.joint ? _Gesture.pan : _Gesture.draw;
+      if (g == _Gesture.draw) _penDown(startLocal);
+      return;
+    }
+    if (fresh && _grabHandle(startLocal)) return;
     // Double-tap and hold, then slide: zoom with one thumb, as in Maps.
     if (fresh && now().difference(_lastTap).inMilliseconds < 320 && (startLocal - _lastTapAt).distance < 40) {
       g = _Gesture.quickZoom;
@@ -810,6 +831,8 @@ class _WorkshopViewState extends State<WorkshopView> with TickerProviderStateMix
         _lifts = [];
       }
       linkEnd = linkTo = null;
+      ink.clear();
+      if (g == _Gesture.pull) _pullDone();
       if (g != _Gesture.orbit) {
         g = _Gesture.zoom;
         _undecided = true;
@@ -845,6 +868,10 @@ class _WorkshopViewState extends State<WorkshopView> with TickerProviderStateMix
         if (c != null && c.$3.ok && (candidate == null || c.$2 != candidate!.$2)) HapticFeedback.selectionClick();
         candidate = c;
         _ping();
+      case _Gesture.draw:
+        _penMove(d.localFocalPoint);
+      case _Gesture.pull:
+        _pull(d.localFocalPoint);
       case _Gesture.link:
         linkAt = d.localFocalPoint;
         final to = _nearestOpen(linkAt, a.parts.keys.where((u) => u != linkEnd!.uid), 44);
@@ -919,6 +946,12 @@ class _WorkshopViewState extends State<WorkshopView> with TickerProviderStateMix
         g = _Gesture.none;
         if (_lifts.isNotEmpty) _relay();
         setState(() {});
+      case _Gesture.draw:
+        g = _Gesture.none;
+        _penUp();
+      case _Gesture.pull:
+        g = _Gesture.none;
+        _pullDone();
       case _Gesture.link:
         final from = linkEnd!, to = linkTo, on = to?.uid ?? partAt(linkAt);
         g = _Gesture.none;
@@ -946,6 +979,12 @@ class _WorkshopViewState extends State<WorkshopView> with TickerProviderStateMix
       default:
         g = _Gesture.none;
     }
+  }
+
+  void _pullDone() {
+    pulling = null;
+    if (_lifts.isNotEmpty) _relay();
+    setState(() {});
   }
 
   void _lifted() {
@@ -1017,6 +1056,7 @@ class _WorkshopViewState extends State<WorkshopView> with TickerProviderStateMix
   DateTime _lastTap = DateTime(0);
   Offset _lastTapAt = Offset.zero;
   void _tap(TapUpDetails d) {
+    if (pen != null) return pen == _Pen.joint ? _placeJoint(d.localPosition) : null;
     final now = this.now();
     final twice = now.difference(_lastTap).inMilliseconds < 320 && (d.localPosition - _lastTapAt).distance < 40;
     _lastTap = twice ? DateTime(0) : now;
@@ -1050,11 +1090,15 @@ class _WorkshopViewState extends State<WorkshopView> with TickerProviderStateMix
       return;
     }
     if (hit != selected) HapticFeedback.selectionClick();
-    setState(() => selected = hit);
+    setState(() {
+      selected = hit;
+      if (a.parts[hit]?.partId == 'drawn' && inspTab == 0) inspTab = 1; // what he drew: straight to its sizes
+    });
   }
 
   /// Long-press on a joint: the two parts come apart.
   void _longPress(LongPressStartDetails d) {
+    if (pen != null) return;
     for (final j in [...a.joins]) {
       final p = a.parts[j.a.uid]!;
       if ((toScreen(p.worldPos(p.port(j.a.port))) - d.localPosition).distance < 30) {
@@ -1097,7 +1141,7 @@ class _WorkshopViewState extends State<WorkshopView> with TickerProviderStateMix
   /// view moves. Hidden while it is being dragged.
   Widget _floatBar() {
     final p = a.parts[selected];
-    if (p == null || g == _Gesture.part || stage == Size.zero) return SizedBox.shrink();
+    if (p == null || pen != null || g == _Gesture.part || g == _Gesture.pull || stage == Size.zero) return SizedBox.shrink();
     final b = meshOf(p).projectedBounds(cam).shift(cam.project(_shown(p)));
     final r = Rect.fromLTRB(centre.dx + b.left * scale, centre.dy + b.top * scale, centre.dx + b.right * scale, centre.dy + b.bottom * scale);
     final open = a.openPipes(p.uid).isNotEmpty && a.parts.length > 1;
@@ -1215,7 +1259,7 @@ class _WorkshopViewState extends State<WorkshopView> with TickerProviderStateMix
         ]),
       ];
 
-  String _label(End e) => '${a.parts[e.uid]!.def.en.toLowerCase()} (${a.parts[e.uid]!.port(e.port).type.label})';
+  String _label(End e) => '${a.parts[e.uid]!.en.toLowerCase()} (${a.parts[e.uid]!.port(e.port).type.label})';
 
   // ---------- actions ----------
 
@@ -1355,7 +1399,7 @@ class _WorkshopViewState extends State<WorkshopView> with TickerProviderStateMix
                         ),
                       ),
                     ),
-                    if (a.parts.isEmpty && guide == null) _empty(),
+                    if (a.parts.isEmpty && guide == null && pen == null) _empty(),
                     if (guide != null) Positioned(top: 10, left: 12, right: 12, child: _card()),
                     if (sim != null) Positioned(top: guide != null ? 84 : 14, left: 14, right: 82, child: Align(alignment: Alignment.topLeft, child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 420), child: _runCard()))),
                     if (pill != null)
@@ -1382,7 +1426,7 @@ class _WorkshopViewState extends State<WorkshopView> with TickerProviderStateMix
                         ),
                       ),
                     if (selected != null) Positioned.fill(child: ValueListenableBuilder<int>(valueListenable: _tick, builder: (c, _, __) => Stack(children: [_floatBar()]))),
-                    Positioned(left: 0, right: 0, bottom: 14, child: Center(child: _controls())),
+                    Positioned(left: 0, right: 0, bottom: 14, child: pen != null ? const SizedBox.shrink() : Center(child: _controls())),
                     if (a.parts.isNotEmpty) Positioned(right: 12, top: guide != null ? 84 : 14, child: _cube()),
                     if (a.parts.isNotEmpty && MediaQuery.sizeOf(context).shortestSide >= 600) PositionedDirectional(end: 12, top: guide != null ? 152 : 82, child: _zoomPill()),
                   ]),
@@ -1402,8 +1446,8 @@ class _WorkshopViewState extends State<WorkshopView> with TickerProviderStateMix
   /// The tray or the selected part's panel. On a phone held upright it sits under the table; on a wide screen it is
   /// a rail at the side. Either way it folds to a slim handle (his ask: "an arrow to hide it and bring it back").
   Widget _panel(Placed? sel, bool wide) {
-    final content = sel != null ? _inspector(sel) : _library();
-    final label = sel != null ? (ar ? sel.def.ar : sel.def.en) : t('Parts', 'القطع');
+    final content = pen != null ? _penPanel() : sel != null ? _inspector(sel) : _library();
+    final label = sel != null ? (ar ? sel.ar : sel.en) : t('Parts', 'القطع');
     void toggle() {
       HapticFeedback.selectionClick();
       setState(() => panelOpen = !panelOpen);
@@ -1549,7 +1593,14 @@ class _WorkshopViewState extends State<WorkshopView> with TickerProviderStateMix
               ),
               SizedBox(height: 18),
             ],
-            Text(t('Tap or drag a part from below.', 'اضغط أو اسحب قطعة من تحت.'), textAlign: TextAlign.center, style: brand.display(17, weight: 600)),
+            OutlinedButton.icon(
+              onPressed: () => startDraw(_Pen.shape),
+              style: OutlinedButton.styleFrom(side: BorderSide(color: brand.copper, width: 1.5), shape: StadiumBorder(), padding: EdgeInsets.symmetric(horizontal: 20, vertical: 13)),
+              icon: Icon(Icons.draw_rounded, color: brand.copper),
+              label: Text(t('Draw it by hand', 'ارسمها بإيدك'), style: brand.ui(15.5, weight: 600, color: brand.graphite)),
+            ),
+            SizedBox(height: 18),
+            Text(t('Or tap or drag a part from below.', 'أو اضغط أو اسحب قطعة من تحت.'), textAlign: TextAlign.center, style: brand.display(17, weight: 600)),
             SizedBox(height: 6),
             Text(t('Bring two parts together: green rings snap,\nred rings say why not.', 'قرّب قطعتين: الحلقات الخضراء تركب،\nوالحمراء تقول ليش لا.'), textAlign: TextAlign.center, style: brand.ui(14, color: brand.graphiteSoft, height: 1.45)),
             SizedBox(height: 22),
@@ -1773,6 +1824,7 @@ class _WorkshopViewState extends State<WorkshopView> with TickerProviderStateMix
 
   List<Widget> _shelfItems(int tab) => tab == 0
                 ? [
+                    if (guide == null) _drawTile(),
                     if (guide == null) _myPartTile(),
                     // In a guided build each tile carries the size that step needs (a DN50 stand, a cover held open).
                     for (final (p, sz) in guide == null
@@ -1937,10 +1989,12 @@ class _WorkshopViewState extends State<WorkshopView> with TickerProviderStateMix
         );
     final joined = p.ports.where((x) => !a.isFree(End(p.uid, x.id))).length;
     final body = switch (inspTab) {
+      0 when p.partId == 'drawn' && p.ports.isEmpty => Text(t('You drew this. Pull its copper handles, or set exact sizes under Specs.', 'هذا من رسمك. اسحب مقابضه النحاسية، أو حط المقاس بالضبط من «المقاسات».'), textDirection: ar ? TextDirection.rtl : null, style: brand.ui(13.5, color: brand.graphiteSoft, height: 1.45)),
       0 => Text('${ar ? '' : '${_cap(partMaterial[p.partId] ?? 'steel')}. '}${t('$joined of ${p.ports.length} joints connected.', '$joined من ${p.ports.length} وصلات مركبة.')}${_runText(p)}', textDirection: ar ? TextDirection.rtl : null, style: brand.ui(13.5, color: brand.graphiteSoft, height: 1.45)),
       1 => ConstrainedBox(constraints: BoxConstraints(maxHeight: 230), child: SingleChildScrollView(child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
-          Text(p.def.label(p.size), style: brand.mono(13, weight: 600)),
-          if (p.partId == 'pipe-straight') ..._pipeSpecs(p, allowed.length > 1)
+          if (p.partId != 'drawn') Text(p.def.label(p.size), style: brand.mono(13, weight: 600)),
+          if (p.partId == 'drawn') ..._drawnSpecs(p)
+          else if (p.partId == 'pipe-straight') ..._pipeSpecs(p, allowed.length > 1)
           else if (sizes.isNotEmpty) ...[
             SizedBox(height: 8),
             Wrap(spacing: 8, runSpacing: 6, crossAxisAlignment: WrapCrossAlignment.center, children: [
@@ -1988,7 +2042,7 @@ class _WorkshopViewState extends State<WorkshopView> with TickerProviderStateMix
       padding: EdgeInsets.fromLTRB(16, 10, 8, 4 + MediaQuery.paddingOf(context).bottom),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
         Row(children: [
-          Expanded(child: Text(ar ? p.def.ar : p.def.en, maxLines: 1, overflow: TextOverflow.ellipsis, style: brand.display(19, weight: 650))),
+          Expanded(child: Text(ar ? p.ar : p.en, maxLines: 1, overflow: TextOverflow.ellipsis, style: brand.display(19, weight: 650))),
           IconButton(tooltip: t('Done', 'تم'), visualDensity: VisualDensity.compact, onPressed: () => setState(() => selected = null), icon: Icon(Icons.check_rounded, color: brand.graphite)),
         ]),
         SingleChildScrollView(
@@ -2097,7 +2151,7 @@ class _StagePainter extends CustomPainter {
       if (p.uid == s.selected) {
         final b = s.meshOf(p).projectedBounds(cam);
         final r = Rect.fromLTRB(origin.dx + b.left * s.scale, origin.dy + b.top * s.scale, origin.dx + b.right * s.scale, origin.dy + b.bottom * s.scale).inflate(8);
-        _dashed(canvas, RRect.fromRectAndRadius(r, Radius.circular(10)), Color(0xFFE8743A)); // copper: the selection
+        if (s._handles.isEmpty || p.set != null) _dashed(canvas, RRect.fromRectAndRadius(r, Radius.circular(10)), Color(0xFFE8743A)); // copper: the selection
       }
     }
 
@@ -2175,6 +2229,8 @@ class _StagePainter extends CustomPainter {
       canvas.drawRRect(RRect.fromRectAndRadius(box, Radius.circular(8)), Paint()..color = brand.copper);
       tp.paint(canvas, box.topLeft + Offset(7, 4));
     }
+
+    s._paintDrawing(canvas);
 
     // The snap "clack": a green ring that widens and fades where the two ports met.
     if (s._flash.isAnimating && s._flashAt != null) {

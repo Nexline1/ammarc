@@ -5,6 +5,7 @@ import 'parts.dart';
 
 const _movers = {'centrifugal-pump': ('suction', 'discharge'), 'duct-fan': ('a', 'b')};
 const _stores = {'air-receiver', 'steel-tank'};
+bool _isStore(Placed p) => _stores.contains(p.partId) || p.partId == 'drawn'; // a drawn shape with a pipe joint is a tank
 const _sources = {'reduction-pot'};
 const _outlets = {'fire-hydrant', 'safety-shower', 'exhaust-stack'};
 const _deadEnds = {'blind-flange', 'pipe-cap'};
@@ -61,7 +62,7 @@ Iterable<Port> _through(Placed p) => p.ports.where((x) => const {PortType.pipeEn
     }
     final o = a.joins.firstWhere((j) => j.touches(e)).other(e), p = a.parts[o.uid]!;
     if (came.containsKey(p.uid) || p.uid == start.uid) continue;
-    final Words name = (en: 'the ${p.def.en.toLowerCase()}', ar: p.def.ar);
+    final Words name = (en: 'the ${p.en.toLowerCase()}', ar: p.ar);
     if (_deadEnds.contains(p.partId)) {
       stops.add((en: 'The line ends at ${name.en}.', ar: 'الخط مسدود عند ${name.ar}.'));
       continue;
@@ -75,9 +76,9 @@ Iterable<Port> _through(Placed p) => p.ports.where((x) => const {PortType.pipeEn
       stops.add((en: '${_cap(name.en)} faces the wrong way.', ar: '${name.ar} مركّب بالعكس.'));
       continue;
     }
-    if (_stores.contains(p.partId) || (down ? _outlets : _sources).contains(p.partId)) {
+    if (_isStore(p) || (down ? _outlets : _sources).contains(p.partId)) {
       mark(e.uid, e.port);
-      if (_stores.contains(p.partId)) fills[p.uid] = down ? 1 : -1;
+      if (_isStore(p)) fills[p.uid] = down ? 1 : -1;
       to.add(name);
       continue;
     }

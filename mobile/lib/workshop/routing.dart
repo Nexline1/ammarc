@@ -21,31 +21,38 @@ typedef _Piece = ({String part, String size, V3 at, V3 x, V3 y, String enter, St
   final qa = pa.port(from.port), qb = pb.port(to.port);
   final da = pa.worldFacing(qa), db = pb.worldFacing(qb);
   if (_axis(da) < 0 || _axis(db) < 0) return null;
-  V3 across(V3 d) => d.y.abs() > 0.5 ? const V3(1, 0, 0) : const V3(0, 1, 0);
   var s = pa.worldPos(qa), e = pb.worldPos(qb);
   final head = <_Piece>[], tail = <_Piece>[];
   if (qa.type == PortType.flangeFace) {
     final l = flangeLen(qa.size);
-    head.add((part: 'flange-pair', size: qa.size, at: s + da * (l / 2), x: da * -1, y: across(da), enter: 'face', leave: 'neck'));
+    head.add((part: 'flange-pair', size: qa.size, at: s + da * (l / 2), x: da * -1, y: _across(da), enter: 'face', leave: 'neck'));
     s = s + da * l;
   }
   if (qa.size != qb.size) {
     final down = dnAll.indexOf(qa.size) > dnAll.indexOf(qb.size);
     final size = down ? '${qa.size}>${qb.size}' : '${qb.size}>${qa.size}';
     if (!partById('pipe-reducer').sizes.contains(size)) return null;
-    head.add((part: 'pipe-reducer', size: size, at: s + da * 9, x: down ? da : da * -1, y: across(da), enter: down ? 'big' : 'small', leave: down ? 'small' : 'big'));
+    head.add((part: 'pipe-reducer', size: size, at: s + da * 9, x: down ? da : da * -1, y: _across(da), enter: down ? 'big' : 'small', leave: down ? 'small' : 'big'));
     s = s + da * 18;
   }
   final dn = qb.size;
   if (qb.type == PortType.flangeFace) {
     final l = flangeLen(dn);
-    tail.add((part: 'flange-pair', size: dn, at: e + db * (l / 2), x: db * -1, y: across(db), enter: 'neck', leave: 'face'));
+    tail.add((part: 'flange-pair', size: dn, at: e + db * (l / 2), x: db * -1, y: _across(db), enter: 'neck', leave: 'face'));
     e = e + db * l;
   }
 
   final way = _way(a, s, _axis(da), e, _axis(db * -1), elbowA(dn), od(dn) / 2, from.uid, to.uid, avoid);
   if (way == null) return null;
-  final r = elbowA(dn), pts = way.$1, run = <_Piece>[];
+  final run = _along(way.$1, dn, da);
+  return (pieces: [...head, ...run, ...tail], cost: way.$2);
+}
+
+V3 _across(V3 d) => d.y.abs() > 0.5 ? const V3(1, 0, 0) : const V3(0, 1, 0);
+
+/// Straight pipe and elbows along [pts], whose sides are square to the table.
+List<_Piece> _along(List<V3> pts, String dn, V3 da) {
+  final r = elbowA(dn), run = <_Piece>[];
   for (var i = 0; i + 1 < pts.length; i++) {
     final d = pts[i + 1] - pts[i], dir = d.length < 1e-6 ? da : d.unit;
     final x = _axes[_axis(dir)];
@@ -53,14 +60,14 @@ typedef _Piece = ({String part, String size, V3 at, V3 x, V3 y, String enter, St
     if (len > 0.05) {
       final n = (len / 600).ceil(); // pipe comes in 6 m lengths
       for (var k = 0; k < n; k++) {
-        run.add((part: 'pipe-straight', size: '$dn@${len / n}', at: pts[i] + x * (t0 + (k + 0.5) * len / n), x: x, y: across(x), enter: 'a', leave: 'b'));
+        run.add((part: 'pipe-straight', size: '$dn@${len / n}', at: pts[i] + x * (t0 + (k + 0.5) * len / n), x: x, y: _across(x), enter: 'a', leave: 'b'));
       }
     }
     if (i + 2 < pts.length) {
       run.add((part: 'pipe-elbow-90', size: dn, at: pts[i + 1], x: x, y: _axes[_axis((pts[i + 2] - pts[i + 1]).unit)], enter: 'a', leave: 'b'));
     }
   }
-  return (pieces: [...head, ...run, ...tail], cost: way.$2);
+  return run;
 }
 
 /// Shortest square route: corners on a grid of useful coordinates, each elbow costing as much as 45 cm of pipe.
@@ -173,6 +180,20 @@ extension Routing on Assembly {
     joins.add(Join(last, to));
     runs[run] = (from, to);
     return null;
+  }
+
+  /// A pipe drawn by hand: laid along its line, joined up. Returns its first piece.
+  Placed? layAlong(List<V3> pts, String dn) {
+    Placed? first, last;
+    String? leave;
+    for (final q in _along(pts, dn, (pts[1] - pts[0]).unit)) {
+      final p = add(q.part, q.at, size: q.size)..face(q.x, q.y);
+      if (last != null) joins.add(Join(End(last.uid, leave!), End(p.uid, q.enter)));
+      first ??= p;
+      last = p;
+      leave = q.leave;
+    }
+    return first;
   }
 
   /// The easiest pair of open joints between two parts (or null).

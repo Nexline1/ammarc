@@ -2,6 +2,7 @@
 // with a plain reason for every refusal. No drawing here, so it is fully testable.
 import 'dart:math' as math;
 
+import 'drawn.dart';
 import 'iso.dart';
 import 'parts.dart';
 
@@ -15,9 +16,12 @@ class Placed {
   int up = 0; // which side it stands on, before turning ([V3.tip]): a riser is a pipe with its end up
   bool closed = false; // a valve or damper he shut while running
   String? run; // laid by Ammarc as part of this pipe run: laid again when an end moves
+  String? set; // drawn together (the walls of a room): they move and turn as one
   String? mat, sch; // pipework: material and wall schedule he chose (null = the part's usual)
 
   PartDef get def => partById(partId);
+  String get en => partId == 'drawn' ? Drawn.of(size).en : def.en;
+  String get ar => partId == 'drawn' ? Drawn.of(size).ar : def.ar;
   List<Port> get ports => def.ports(size);
   Port port(String id) => ports.firstWhere((p) => p.id == id);
   V3 out(V3 v) => v.tip(up).turn(turns); // part space to world directions
@@ -36,18 +40,20 @@ class Placed {
 
   static final _boxes = <String, (V3, V3)>{};
   (V3, V3) get worldBox {
+    if (_boxes.length > 1000) _boxes.clear();
     final (lo, hi) = _boxes['$partId|$size'] ??= def.build(size).bounds;
     final a = pos + out(lo), b = pos + out(hi);
     return (V3(math.min(a.x, b.x), math.min(a.y, b.y), math.min(a.z, b.z)), V3(math.max(a.x, b.x), math.max(a.y, b.y), math.max(a.z, b.z)));
   }
 
-  Map<String, Object> toJson() => {'uid': uid, 'part': partId, 'size': size, 'pos': [pos.x, pos.y, pos.z], 'turns': turns, if (up != 0) 'up': up, if (closed) 'closed': true, if (run != null) 'run': run!, if (mat != null) 'mat': mat!, if (sch != null) 'sch': sch!};
+  Map<String, Object> toJson() => {'uid': uid, 'part': partId, 'size': size, 'pos': [pos.x, pos.y, pos.z], 'turns': turns, if (up != 0) 'up': up, if (closed) 'closed': true, if (run != null) 'run': run!, if (set != null) 'set': set!, if (mat != null) 'mat': mat!, if (sch != null) 'sch': sch!};
   factory Placed.fromJson(Map<String, dynamic> j) {
     final p = (j['pos'] as List).cast<num>();
     return Placed(uid: j['uid'] as String, partId: j['part'] as String, size: j['size'] as String, pos: V3(p[0].toDouble(), p[1].toDouble(), p[2].toDouble()), turns: j['turns'] as int)
       ..up = (j['up'] as int?) ?? 0
       ..closed = j['closed'] == true
       ..run = j['run'] as String?
+      ..set = j['set'] as String?
       ..mat = j['mat'] as String?
       ..sch = j['sch'] as String?;
   }
@@ -147,9 +153,12 @@ class Assembly {
         final o = j.a.uid == u ? j.b.uid : j.a.uid;
         if (seen.add(o)) todo.add(o);
       }
+      todo.addAll(_setOf(u).where(seen.add));
     }
     return seen;
   }
+
+  Iterable<String> _setOf(String uid) => parts[uid]!.set == null ? const [] : [for (final p in parts.values) if (p.set == parts[uid]!.set) p.uid];
 
   /// The same, stopping at pipes Ammarc laid: those follow by being laid again.
   Set<String> rigid(String uid) {
@@ -160,6 +169,7 @@ class Assembly {
         final o = j.a.uid == u ? j.b.uid : j.a.uid;
         if (parts[o]!.run == null && seen.add(o)) todo.add(o);
       }
+      todo.addAll(_setOf(u).where(seen.add));
     }
     return seen;
   }
@@ -488,12 +498,12 @@ extension Describe on Assembly {
     for (final p in this.parts.values) {
       final n = (count[p.partId] = (count[p.partId] ?? 0) + 1);
       final many = this.parts.values.where((x) => x.partId == p.partId).length > 1;
-      names[p.uid] = '${p.def.en.toLowerCase()}${many ? ' $n' : ''}';
+      names[p.uid] = '${p.en.toLowerCase()}${many ? ' $n' : ''}';
     }
     final lines = <String>['Parts:'];
     for (final p in this.parts.values) {
       final spec = [if (p.mat != null) p.mat!, if (p.sch != null) p.sch!].join(', ');
-      lines.add('- ${names[p.uid]}: ${p.def.label(p.size)}, ${partMaterial[p.partId] ?? 'steel'}${spec.isEmpty ? '' : ' (specified: $spec)'}');
+      lines.add('- ${names[p.uid]}: ${p.def.label(p.size)}, ${p.partId == 'drawn' ? Drawn.of(p.size).words : partMaterial[p.partId] ?? 'steel'}${spec.isEmpty ? '' : ' (specified: $spec)'}');
     }
     if (this.joins.isNotEmpty) lines.add('Joins:');
     for (final j in this.joins) {
