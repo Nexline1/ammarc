@@ -427,6 +427,7 @@ class _Bubble extends StatelessWidget {
               decoration: BoxDecoration(color: bubble, borderRadius: BorderRadius.circular(22)),
               child: SelectableText(m.text, textDirection: dirOf(m.text), style: TextStyle(fontSize: 16, height: 1.4, color: ink)),
             ),
+          _tools(context, edit: m.text.isNotEmpty),
         ]),
       );
     }
@@ -478,10 +479,61 @@ class _Bubble extends StatelessWidget {
                 ]),
               ),
             ],
+            _tools(context, edit: false),
           ]),
         ),
       ]),
     );
+  }
+
+  /// Under each message, quiet: change his own, or take any one out.
+  Widget _tools(BuildContext context, {required bool edit}) {
+    final ar = _s.lang == 'ar';
+    Widget b(IconData i, String tip, VoidCallback on) => IconButton(
+          tooltip: tip,
+          onPressed: _s.busy == null ? on : null,
+          icon: Icon(i, size: 17, color: muted.withValues(alpha: _s.busy == null ? 0.85 : 0.35)),
+          constraints: BoxConstraints(minWidth: 40, minHeight: 34),
+          padding: EdgeInsets.zero,
+          style: IconButton.styleFrom(tapTargetSize: MaterialTapTargetSize.shrinkWrap),
+        );
+    return Row(mainAxisSize: MainAxisSize.min, children: [
+      if (edit) b(Icons.edit_outlined, ar ? 'عدّل الرسالة' : 'Edit message', () => _editMessage(context)),
+      b(Icons.delete_outline_rounded, ar ? 'احذف الرسالة' : 'Delete message', () {
+        HapticFeedback.selectionClick();
+        _s.edit((p) => p.messages.removeWhere((x) => x.id == m.id), undoable: false);
+      }),
+    ]);
+  }
+
+  Future<void> _editMessage(BuildContext context) async {
+    final ar = _s.lang == 'ar';
+    final c = TextEditingController(text: m.text);
+    final last = _s.project?.messages.lastOrNull?.id == m.id;
+    final text = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: warmPaper,
+        title: Text(ar ? 'عدّل رسالتك' : 'Edit your message', style: display(20)),
+        content: SizedBox(
+          width: 460,
+          child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+            TextField(controller: c, autofocus: true, minLines: 2, maxLines: 8, textDirection: dirOf(m.text), style: ui(16.5, color: ink)),
+            if (!last) ...[
+              SizedBox(height: 10),
+              Text(ar ? 'كل اللي بعدها بينشال من المحادثة، حتى الصور.' : 'Everything after it leaves the chat, pictures too.', style: ui(13, color: muted)),
+            ],
+          ]),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx), child: Text(ar ? 'إلغاء' : 'Cancel')),
+          FilledButton(onPressed: () => Navigator.pop(ctx, c.text.trim()), child: Text(ar ? 'أرسل من جديد' : 'Send again')),
+        ],
+      ),
+    );
+    if (text == null || text.isEmpty || _s.busy != null) return;
+    _s.edit((p) => p.rewindTo(m.id), undoable: false);
+    onSend(text);
   }
 
   void _useThis(Version v) {
@@ -800,10 +852,18 @@ class _IdeasState extends State<_Ideas> {
     _s.refreshProjects().catchError((_) {});
   }
 
+  /// The open idea can't go while it is still making a picture.
+  bool _mayDelete(String id) {
+    if (_s.project?.id != id || _s.busy == null) return true;
+    _s.say(_s.t('waitBusy'));
+    return false;
+  }
+
   @override
   Widget build(BuildContext context) {
     final t = _s.t;
     final ar = _s.lang == 'ar';
+    final desktop = MediaQuery.sizeOf(context).width >= 900; // no swiping with a mouse: a delete button instead
     void go(VoidCallback run) {
       widget.close();
       run();
@@ -863,11 +923,7 @@ class _IdeasState extends State<_Ideas> {
                   key: ValueKey('idea-${p.id}'),
                   direction: ar ? DismissDirection.startToEnd : DismissDirection.endToStart,
                   dismissThresholds: {DismissDirection.startToEnd: 0.45, DismissDirection.endToStart: 0.45},
-                  confirmDismiss: (_) async {
-                    if (_s.project?.id != p.id || _s.busy == null) return true;
-                    _s.say(_s.t('waitBusy')); // it is still making a picture
-                    return false;
-                  },
+                  confirmDismiss: (_) async => _mayDelete(p.id),
                   onDismissed: (_) => _s.deleteIdea(p.id),
                   background: Container(
                     alignment: ar ? AlignmentDirectional.centerStart : AlignmentDirectional.centerEnd,
@@ -908,6 +964,15 @@ class _IdeasState extends State<_Ideas> {
                               if (p.folder != null) Text(p.folder!, maxLines: 1, overflow: TextOverflow.ellipsis, style: ui(12, color: muted)),
                             ]),
                           ),
+                          if (desktop)
+                            IconButton(
+                              tooltip: ar ? 'احذف الفكرة' : 'Delete idea',
+                              icon: Icon(Icons.delete_outline_rounded, size: 18, color: muted),
+                              visualDensity: VisualDensity.compact,
+                              onPressed: () {
+                                if (_mayDelete(p.id)) _s.deleteIdea(p.id);
+                              },
+                            ),
                         ]),
                       ),
                     ),

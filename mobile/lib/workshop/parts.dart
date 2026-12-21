@@ -97,7 +97,7 @@ List<Face> tube(V3 a, V3 b, double r, Color c, {double slice = 40, bool caps = t
   final n = math.max(1, ((b - a).length / slice).ceil());
   return [
     for (var i = 0; i < n; i++) ...cylinder(a + (b - a) * (i / n), a + (b - a) * ((i + 1) / n), r, c, sides: sides, caps: caps && n == 1),
-    if (caps && n > 1) ...[...cylinder(a, a + (b - a).unit * 0.01, r, c, sides: sides).skip(sides).take(1), ...cylinder(b - (b - a).unit * 0.01, b, r, c, sides: sides).skip(sides + 1)],
+    if (caps && n > 1) ...[disc(a, a - b, r, c, sides: sides), disc(b, b - a, r, c, sides: sides)],
   ];
 }
 
@@ -150,7 +150,7 @@ List<Face> prism(V3 o, V3 a, V3 b, V3 c, Color color) {
 }
 
 V3 _mirrorX(V3 p) => V3(-p.x, p.y, p.z);
-List<Face> _mirrorFaces(List<Face> fs) => [for (final f in fs) Face([for (final p in f.pts.reversed) _mirrorX(p)], f.color, normal: _mirrorX(f.normal), opacity: f.opacity, edge: f.edge, twoSided: f.twoSided)];
+List<Face> _mirrorFaces(List<Face> fs) => [for (final f in fs) f.map(_mirrorX, flip: true)];
 
 final parts = <PartDef>[
   // 1 ── straight pipe
@@ -174,8 +174,8 @@ final parts = <PartDef>[
       final a = elbowA(dn), r = od(dn) / 2;
       return Mesh([
         ...bend(V3(-a, a, 0), _ny, _px, a, r, galvanised),
-        ...cylinder(V3(-a - 0.01, 0, 0), V3(-a, 0, 0), r, galvanised).skip(14),
-        ...cylinder(V3(0, a, 0), V3(0, a + 0.01, 0), r, galvanised).skip(15),
+        disc(V3(-a, 0, 0), _nx, r, galvanised),
+        disc(V3(0, a, 0), _py, r, galvanised),
       ]);
     },
     ports: (dn) => [Port('a', PortType.pipeEnd, dn, V3(-elbowA(dn), 0, 0), _nx), Port('b', PortType.pipeEnd, dn, V3(0, elbowA(dn), 0), _py)],
@@ -373,7 +373,7 @@ final parts = <PartDef>[
       return Mesh([
         ...cylinder(V3(-c, 0, 0), V3(c, 0, 0), r, galvanised, sides: 16),
         ...cylinder(V3(0, 0, r * 0.6), V3(0, 0, c), r, galvanised, sides: 16, caps: false),
-        ...cylinder(V3(0, 0, c - 0.01), V3(0, 0, c), r, galvanised, sides: 16).skip(17),
+        disc(V3(0, 0, c), _pz, r, galvanised, sides: 16),
       ]);
     },
     ports: (dn) => [
@@ -503,9 +503,10 @@ final parts = <PartDef>[
     build: (s) {
       final big = od(s.split('>')[0]) / 2, small = od(s.split('>')[1]) / 2;
       return Mesh([
-        ...cylinder(const V3(-9, 0, 0), const V3(-5, 0, 0), big, galvanised),
-        for (var i = 0; i < 5; i++) ...cylinder(V3(-5 + 2.0 * i, 0, 0), V3(-3 + 2.0 * i, 0, 0), big + (small - big) * (i + 0.5) / 5, galvanised, caps: false),
-        ...cylinder(const V3(5, 0, 0), const V3(9, 0, 0), small, galvanised),
+        disc(const V3(-9, 0, 0), _nx, big, galvanised),
+        // Straight ends with an S-curve between, like a forged reducer.
+        ...lathe(const V3(-9, 0, 0), _px, [(0, big), for (var i = 0; i <= 6; i++) (3 + 2.0 * i, big + (small - big) * (0.5 - 0.5 * math.cos(math.pi * i / 6))), (18, small)], galvanised),
+        disc(const V3(9, 0, 0), _px, small, galvanised),
       ]);
     },
     ports: (s) => [Port('big', PortType.pipeEnd, s.split('>')[0], const V3(-9, 0, 0), _nx), Port('small', PortType.pipeEnd, s.split('>')[1], const V3(9, 0, 0), _px)],
@@ -627,9 +628,9 @@ final parts = <PartDef>[
     build: (dn) {
       final r = od(dn) / 2;
       return Mesh([
-        ...cylinder(const V3(0, 0, 0), V3(r * 0.5, 0, 0), r, galvanised),
-        ...cylinder(V3(r * 0.5, 0, 0), V3(r * 0.85, 0, 0), r * 0.82, galvanised),
-        ...cylinder(V3(r * 0.85, 0, 0), V3(r, 0, 0), r * 0.5, galvanised),
+        disc(V3.zero, _nx, r, galvanised),
+        ...cylinder(V3.zero, V3(r * 0.4, 0, 0), r, galvanised, caps: false),
+        ...dome(V3(r * 0.4, 0, 0), _px, r, r * 0.6, galvanised),
       ]);
     },
     ports: (dn) => [Port('a', PortType.pipeEnd, dn, const V3(0, 0, 0), _nx)],
@@ -658,8 +659,18 @@ final parts = <PartDef>[
       final steel = tone(galvanised, -0.25);
       return Mesh([
         ...box(const V3(10, 4, 0), const V3(150, 8, 45), steel), // base frame
-        ...cylinder(const V3(-10, 32, 0), const V3(70, 32, 0), 20, motorBlue, sides: 18), // motor
-        for (var i = 0; i < 6; i++) ...box(V3(-2 + 12.0 * i, 32, 0), const V3(2, 44, 44), tone(motorBlue, -0.1)), // cooling fins
+        // A finned TEFC motor: ribs along the body, end shields, a domed fan cowl, the terminal box on its side.
+        ...cylinder(const V3(-4, 32, 0), const V3(52, 32, 0), 17.5, motorBlue),
+        for (var i = 0; i < 20; i++)
+          if (i % 5 != 4) ...() {
+            final t = 2 * math.pi * (i + 0.5) / 20, d = V3(0, math.cos(t), math.sin(t)), w = V3(0, -math.sin(t), math.cos(t));
+            return prism(V3(-2, 32, 0) + d * 16.5 - w * 0.5, d * 4, w, const V3(52, 0, 0), motorBlue);
+          }(),
+        ...cylinder(const V3(-10, 32, 0), const V3(-4, 32, 0), 20, motorBlue), // drive-end shield
+        ...cylinder(const V3(52, 32, 0), const V3(66, 32, 0), 20.5, tone(motorBlue, -0.05)), // fan cowl
+        ...dome(const V3(66, 32, 0), _px, 20.5, 5, tone(motorBlue, -0.05)),
+        ...box(const V3(18, 54, 0), const V3(20, 9, 16), tone(motorBlue, -0.08)), // terminal box
+        for (final x in [4.0, 44.0]) ...box(V3(x, 11, 0), const V3(8, 8, 36), motorBlue), // feet
         ...box(const V3(-22, 32, 0), const V3(24, 26, 26), safetyYellow), // coupling guard
         ...box(const V3(-22, 15, 0), const V3(20, 14, 30), steel), // bearing pedestal
         ...cylinder(const V3(-55, 32, 0), const V3(-38, 32, 0), 24, pumpGrey, sides: 20), // volute casing
@@ -677,7 +688,7 @@ final parts = <PartDef>[
     build: (dn) => Mesh([
       for (final a in [0.0, 2.1, 4.2]) ...box(V3(42 * math.cos(a), 15, 42 * math.sin(a)), const V3(8, 30, 8), steelDark), // legs
       ...tube(const V3(0, 30, 0), const V3(0, 230, 0), 50, receiverGreen, slice: 50, sides: 22),
-      ...cylinder(const V3(0, 230, 0), const V3(0, 242, 0), 40, receiverGreen, sides: 22), // top head
+      ...dome(const V3(0, 230, 0), _py, 50, 13, receiverGreen, sides: 44), // dished head
       ...cylinder(const V3(0, 242, 0), const V3(0, 256, 0), 2.5, galvanised, sides: 8),
       ...box(const V3(0, 260, 0), const V3(6, 8, 6), brass), // safety valve
       ...cylinder(const V3(0, 180, 50), const V3(0, 180, 56), 6, rubber, sides: 16), // gauge

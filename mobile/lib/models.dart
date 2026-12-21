@@ -91,6 +91,23 @@ class Project {
   String? current;
   Scene scene;
   final List<Message> messages;
+
+  /// Back to just before message [id]: it and everything after it leave the chat, and the picture he is editing is
+  /// the one it was then. The later pictures stay in the file, only out of the chat.
+  void rewindTo(String id) {
+    final i = messages.indexWhere((m) => m.id == id);
+    if (i < 0) return;
+    final next = messages.skip(i + 1).where((m) => m.version != null).firstOrNull;
+    if (next != null) {
+      final was = current;
+      // A picture Ammarc made knows what it was made from; a photo he sent replaced whatever the chat showed last.
+      current = next.role == 'agent'
+          ? versions.where((v) => v.id == next.version).firstOrNull?.parent
+          : messages.take(i).where((m) => m.version != null).lastOrNull?.version;
+      if (current != was) scene.marks.removeWhere((m) => m.type != 'dimension' && m.type != 'text'); // they were for the other picture
+    }
+    messages.removeRange(i, messages.length);
+  }
   Json? pitch; // kept as-is so the web app's proposal deck still finds it
 
   Version? get version => versions.where((v) => v.id == current).firstOrNull;
