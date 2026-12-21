@@ -12,6 +12,7 @@ import 'dart:ui' as ui;
 import 'package:flutter/gestures.dart' show PointerSignalEvent, PointerScrollEvent, PointerScaleEvent, kSecondaryMouseButton, kMiddleMouseButton;
 import 'package:flutter/material.dart';
 import 'package:flutter/physics.dart';
+import 'package:flutter/scheduler.dart' show Ticker;
 import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:share_plus/share_plus.dart';
@@ -22,6 +23,7 @@ import '../brand.dart' as brand;
 import '../chat.dart' show ChatHome;
 import 'assembly.dart';
 import 'builds.dart';
+import 'flow.dart';
 import 'gallery.dart' show PartPainter, thumbMesh;
 import 'iso.dart';
 import 'my_parts.dart';
@@ -308,10 +310,94 @@ class _WorkshopViewState extends State<WorkshopView> with TickerProviderStateMix
     _explode.dispose();
     _flash.dispose();
     _shake.dispose();
+    _ticker.dispose();
     super.dispose();
   }
 
   // ---------- model helpers ----------
+
+  // ---------- Run: see the finished build work ----------
+  Sim? sim; // non-null while it runs
+  final level = <String, double>{}; // how full each tank is, 0..1
+  double clock = 0; // seconds it has been running
+  double _lastTick = 0;
+  bool halted = false; // a tank ran full or empty: it stopped by itself
+  late final Ticker _ticker = createTicker((t) {
+    final now = t.inMicroseconds / 1e6, dt = (now - _lastTick).clamp(0.0, 0.1);
+    _lastTick = now;
+    final s = sim;
+    if (s == null || s.turning.isEmpty) return;
+    clock += dt;
+    for (final MapEntry(key: uid, value: way) in s.fills.entries) {
+      final v = level[uid] = ((level[uid] ?? (way < 0 ? 0.8 : 0.15)) + way * dt * 0.05).clamp(0.0, 1.0);
+      if ((way > 0 && v >= 1) || (way < 0 && v <= 0)) {
+        final full = way > 0, p = a.parts[uid]!;
+        _ticker.stop();
+        HapticFeedback.mediumImpact();
+        halted = true;
+        setState(() => sim = Sim()
+          ..problems.add(full
+              ? (en: 'The ${p.def.en.toLowerCase()} is full, so the pump stopped. Press Run to start again.', ar: '${p.def.ar} امتلى، فوقفت المضخة. اضغط «شغّل» تعيدها.')
+              : (en: 'The ${p.def.en.toLowerCase()} is empty, so the pump stopped. Press Run to start again.', ar: '${p.def.ar} فضى، فوقفت المضخة. اضغط «شغّل» تعيدها.')));
+        return;
+      }
+    }
+    _tick.value++;
+  });
+
+  void toggleRun() {
+    HapticFeedback.mediumImpact();
+    if (exploded) toggleExplode();
+    _ticker.stop();
+    setState(() {
+      selected = null;
+      pill = null;
+      measuring = false;
+      linkFrom = null;
+      if (sim != null && !halted) {
+        sim = null;
+        return;
+      }
+      halted = false;
+      level.clear();
+      clock = 0;
+      sim = simulate(a);
+    });
+    if (sim != null) {
+      _lastTick = 0;
+      _ticker.start();
+    }
+  }
+
+  Widget _runCard() {
+    final s = sim!, good = s.problems.isEmpty;
+    final words = [if (s.story != null) s.story!, ...s.problems].map((w) => ar ? w.ar : w.en).join(' ').trim();
+    final hasValve = a.parts.values.any((p) => valves.contains(p.partId));
+    return Material(
+      color: brand.paperRaised,
+      elevation: 3,
+      shadowColor: const Color(0x33000000),
+      borderRadius: BorderRadius.circular(16),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(12, 10, 14, 10),
+        child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Icon(good ? Icons.play_circle_fill_rounded : Icons.error_rounded, size: 20, color: good ? portOk : portBad),
+          const SizedBox(width: 9),
+          Expanded(
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(words, textDirection: ar ? TextDirection.rtl : TextDirection.ltr, style: brand.ui(13.5, weight: 600, color: brand.graphite)),
+              const SizedBox(height: 2),
+              Text(
+                [if (hasValve) t('Tap a valve to open or close it.', 'اضغط المحبس تفتحه أو تسكّره.'), t('Shows the path, not real pressures.', 'يوضّح المسار، مو ضغط حقيقي.')].join(' '),
+                textDirection: ar ? TextDirection.rtl : TextDirection.ltr,
+                style: brand.ui(11.5, color: brand.graphite.withValues(alpha: 0.72)),
+              ),
+            ]),
+          ),
+        ]),
+      ),
+    );
+  }
 
   // ---------- pipes that lay themselves ----------
   String? linkFrom; // "Connect" was pressed on this part: the next part he taps gets a pipe to it
@@ -950,6 +1036,19 @@ class _WorkshopViewState extends State<WorkshopView> with TickerProviderStateMix
       });
       return;
     }
+    if (sim != null && !halted && hit != null && valves.contains(a.parts[hit]!.partId)) {
+      _snapshot();
+      HapticFeedback.mediumImpact();
+      setState(() {
+        a.parts[hit]!.closed = !a.parts[hit]!.closed;
+        sim = simulate(a);
+      });
+      if (!_ticker.isActive) {
+        _lastTick = 0;
+        _ticker.start();
+      }
+      return;
+    }
     if (hit != selected) HapticFeedback.selectionClick();
     setState(() => selected = hit);
   }
@@ -1202,6 +1301,7 @@ class _WorkshopViewState extends State<WorkshopView> with TickerProviderStateMix
   @override
   Widget build(BuildContext context) {
     if (guide != null) _noticeStep();
+    if (sim != null && !halted) sim = simulate(a); // he may have changed something
     final sel = selected == null ? null : a.parts[selected];
     return Directionality(
       textDirection: TextDirection.ltr,
@@ -1257,6 +1357,7 @@ class _WorkshopViewState extends State<WorkshopView> with TickerProviderStateMix
                     ),
                     if (a.parts.isEmpty && guide == null) _empty(),
                     if (guide != null) Positioned(top: 10, left: 12, right: 12, child: _card()),
+                    if (sim != null) Positioned(top: guide != null ? 84 : 14, left: 14, right: 82, child: Align(alignment: Alignment.topLeft, child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 420), child: _runCard()))),
                     if (pill != null)
                       Positioned(
                         bottom: 74, left: 16, right: 16, // just above the toolbar: never over the part or its action bar
@@ -1495,6 +1596,7 @@ class _WorkshopViewState extends State<WorkshopView> with TickerProviderStateMix
         b(Icons.undo_rounded, t('Undo', 'تراجع'), _undo.isEmpty ? null : () => _restore(_undo, _redo)),
         b(Icons.redo_rounded, t('Redo', 'إعادة'), _redo.isEmpty ? null : () => _restore(_redo, _undo)),
         gap(),
+        b(sim == null || halted ? Icons.play_arrow_rounded : Icons.stop_rounded, sim == null || halted ? t('Run', 'شغّل') : t('Stop', 'وقّف'), a.parts.isEmpty ? null : toggleRun, hot: a.parts.isNotEmpty),
         b(Icons.center_focus_strong_outlined, t('Show all', 'اعرض الكل'), a.parts.isEmpty ? null : _fit),
         b(Icons.straighten_rounded, t('Measure', 'قيس'), a.parts.length < 2 ? null : () {
           HapticFeedback.selectionClick();
@@ -1975,7 +2077,7 @@ class _StagePainter extends CustomPainter {
       text: TextSpan(text: s.ar ? '$view · المربع $gridCm سم' : '$view · GRID $gridCm CM', style: brand.mono(10, weight: 600, color: Color(0xFF8A8172)).copyWith(letterSpacing: 1)),
       textDirection: s.ar ? TextDirection.rtl : TextDirection.ltr,
     )..layout();
-    if (s.a.parts.isNotEmpty) tp.paint(canvas, Offset(frame.left + 14, frame.top + 12)); // an empty table shows the welcome instead
+    if (s.a.parts.isNotEmpty && s.sim == null) tp.paint(canvas, Offset(frame.left + 14, frame.top + 12)); // an empty table shows the welcome instead
 
     final cam = s.cam;
     if (s.pitch > 0.03) s._shadowsUnder(canvas, (p) => s.toScreen(s._shown(p)), s.scale, Mesh.shadowOpacity); // from below the floor is glass
@@ -1984,6 +2086,7 @@ class _StagePainter extends CustomPainter {
       final origin = s.toScreen(s._shown(p));
       final m = s.meshOf(p);
       m.paintCached(canvas, cam, origin: origin, scale: s.scale, drop: ((s._shown(p).y + m.bounds.$1.y) - floorY).clamp(0.0, 400.0).roundToDouble());
+      if (s.sim != null) _running(canvas, cam, p, origin);
       // A weld goes on with the nearer of its two parts, so anything in front of the joint covers it.
       drawn.add(p.uid);
       for (final j in s.a.joins) {
@@ -2080,6 +2183,108 @@ class _StagePainter extends CustomPainter {
         ..color = portOk.withValues(alpha: (1 - k) * 0.9)
         ..style = PaintingStyle.stroke
         ..strokeWidth = 3);
+    }
+  }
+
+  /// What this part is doing while the build runs, drawn as if you could see into it.
+  void _running(Canvas canvas, Camera cam, Placed p, Offset origin) {
+    final sim = s.sim!;
+    Offset at(V3 v) => origin + cam.project(p.out(v)) * s.scale;
+    final air = p.def.family == Family.ductwork;
+    final water = air ? const Color(0xFFFFB45C) : const Color(0xFF39A9FF);
+    for (final leg in sim.legs) {
+      if (leg.uid != p.uid) continue;
+      final a = p.port(leg.from), b = p.port(leg.to);
+      final gap = (b.pos - a.pos).length, h = gap * (a.facing.dot(b.facing) > 0.5 ? 0.667 : 0.39);
+      final c1 = a.pos - a.facing * h, c2 = b.pos - b.facing * h;
+      V3 on(double t) {
+        final u = 1 - t;
+        return a.pos * (u * u * u) + c1 * (3 * u * u * t) + c2 * (3 * u * t * t) + b.pos * (t * t * t);
+      }
+
+      final straight = a.facing.dot(b.facing) < -0.5;
+      final n = straight ? 1 : 10;
+      final path = Path();
+      for (var i = 0; i <= n; i++) {
+        final q = at(on(i / n));
+        i == 0 ? path.moveTo(q.dx, q.dy) : path.lineTo(q.dx, q.dy);
+      }
+      final r = (air ? 30.0 : od(a.size)) * s.scale;
+      Paint line(double w, Color c) => Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = math.max(1.5, w)
+        ..strokeCap = StrokeCap.butt
+        ..color = c;
+      canvas.drawPath(path, line(r * 0.62, const Color(0xCC0B2740)));
+      canvas.drawPath(path, line(r * 0.5, water.withValues(alpha: 0.85)));
+      // Bright slugs riding along it, in step from part to part.
+      const every = 26.0, slug = 9.0, speed = 70.0;
+      if (gap < 0.5) continue;
+      for (var d = (s.clock * speed - leg.at) % every - every; d < gap; d += every) {
+        final x0 = d.clamp(0.0, gap) / gap, x1 = (d + slug).clamp(0.0, gap) / gap;
+        if (x1 <= x0) continue;
+        canvas.drawLine(at(on(x0)), at(on(x1)), line(r * 0.3, Colors.white.withValues(alpha: 0.9))..strokeCap = StrokeCap.round);
+      }
+    }
+    if (p.partId == 'centrifugal-pump' || p.partId == 'duct-fan') {
+      final pump = p.partId == 'centrifugal-pump', on = sim.turning.contains(p.uid);
+      final c = pump ? const V3(24, 32, 0) : const V3(0, 46, 0), r = pump ? 24.0 : 17.0;
+      final u = pump ? const V3(0, 1, 0) : const V3(1, 0, 0), v = const V3(0, 0, 1);
+      for (var k = 0; k < 3; k++) {
+        final t0 = (on ? s.clock * 9 : 0) + k * 2 * math.pi / 3;
+        Offset? last;
+        for (var i = 0; i <= 8; i++) {
+          final w = t0 + i * 0.16, d = u * math.cos(w) + v * math.sin(w);
+          final q = at(c + d * r);
+          final front = cam.toCam(p.out(d)).z > -0.1; // the back of the ring is behind the motor
+          if (front && last != null) {
+            canvas.drawLine(last, q, Paint()
+              ..strokeWidth = math.max(2, s.scale * (0.8 + i * 0.28))
+              ..strokeCap = StrokeCap.round
+              ..color = on ? Colors.white.withValues(alpha: 0.35 + i * 0.08) : portBad);
+          }
+          last = front ? q : null;
+        }
+      }
+    }
+    final fill = s.level[p.uid];
+    if (fill != null) {
+      // A sight glass on the side he is looking at.
+      final (lo, hi) = p.worldBox;
+      final x = math.sin(cam.yaw), z = math.cos(cam.yaw);
+      final round = p.partId == 'air-receiver', cx = (lo.x + hi.x) / 2, cz = (lo.z + hi.z) / 2;
+      final t = round ? 51.0 : math.min(x.abs() < 1e-3 ? 1e9 : (hi.x - lo.x) / 2 / x.abs(), z.abs() < 1e-3 ? 1e9 : (hi.z - lo.z) / 2 / z.abs());
+      final y0 = lo.y + (round ? 50 : 14), y1 = lo.y + (round ? 215 : 106);
+      Offset g(double k) => s.toScreen(V3((round ? p.pos.x : cx) + x * t, y0 + (y1 - y0) * k, (round ? p.pos.z : cz) + z * t));
+      final w = (s.scale * 9).clamp(7.0, 22.0);
+      Paint bar(double w, Color c) => Paint()
+        ..strokeWidth = w
+        ..strokeCap = StrokeCap.round
+        ..color = c;
+      canvas.drawLine(g(0), g(1), bar(w + 4, const Color(0xFFE9EDF1)));
+      canvas.drawLine(g(0), g(1), bar(w, const Color(0xFF14202B)));
+      if (fill > 0.01) canvas.drawLine(g(0), g(fill), bar(w * 0.8, const Color(0xFF39A9FF)));
+      final tp = TextPainter(text: TextSpan(text: '${(fill * 100).round()}%', style: brand.mono(11.5, weight: 700, color: Colors.white)), textDirection: TextDirection.ltr)..layout();
+      final box = Rect.fromLTWH(g(fill).dx + w / 2 + 6, g(fill).dy - tp.height / 2 - 3, tp.width + 12, tp.height + 6);
+      canvas.drawRRect(RRect.fromRectAndRadius(box, const Radius.circular(7)), Paint()..color = const Color(0xE614202B));
+      tp.paint(canvas, box.topLeft + const Offset(6, 3));
+    }
+    if (valves.contains(p.partId)) {
+      // Open: a tick. Shut: a cross.
+      final (_, hi) = p.worldBox;
+      final q = s.toScreen(V3(p.pos.x, hi.y, p.pos.z)) - const Offset(0, 16);
+      canvas.drawCircle(q, 12, Paint()..color = Colors.white);
+      canvas.drawCircle(q, 10, Paint()..color = p.closed ? portBad : portOk);
+      final mark = Path();
+      for (final l in p.closed ? const [[Offset(-4, -4), Offset(4, 4)], [Offset(4, -4), Offset(-4, 4)]] : const [[Offset(-4.5, 0.5), Offset(-1.2, 3.8), Offset(4.8, -3.4)]]) {
+        mark.addPolygon([for (final o in l) q + o], false);
+      }
+      canvas.drawPath(mark, Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 2.6
+        ..strokeCap = StrokeCap.round
+        ..strokeJoin = StrokeJoin.round
+        ..color = Colors.white);
     }
   }
 

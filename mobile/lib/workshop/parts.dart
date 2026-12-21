@@ -355,7 +355,7 @@ final parts = <PartDef>[
       for (final x in [-70.0, 70.0]) ...box(V3(x, 124, 0), const V3(3, 8, 14), safetyYellow), // lifting lugs
       for (final x in [-70.0, 70.0]) ...ring(V3(x, 126, 0), _px, 2.6, 0.9, safetyYellow, segs: 10, sides: 5),
       ...cylinder(const V3(100, 60, 0), const V3(110, 60, 0), od('DN100') / 2 + 0.5, galvanised, sides: 16), // nozzle
-      ...flangeDisc(110, 112, 'DN100', galvanised, bolts: false),
+      for (final f in flangeDisc(110, 112, 'DN100', galvanised, bolts: false)) f.map((q) => q + const V3(0, 60, 0)),
       for (final y in [30.0, 90.0]) ...box(V3(0, y, 75.6), const V3(200, 3, 1.2), tone(galvanised, -0.08)), // stiffening bands
     ]),
     ports: (_) => [

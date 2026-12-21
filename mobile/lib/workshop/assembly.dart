@@ -13,6 +13,7 @@ class Placed {
   V3 pos; // world position of the part's origin, cm
   int turns; // quarter turns about y
   int up = 0; // which side it stands on, before turning ([V3.tip]): a riser is a pipe with its end up
+  bool closed = false; // a valve or damper he shut while running
   String? run; // laid by Ammarc as part of this pipe run: laid again when an end moves
   String? mat, sch; // pipework: material and wall schedule he chose (null = the part's usual)
 
@@ -40,11 +41,12 @@ class Placed {
     return (V3(math.min(a.x, b.x), math.min(a.y, b.y), math.min(a.z, b.z)), V3(math.max(a.x, b.x), math.max(a.y, b.y), math.max(a.z, b.z)));
   }
 
-  Map<String, Object> toJson() => {'uid': uid, 'part': partId, 'size': size, 'pos': [pos.x, pos.y, pos.z], 'turns': turns, if (up != 0) 'up': up, if (run != null) 'run': run!, if (mat != null) 'mat': mat!, if (sch != null) 'sch': sch!};
+  Map<String, Object> toJson() => {'uid': uid, 'part': partId, 'size': size, 'pos': [pos.x, pos.y, pos.z], 'turns': turns, if (up != 0) 'up': up, if (closed) 'closed': true, if (run != null) 'run': run!, if (mat != null) 'mat': mat!, if (sch != null) 'sch': sch!};
   factory Placed.fromJson(Map<String, dynamic> j) {
     final p = (j['pos'] as List).cast<num>();
     return Placed(uid: j['uid'] as String, partId: j['part'] as String, size: j['size'] as String, pos: V3(p[0].toDouble(), p[1].toDouble(), p[2].toDouble()), turns: j['turns'] as int)
       ..up = (j['up'] as int?) ?? 0
+      ..closed = j['closed'] == true
       ..run = j['run'] as String?
       ..mat = j['mat'] as String?
       ..sch = j['sch'] as String?;
