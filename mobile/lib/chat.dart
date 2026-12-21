@@ -199,7 +199,6 @@ class _ChatHomeState extends State<ChatHome> with SingleTickerProviderStateMixin
                         ],
                       ),
               ),
-              _OnPicture(),
               _Composer(input: input, onSend: send),
             ]))),
           ),
@@ -638,22 +637,27 @@ class _OnPicture extends StatelessWidget {
     final sc = _s.project?.scene;
     final n = sc == null ? 0 : sc.marks.where((m) => !m.uid.startsWith('auto')).length + sc.elements.length; // not the size labels Ammarc drew
     if (n == 0 || _s.busy != null) return SizedBox.shrink();
-    return Padding(
-      padding: EdgeInsets.fromLTRB(16, 0, 16, 6),
-      child: Material(
-        color: bubble,
-        borderRadius: BorderRadius.circular(14),
-        child: InkWell(
-          borderRadius: BorderRadius.circular(14),
-          onTap: () => openEditor(context),
-          child: Padding(
-            padding: EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-            child: Row(children: [
-              Icon(Icons.draw_outlined, size: 18, color: ink),
-              SizedBox(width: 8),
-              Expanded(child: Text(_s.t('onPicture').replaceFirst('{n}', '$n'), style: TextStyle(fontSize: 14, color: ink))),
-              Text(_s.t('edit'), style: TextStyle(fontSize: 14, color: muted, fontWeight: FontWeight.w600)),
-            ]),
+    // Sits inside the message box, like an attachment waiting to go with the words.
+    return Align(
+      alignment: AlignmentDirectional.centerStart,
+      child: Padding(
+        padding: EdgeInsets.only(top: 10, bottom: 2),
+        child: Material(
+          color: bubble,
+          borderRadius: BorderRadius.circular(12),
+          child: InkWell(
+            borderRadius: BorderRadius.circular(12),
+            onTap: () => openEditor(context),
+            child: Padding(
+              padding: EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+              child: Row(mainAxisSize: MainAxisSize.min, children: [
+                Icon(Icons.draw_outlined, size: 16, color: copper),
+                SizedBox(width: 7),
+                Text(_s.t('onPicture').replaceFirst('{n}', '$n'), style: ui(13.5, color: ink)),
+                SizedBox(width: 10),
+                Text(_s.t('edit'), style: ui(13.5, weight: 600, color: muted)),
+              ]),
+            ),
           ),
         ),
       ),
@@ -702,25 +706,31 @@ class _Composer extends StatelessWidget {
     final t = _s.t;
     final busy = _s.busy != null;
     final typing = input.text.trim().isNotEmpty;
+    // Filled, borderless rounds, as in Claude: quieter than outlines, and the bright one is the action.
     Widget circle(IconData i, String tip, VoidCallback? on, {Color? fill, Color? fg}) => Tooltip(
           message: tip,
           child: Material(
-            color: fill ?? Colors.transparent,
-            shape: CircleBorder(side: fill == null ? BorderSide(color: line) : BorderSide.none),
-            child: InkWell(customBorder: CircleBorder(), onTap: on, child: SizedBox(width: 42, height: 42, child: Icon(i, size: 22, color: on == null ? muted : (fg ?? ink)))),
+            color: fill ?? paperDeep,
+            shape: CircleBorder(),
+            child: InkWell(customBorder: CircleBorder(), onTap: on, child: SizedBox(width: 44, height: 44, child: Icon(i, size: 22, color: on == null ? muted : (fg ?? ink)))),
           ),
         );
-    // One rounded card: the words on top, the tools in a row underneath.
+    final keyboard = MediaQuery.viewInsetsOf(context).bottom > 0;
+    final mic = circle(Mic.i.on ? Icons.stop_rounded : Icons.mic_none_rounded, t('say'), busy && !Mic.i.on ? null : () => Mic.i.toggle((text) => onSend(text)),
+        // Nothing typed: the mic is the bright button on the end. Typing: it steps back and send takes its place.
+        fill: Mic.i.on ? Color(0xFFE5262E) : (typing || busy ? null : ink),
+        fg: Mic.i.on ? Colors.white : (typing || busy ? null : warmPaper));
+    // One rounded card: what goes with the words (his marks) on top, the words, the tools underneath.
     return Container(
-      margin: EdgeInsets.fromLTRB(12, 0, 12, 10),
-      padding: EdgeInsets.fromLTRB(16, 6, 8, 8),
+      margin: EdgeInsets.fromLTRB(10, 0, 10, keyboard ? 6 : 10), // the keyboard open: it sits right on top of it
+      padding: EdgeInsets.fromLTRB(16, 4, 10, 10),
       decoration: BoxDecoration(
         color: paperRaised,
-        borderRadius: BorderRadius.circular(26),
+        borderRadius: BorderRadius.circular(30),
         border: Border.all(color: line),
-        boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: 0.05), blurRadius: 16, offset: Offset(0, 4))],
       ),
       child: Column(mainAxisSize: MainAxisSize.min, children: [
+        _OnPicture(),
         // While he talks, the words area becomes a live wave that moves with his voice.
         if (Mic.i.on)
           SizedBox(
@@ -738,13 +748,13 @@ class _Composer extends StatelessWidget {
           maxLines: 6,
           textInputAction: TextInputAction.send,
           onSubmitted: (_) => onSend(),
-          style: ui(16.5, color: ink),
+          style: ui(17.5, color: ink),
           decoration: InputDecoration(
             hintText: Mic.i.on ? t('listening') : t('message'),
-            hintStyle: ui(16.5, color: muted),
+            hintStyle: ui(17.5, color: muted),
             border: InputBorder.none,
             isDense: true,
-            contentPadding: EdgeInsets.fromLTRB(0, 10, 0, 10),
+            contentPadding: EdgeInsets.fromLTRB(0, 14, 0, 16),
           ),
         ),
         Row(children: [
@@ -758,16 +768,17 @@ class _Composer extends StatelessWidget {
               customBorder: StadiumBorder(),
               onTap: busy ? null : () => openWorkshop(context),
               child: Padding(
-                padding: EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-                child: Row(mainAxisSize: MainAxisSize.min, children: [Icon(Icons.view_in_ar_rounded, size: 18, color: copper), SizedBox(width: 6), Text(t('workshop'), style: ui(14, weight: 600, color: ink))]),
+                padding: EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                child: Row(mainAxisSize: MainAxisSize.min, children: [Icon(Icons.view_in_ar_rounded, size: 18, color: copper), SizedBox(width: 7), Text(t('workshop'), style: ui(14.5, weight: 600, color: ink))]),
               ),
             ),
           ),
           Spacer(),
-          circle(Mic.i.on ? Icons.stop_rounded : Icons.mic_none_rounded, t('say'), busy && !Mic.i.on ? null : () => Mic.i.toggle((text) => onSend(text)),
-              fg: Mic.i.on ? Color(0xFFE5262E) : null),
-          SizedBox(width: 8),
-          circle(Icons.arrow_upward_rounded, t('send'), busy || !typing ? null : () => onSend(), fill: typing && !busy ? copper : paperDeep, fg: Colors.white),
+          mic,
+          if (typing || busy) ...[
+            SizedBox(width: 8),
+            circle(Icons.arrow_upward_rounded, t('send'), busy || !typing ? null : () => onSend(), fill: typing && !busy ? copper : null, fg: Colors.white),
+          ],
         ]),
       ]),
     );
