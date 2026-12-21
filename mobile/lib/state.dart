@@ -182,7 +182,7 @@ class AppState extends ChangeNotifier {
       open(newProject()); // the open idea would save itself straight back
     }
     deleting[id]?.cancel();
-    deleting[id] = Timer(Duration(seconds: 10), () async {
+    deleting[id] = Timer(Duration(seconds: 5), () async {
       deleting.remove(id);
       projects.removeWhere((p) => p.id == id);
       notifyListeners();

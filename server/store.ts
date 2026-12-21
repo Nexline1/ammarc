@@ -106,9 +106,15 @@ export function listProjects() {
 export const getProject = (id: string) => (safeId(id) ? readJson<Project | null>(path.join(PROJECTS, `${id}.json`), null) : null);
 export async function deleteProject(id: string) {
   if (!safeId(id)) throw new Error('bad id');
+  const own = new Set(JSON.stringify(getProject(id) ?? {}).match(PIC) ?? []);
   fs.rmSync(path.join(PROJECTS, `${id}.json`), { force: true });
+  // Its pictures go too, unless another idea, a part or the Workshop still uses one.
+  const others = [...fs.readdirSync(PROJECTS).map((f) => path.join(PROJECTS, f)), ...fs.readdirSync(DATA_DIR).map((f) => path.join(DATA_DIR, f))]
+    .filter((f) => f.endsWith('.json')).map((f) => fs.readFileSync(f, 'utf8')).join();
+  const gone = [...own].filter((n) => !others.includes(n));
+  for (const n of gone) fs.rmSync(path.join(FILES, n), { force: true });
   // Also from the backup, or the next restart would bring it back.
-  if (backedUp) await sb(`object/${BUCKET}/projects/${id}.json`, { method: 'DELETE' }).catch(() => null);
+  if (backedUp) await Promise.all([`projects/${id}.json`, ...gone.map((n) => `files/${n}`)].map((k) => sb(`object/${BUCKET}/${k}`, { method: 'DELETE' }).catch(() => null)));
 }
 export function putProject(p: Project) {
   if (!safeId(p.id)) throw new Error('bad id');
