@@ -221,6 +221,7 @@ export const Project = z.object({
   id: z.string(),
   name: z.string().max(120),
   folder: z.string().max(80).optional(), // the project (folder) this idea sits in, like ChatGPT projects
+  pinned: z.boolean().optional(), // stays at the top of the list
   updatedAt: z.number(),
   versions: z.array(Version),
   current: z.string().nullable(),

@@ -161,12 +161,16 @@ class AppState extends ChangeNotifier {
 
   /// Put an idea in a project (folder), or take it out with null. The open idea changes in place so its next
   /// autosave doesn't put it back.
-  Future<void> moveTo(String id, String? folder) async {
+  Future<void> moveTo(String id, String? folder) => change(id, (p) => p.folder = folder);
+
+  /// Rename, pin or move an idea from the list, open or not.
+  Future<void> change(String id, void Function(Project p) fn) async {
     if (project?.id == id) {
-      edit((p) => p.folder = folder, undoable: false);
+      edit(fn, undoable: false);
       await _flush();
     } else {
-      final p = Project.fromJson(await Api.i.get('/api/projects/$id'))..folder = folder;
+      final p = Project.fromJson(await Api.i.get('/api/projects/$id'));
+      fn(p);
       await Api.i.put('/api/projects/$id', p.toJson());
     }
     await refreshProjects();

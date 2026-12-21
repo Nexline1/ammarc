@@ -1,8 +1,9 @@
 // The home screen: one conversation, like ChatGPT. His photos and every picture Ammarc makes live inside it;
 // tapping a picture opens the editor to mark it. Ideas are the conversations in the side menu.
 import 'dart:math' as math;
-import 'dart:typed_data';
+import 'dart:ui' show ImageFilter;
 
+import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'package:flutter/material.dart';
 import 'package:flutter/physics.dart';
 import 'package:flutter/services.dart';
@@ -195,7 +196,7 @@ class _ChatHomeState extends State<ChatHome> with SingleTickerProviderStateMixin
                         padding: EdgeInsets.fromLTRB(16, 8, 16, 12),
                         children: [
                           if (_s.busy != null) _Working(text: _s.busy!, preview: _s.preview),
-                          for (var i = msgs.length - 1; i >= 0; i--) _Bubble(m: msgs[i], latestImage: msgs[i].version != null && msgs[i].version == p?.current, onSend: send),
+                          for (var i = msgs.length - 1; i >= 0; i--) Bubble(m: msgs[i], latestImage: msgs[i].version != null && msgs[i].version == p?.current, onSend: send),
                         ],
                       ),
               ),
@@ -388,8 +389,9 @@ class _Mark extends StatelessWidget {
 }
 
 /// One message. His: a grey bubble on the right. Ammarc's: plain text on the left, like ChatGPT.
-class _Bubble extends StatelessWidget {
-  const _Bubble({required this.m, required this.latestImage, required this.onSend});
+@visibleForTesting
+class Bubble extends StatelessWidget {
+  const Bubble({super.key, required this.m, required this.latestImage, required this.onSend});
   final Message m;
   final bool latestImage;
   final void Function([String?]) onSend;
@@ -416,23 +418,36 @@ class _Bubble extends StatelessWidget {
         );
 
     if (mine) {
-      return Padding(
+      final style = TextStyle(fontSize: 16, height: 1.4, color: ink);
+      return _Hover((over) => Padding(
         padding: EdgeInsets.only(top: 14),
         child: Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
-          if (v != null) _Picture(v: v, width: 230),
+          if (v != null) _Picture(v: v, width: 230, onDelete: _delete),
           if (m.text.isNotEmpty)
-            Container(
-              margin: EdgeInsets.only(top: v != null ? 6 : 0, left: 48),
-              padding: EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-              decoration: BoxDecoration(color: bubble, borderRadius: BorderRadius.circular(22)),
-              child: SelectableText(m.text, textDirection: dirOf(m.text), style: TextStyle(fontSize: 16, height: 1.4, color: ink)),
+            Padding(
+              padding: EdgeInsets.only(top: v != null ? 6 : 0, left: 48),
+              child: GestureDetector(
+                // On a phone the message itself is the button: tap or hold it for its menu.
+                onTap: _hasMouse ? null : () => _messageMenu(context),
+                onLongPress: _hasMouse ? null : () => _messageMenu(context),
+                child: Container(
+                  padding: EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+                  decoration: BoxDecoration(color: bubble, borderRadius: BorderRadius.circular(22)),
+                  child: _hasMouse ? SelectableText(m.text, textDirection: dirOf(m.text), style: style) : Text(m.text, textDirection: dirOf(m.text), style: style),
+                ),
+              ),
             ),
-          _tools(context, edit: m.text.isNotEmpty),
+          if (_hasMouse)
+            _tools(over, [
+              if (m.text.isNotEmpty) _CopyButton(() => _copyText(m.text)),
+              if (m.text.isNotEmpty) _tool(Icons.edit_outlined, _l('Edit', 'تعديل'), _s.busy == null ? () => _editMessage(context) : null),
+              _tool(Icons.delete_outline_rounded, _l('Delete', 'حذف'), _s.busy == null ? _delete : null),
+            ]),
         ]),
-      );
+      ));
     }
     final views = {'viewSide': 'sendSide', 'viewCut': 'sendCut', 'viewExploded': 'sendExploded', 'view3d': 'send3d'};
-    return Padding(
+    return _Hover((over) => Padding(
       padding: EdgeInsets.only(top: 18),
       child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Padding(padding: EdgeInsets.only(top: 2), child: _Mark(size: 26)),
@@ -479,32 +494,118 @@ class _Bubble extends StatelessWidget {
                 ]),
               ),
             ],
-            _tools(context, edit: false),
+            // His answers can be copied, never deleted. A picture already has its own Share button above.
+            if (v != null || m.text.isNotEmpty)
+              _tools(over, [
+                _CopyButton(() => v != null ? _copyPicture(v) : _copyText(m.text)),
+                if (v == null && !_hasMouse) _tool(Icons.ios_share_rounded, _s.t('export'), () => SharePlus.instance.share(ShareParams(text: m.text)).ignore()),
+              ]),
           ]),
         ),
       ]),
+    ));
+  }
+
+  /// The quiet row under a message: always there on a phone, on a computer only while the mouse is over the message.
+  Widget _tools(bool over, List<Widget> children) => AnimatedOpacity(
+        opacity: over || !_hasMouse ? 1 : 0,
+        duration: Duration(milliseconds: 120),
+        child: Transform.translate(offset: Offset(m.role == 'user' ? 0 : (_s.lang == 'ar' ? 10 : -10), 0), child: Row(mainAxisSize: MainAxisSize.min, children: children)),
+      );
+
+  void _delete() {
+    if (_s.busy != null) return _s.say(_s.t('waitBusy'));
+    HapticFeedback.selectionClick();
+    _s.edit((p) => p.messages.removeWhere((x) => x.id == m.id), undoable: false);
+  }
+
+  /// Phone: his message lifts to the middle over a blurred chat, with what he can do to it underneath.
+  void _messageMenu(BuildContext context) {
+    HapticFeedback.mediumImpact();
+    showGeneralDialog<void>(
+      context: context,
+      barrierDismissible: true,
+      barrierLabel: _l('Close', 'إغلاق'),
+      barrierColor: Colors.black.withValues(alpha: 0.25),
+      transitionDuration: Duration(milliseconds: MediaQuery.disableAnimationsOf(context) ? 0 : 200),
+      transitionBuilder: (c, a, _, child) {
+        final e = CurvedAnimation(parent: a, curve: Curves.easeOutCubic);
+        return BackdropFilter(
+          filter: ImageFilter.blur(sigmaX: 14 * e.value, sigmaY: 14 * e.value),
+          child: FadeTransition(opacity: e, child: ScaleTransition(scale: Tween(begin: 0.94, end: 1.0).animate(e), child: child)),
+        );
+      },
+      pageBuilder: (c, _, __) {
+        Widget row(Widget icon, String label, VoidCallback on, {Color? color}) => InkWell(
+              onTap: () {
+                Navigator.pop(c);
+                on();
+              },
+              child: Padding(
+                padding: EdgeInsets.symmetric(horizontal: 22, vertical: 14),
+                child: Row(children: [icon, SizedBox(width: 18), Expanded(child: Text(label, style: ui(17, color: color ?? ink)))]),
+              ),
+            );
+        const red = Color(0xFFC0392B);
+        return SafeArea(
+          child: Padding(
+            padding: EdgeInsets.all(20),
+            child: Column(mainAxisAlignment: MainAxisAlignment.center, crossAxisAlignment: CrossAxisAlignment.end, children: [
+              Flexible(
+                child: Material(
+                  color: bubble,
+                  borderRadius: BorderRadius.circular(26),
+                  clipBehavior: Clip.antiAlias,
+                  child: SingleChildScrollView(
+                    padding: EdgeInsets.symmetric(horizontal: 20, vertical: 15),
+                    child: Text(m.text, textDirection: dirOf(m.text), style: TextStyle(fontSize: 17, height: 1.45, color: ink)),
+                  ),
+                ),
+              ),
+              SizedBox(height: 10),
+              SizedBox(
+                width: 260,
+                child: Material(
+                  color: paperRaised,
+                  elevation: 8,
+                  shadowColor: Colors.black38,
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(26), side: BorderSide(color: line)),
+                  clipBehavior: Clip.antiAlias,
+                  child: Padding(
+                    padding: EdgeInsets.symmetric(vertical: 8),
+                    child: Column(mainAxisSize: MainAxisSize.min, children: [
+                      row(_CopyIcon(size: 22, color: ink), _l('Copy', 'نسخ'), () async {
+                        if (await _copyText(m.text)) _s.say(_l('Copied.', 'انسخت.'));
+                      }),
+                      if (_s.busy == null) row(Icon(Icons.edit_outlined, size: 22, color: ink), _l('Edit', 'تعديل'), () => _editMessage(context)),
+                      row(Icon(Icons.text_fields_rounded, size: 22, color: ink), _l('Select text', 'تحديد النص'), () => _selectText(context)),
+                      if (_s.busy == null) row(Icon(Icons.delete_outline_rounded, size: 22, color: red), _l('Delete', 'حذف'), _delete, color: red),
+                    ]),
+                  ),
+                ),
+              ),
+            ]),
+          ),
+        );
+      },
     );
   }
 
-  /// Under each message, quiet: change his own, or take any one out.
-  Widget _tools(BuildContext context, {required bool edit}) {
-    final ar = _s.lang == 'ar';
-    Widget b(IconData i, String tip, VoidCallback on) => IconButton(
-          tooltip: tip,
-          onPressed: _s.busy == null ? on : null,
-          icon: Icon(i, size: 17, color: muted.withValues(alpha: _s.busy == null ? 0.85 : 0.35)),
-          constraints: BoxConstraints(minWidth: 40, minHeight: 34),
-          padding: EdgeInsets.zero,
-          style: IconButton.styleFrom(tapTargetSize: MaterialTapTargetSize.shrinkWrap),
-        );
-    return Row(mainAxisSize: MainAxisSize.min, children: [
-      if (edit) b(Icons.edit_outlined, ar ? 'عدّل الرسالة' : 'Edit message', () => _editMessage(context)),
-      b(Icons.delete_outline_rounded, ar ? 'احذف الرسالة' : 'Delete message', () {
-        HapticFeedback.selectionClick();
-        _s.edit((p) => p.messages.removeWhere((x) => x.id == m.id), undoable: false);
-      }),
-    ]);
-  }
+  void _selectText(BuildContext context) => showModalBottomSheet<void>(
+        context: context,
+        backgroundColor: warmPaper,
+        isScrollControlled: true,
+        showDragHandle: true,
+        builder: (c) => SafeArea(
+          child: ConstrainedBox(
+            constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(c).height * 0.7),
+            child: SingleChildScrollView(
+              padding: EdgeInsets.fromLTRB(22, 4, 22, 28),
+              child: SizedBox(width: double.infinity, child: SelectableText(m.text, autofocus: true, textDirection: dirOf(m.text), style: TextStyle(fontSize: 18, height: 1.5, color: ink))),
+            ),
+          ),
+        ),
+      );
 
   Future<void> _editMessage(BuildContext context) async {
     final ar = _s.lang == 'ar';
@@ -556,6 +657,95 @@ class _Bubble extends StatelessWidget {
   }
 }
 
+String _l(String en, String ar) => _s.lang == 'ar' ? ar : en;
+
+/// A computer has a mouse to hover with; a phone or tablet doesn't, so there everything stays visible.
+bool get _hasMouse => switch (defaultTargetPlatform) { TargetPlatform.windows || TargetPlatform.macOS || TargetPlatform.linux => true, _ => false };
+
+class _Hover extends StatefulWidget {
+  const _Hover(this.builder);
+  final Widget Function(bool over) builder;
+  @override
+  State<_Hover> createState() => _HoverState();
+}
+
+class _HoverState extends State<_Hover> {
+  bool over = false;
+  @override
+  Widget build(BuildContext context) => MouseRegion(
+        onEnter: (_) => setState(() => over = true),
+        onExit: (_) => setState(() => over = false),
+        child: widget.builder(over),
+      );
+}
+
+Widget _tool(IconData icon, String tip, VoidCallback? on) => _toolButton(Icon(icon, size: 19, color: muted.withValues(alpha: on == null ? 0.4 : 1)), tip, on);
+Widget _toolButton(Widget icon, String tip, VoidCallback? on) => IconButton(
+      tooltip: tip,
+      onPressed: on,
+      icon: icon,
+      constraints: BoxConstraints(minWidth: 40, minHeight: 40),
+      padding: EdgeInsets.zero,
+      style: IconButton.styleFrom(tapTargetSize: MaterialTapTargetSize.shrinkWrap),
+    );
+
+Future<bool> _copyText(String text) async {
+  try {
+    await Clipboard.setData(ClipboardData(text: text));
+    return true;
+  } catch (_) {
+    _s.say(_l("Couldn't copy here. Select the text instead.", 'ما قدرت أنسخ هني. حدّد النص بدالها.'));
+    return false;
+  }
+}
+
+/// Copy, with a tick for a moment once it really copied.
+class _CopyButton extends StatefulWidget {
+  const _CopyButton(this.copy);
+  final Future<bool> Function() copy;
+  @override
+  State<_CopyButton> createState() => _CopyButtonState();
+}
+
+class _CopyButtonState extends State<_CopyButton> {
+  bool done = false;
+  @override
+  Widget build(BuildContext context) => _toolButton(done ? Icon(Icons.check_rounded, size: 19, color: muted) : _CopyIcon(size: 19, color: muted), _l('Copy', 'نسخ'), () async {
+        if (!await widget.copy() || !mounted) return;
+        setState(() => done = true);
+        await Future<void>.delayed(Duration(milliseconds: 1500));
+        if (mounted) setState(() => done = false);
+      });
+}
+
+/// Two overlapping rounded squares.
+class _CopyIcon extends StatelessWidget {
+  const _CopyIcon({required this.size, required this.color});
+  final double size;
+  final Color color;
+  @override
+  Widget build(BuildContext context) => CustomPaint(size: Size.square(size), painter: _CopyPainter(color));
+}
+
+class _CopyPainter extends CustomPainter {
+  _CopyPainter(this.color);
+  final Color color;
+  @override
+  void paint(Canvas canvas, Size size) {
+    canvas.scale(size.width / 24);
+    final pen = Paint()
+      ..color = color
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.9;
+    final back = RRect.fromLTRBR(3, 3, 15.5, 15.5, Radius.circular(2.5)), front = RRect.fromLTRBR(8.5, 8.5, 21, 21, Radius.circular(2.5));
+    canvas.drawRRect(back, pen);
+    canvas.drawRRect(front, pen);
+  }
+
+  @override
+  bool shouldRepaint(_CopyPainter old) => old.color != color;
+}
+
 class _Action extends StatelessWidget {
   const _Action(this.icon, this.label, this.on);
   final IconData icon;
@@ -582,14 +772,15 @@ class _Action extends StatelessWidget {
 
 /// A picture in the conversation. Tap it to mark it.
 class _Picture extends StatelessWidget {
-  const _Picture({required this.v, this.width});
+  const _Picture({required this.v, this.width, this.onDelete});
   final Version v;
+  final VoidCallback? onDelete; // only on photos he sent
   final double? width;
   @override
   Widget build(BuildContext context) => GestureDetector(
         onTap: () => openEditor(context, version: v.id),
-        onLongPress: () => _pictureMenu(context, v), // hold it (or right-click on a computer): copy, share, save
-        onSecondaryTap: () => _pictureMenu(context, v),
+        onLongPress: () => _pictureMenu(context, v, onDelete: onDelete), // hold it (or right-click on a computer): copy, share, save
+        onSecondaryTap: () => _pictureMenu(context, v, onDelete: onDelete),
         child: ClipRRect(
           borderRadius: BorderRadius.circular(18),
           child: Container(
@@ -604,16 +795,29 @@ class _Picture extends StatelessWidget {
       );
 }
 
-/// Copy or share any picture in the chat, his own photos and sketches as much as Ammarc's.
-void _pictureMenu(BuildContext context, Version v) {
-  final ar = _s.lang == 'ar';
-  Future<Uint8List> get() => Api.i.bytes(Api.i.fileUrl(v.file));
-  Future<void> share() async {
-    final name = 'ammarc-${v.id.substring(0, 8)}.${v.file.split('.').last}';
-    final mime = name.endsWith('.png') ? 'image/png' : name.endsWith('.webp') ? 'image/webp' : name.endsWith('.svg') ? 'image/svg+xml' : 'image/jpeg';
-    await SharePlus.instance.share(ShareParams(files: [XFile.fromData(await get(), mimeType: mime, name: name)], fileNameOverrides: [name]));
-  }
+Future<Uint8List> _pictureBytes(Version v) => Api.i.bytes(Api.i.fileUrl(v.file));
 
+Future<void> _sharePicture(Version v) async {
+  final name = 'ammarc-${v.id.substring(0, 8)}.${v.file.split('.').last}';
+  final mime = name.endsWith('.png') ? 'image/png' : name.endsWith('.webp') ? 'image/webp' : name.endsWith('.svg') ? 'image/svg+xml' : 'image/jpeg';
+  await SharePlus.instance.share(ShareParams(files: [XFile.fromData(await _pictureBytes(v), mimeType: mime, name: name)], fileNameOverrides: [name]));
+}
+
+/// True once it is on the clipboard; where pictures can't be copied, the share sheet opens instead.
+Future<bool> _copyPicture(Version v) async {
+  try {
+    // The clipboard takes PNG only: a photo is redrawn as PNG first.
+    if (!v.file.endsWith('.svg') && await copyImage(_pictureBytes(v).then((b) async => v.file.endsWith('.png') ? b : png(await decode(b))))) return true;
+    await _sharePicture(v);
+  } catch (e) {
+    _s.oops(e);
+  }
+  return false;
+}
+
+/// Copy or share any picture in the chat, his own photos and sketches as much as Ammarc's.
+void _pictureMenu(BuildContext context, Version v, {VoidCallback? onDelete}) {
+  final ar = _s.lang == 'ar';
   showModalBottomSheet<void>(
     context: context,
     backgroundColor: warmPaper,
@@ -624,13 +828,7 @@ void _pictureMenu(BuildContext context, Version v) {
           title: Text(ar ? 'انسخ الصورة' : 'Copy picture', style: TextStyle(color: ink, fontWeight: FontWeight.w600)),
           onTap: () async {
             Navigator.pop(c);
-            try {
-              // The clipboard takes PNG only: a photo is redrawn as PNG first.
-              final ok = !v.file.endsWith('.svg') && await copyImage(get().then((b) async => v.file.endsWith('.png') ? b : png(await decode(b))));
-              ok ? _s.say(ar ? 'انسخت.' : 'Copied.') : await share();
-            } catch (e) {
-              _s.oops(e);
-            }
+            if (await _copyPicture(v)) _s.say(ar ? 'انسخت.' : 'Copied.');
           },
         ),
         ListTile(
@@ -638,7 +836,7 @@ void _pictureMenu(BuildContext context, Version v) {
           title: Text(ar ? 'شارك أو احفظ' : 'Share or save', style: TextStyle(color: ink, fontWeight: FontWeight.w600)),
           onTap: () {
             Navigator.pop(c);
-            share().catchError((Object e) => _s.oops(e));
+            _sharePicture(v).catchError((Object e) => _s.oops(e));
           },
         ),
         ListTile(
@@ -649,6 +847,15 @@ void _pictureMenu(BuildContext context, Version v) {
             openEditor(context, version: v.id);
           },
         ),
+        if (onDelete != null)
+          ListTile(
+            leading: Icon(Icons.delete_outline_rounded, color: Color(0xFFC0392B)),
+            title: Text(ar ? 'احذف' : 'Delete', style: TextStyle(color: Color(0xFFC0392B), fontWeight: FontWeight.w600)),
+            onTap: () {
+              Navigator.pop(c);
+              onDelete();
+            },
+          ),
       ]),
     ),
   );
@@ -859,11 +1066,56 @@ class _IdeasState extends State<_Ideas> {
     return false;
   }
 
+  String? _over, _menuOf; // the idea under the mouse; the one whose menu is open
+
+  Future<void> _ideaMenu(BuildContext row, ProjectSummary p) async {
+    final box = row.findRenderObject()! as RenderBox, screen = Overlay.of(context).context.findRenderObject()! as RenderBox;
+    final at = box.localToGlobal(Offset.zero, ancestor: screen) & box.size, ar = _s.lang == 'ar';
+    PopupMenuItem<String> item(String v, IconData i, String label, {Color? color}) => PopupMenuItem(
+          value: v,
+          height: 44,
+          child: Row(children: [Icon(i, size: 19, color: color ?? muted), SizedBox(width: 14), Text(label, style: ui(15.5, color: color ?? ink))]),
+        );
+    setState(() => _menuOf = p.id);
+    final pick = await showMenu<String>(
+      context: context,
+      color: paperRaised,
+      elevation: 8,
+      constraints: BoxConstraints(minWidth: 210),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16), side: BorderSide(color: line)),
+      // Under the end of the row, where the dots are.
+      position: RelativeRect.fromLTRB(ar ? at.left : at.right - 40, at.bottom - 6, ar ? screen.size.width - at.left - 40 : screen.size.width - at.right, 0),
+      items: [
+        p.pinned ? item('pin', Icons.push_pin_rounded, _l('Unpin', 'فك التثبيت')) : item('pin', Icons.push_pin_outlined, _l('Pin', 'تثبيت')),
+        item('name', Icons.edit_outlined, _l('Rename', 'غيّر الاسم')),
+        item('move', Icons.folder_outlined, _l('Move to project', 'انقلها لمشروع')),
+        PopupMenuDivider(height: 9),
+        item('delete', Icons.delete_outline_rounded, _l('Delete', 'حذف'), color: Color(0xFFC0392B)),
+      ],
+    );
+    if (!mounted) return;
+    setState(() => _menuOf = null);
+    try {
+      switch (pick) {
+        case 'pin':
+          await _s.change(p.id, (x) => x.pinned = !p.pinned);
+        case 'name':
+          final name = await askName(context, current: p.name, title: _l('Rename idea', 'غيّر اسم الفكرة'));
+          if (name != null) await _s.change(p.id, (x) => x.name = name);
+        case 'move':
+          await moveIdeaSheet(context, p);
+        case 'delete':
+          if (_mayDelete(p.id)) await _s.deleteIdea(p.id);
+      }
+    } catch (e) {
+      _s.oops(e);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final t = _s.t;
     final ar = _s.lang == 'ar';
-    final desktop = MediaQuery.sizeOf(context).width >= 900; // no swiping with a mouse: a delete button instead
     void go(VoidCallback run) {
       widget.close();
       run();
@@ -931,14 +1183,16 @@ class _IdeasState extends State<_Ideas> {
                     decoration: BoxDecoration(color: Color(0xFFC0392B), borderRadius: BorderRadius.circular(14)),
                     child: Icon(Icons.delete_outline_rounded, color: Colors.white),
                   ),
-                  child: Padding(
+                  child: Builder(builder: (row) => Padding(
                   padding: EdgeInsets.only(bottom: 2),
                   child: Material(
                     color: p.id == _s.project?.id ? warmPaper : Colors.transparent,
                     borderRadius: BorderRadius.circular(14),
                     child: InkWell(
                       borderRadius: BorderRadius.circular(14),
-                      onLongPress: () => moveIdeaSheet(context, p), // hold: put it in a project
+                      onHover: (over) => setState(() => _over = over ? p.id : (_over == p.id ? null : _over)),
+                      onLongPress: () => _ideaMenu(row, p), // hold (or right-click): pin, rename, move, delete
+                      onSecondaryTap: () => _ideaMenu(row, p),
                       onTap: () => go(() => _s.openId(p.id).catchError((Object e) => _s.oops(e))),
                       child: Padding(
                         padding: EdgeInsets.symmetric(horizontal: 10, vertical: 8),
@@ -964,20 +1218,25 @@ class _IdeasState extends State<_Ideas> {
                               if (p.folder != null) Text(p.folder!, maxLines: 1, overflow: TextOverflow.ellipsis, style: ui(12, color: muted)),
                             ]),
                           ),
-                          if (desktop)
-                            IconButton(
-                              tooltip: ar ? 'احذف الفكرة' : 'Delete idea',
-                              icon: Icon(Icons.delete_outline_rounded, size: 18, color: muted),
-                              visualDensity: VisualDensity.compact,
-                              onPressed: () {
-                                if (_mayDelete(p.id)) _s.deleteIdea(p.id);
-                              },
+                          if (p.pinned) Padding(padding: EdgeInsets.symmetric(horizontal: 4), child: Icon(Icons.push_pin_outlined, size: 15, color: muted)),
+                          // Only on the idea under the mouse, the open one, or the one whose menu is up.
+                          if (_hasMouse && (_over == p.id || _menuOf == p.id || p.id == _s.project?.id))
+                            SizedBox(
+                              width: 32,
+                              height: 32,
+                              child: IconButton(
+                                tooltip: ar ? 'خيارات' : 'Options',
+                                padding: EdgeInsets.zero,
+                                icon: Icon(Icons.more_horiz_rounded, size: 20, color: muted),
+                                style: IconButton.styleFrom(shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(9)), tapTargetSize: MaterialTapTargetSize.shrinkWrap),
+                                onPressed: () => _ideaMenu(row, p),
+                              ),
                             ),
                         ]),
                       ),
                     ),
                   ),
-                ),
+                )),
                 ),
             ]),
             // The list fades out under the floating buttons instead of ending at a hard line.
