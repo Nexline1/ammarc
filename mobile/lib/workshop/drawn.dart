@@ -408,10 +408,9 @@ extension Drawing on Assembly {
   }
 
   /// A pitched roof over the walls drawn with [uid], its ridge along the longer way. It joins their set.
-  Placed? addRoof(String uid) {
+  Placed? addRoof(String uid, {double over = 25}) {
     final set = this.parts[uid]!.set, walls = [for (final p in this.parts.values) if (p.set == set && set != null || p.uid == uid) p.worldBox];
     final lo = walls.map((b) => b.$1).reduce((a, b) => V3(math.min(a.x, b.x), 0, math.min(a.z, b.z))), hi = walls.map((b) => b.$2).reduce((a, b) => V3(math.max(a.x, b.x), math.max(a.y, b.y), math.max(a.z, b.z)));
-    const over = 25.0; // eaves
     final alongX = hi.x - lo.x >= hi.z - lo.z, dir = alongX ? const V3(1, 0, 0) : const V3(0, 0, 1);
     final span = (alongX ? hi.z - lo.z : hi.x - lo.x) / 2 + over, len = (alongX ? hi.x - lo.x : hi.z - lo.z) + 2 * over;
     return add('drawn', V3((lo.x + hi.x) / 2, hi.y, (lo.z + hi.z) / 2) - dir * (len / 2), size: Drawn([Offset(-span, 0), Offset(span, 0), Offset(0, span * 0.6)], len, colour: 'brick', en: 'Roof', ar: 'سقف').size)

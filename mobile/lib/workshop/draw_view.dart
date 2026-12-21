@@ -458,6 +458,175 @@ extension _DrawView on _WorkshopViewState {
         ),
       );
 
+  // ---------- a sketch, a photo or words into 3D ----------
+  Future<void> _bringIn() async {
+    final pick = await showModalBottomSheet<int>(
+      context: context,
+      backgroundColor: brand.paperRaised,
+      showDragHandle: true,
+      isScrollControlled: true,
+      builder: (c) {
+        Widget row(int i, IconData icon, String title, String sub) => ListTile(
+              contentPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 4),
+              leading: Container(width: 44, height: 44, decoration: BoxDecoration(color: brand.copperTint, borderRadius: BorderRadius.circular(12)), child: Icon(icon, color: brand.copper)),
+              title: Text(title, style: brand.ui(15.5, weight: 650, color: brand.graphite)),
+              subtitle: Text(sub, style: brand.ui(13, color: brand.graphiteSoft, height: 1.3)),
+              onTap: () => Navigator.pop(c, i),
+            );
+        return SafeArea(
+          child: Directionality(
+            textDirection: ar ? TextDirection.rtl : TextDirection.ltr,
+            child: SingleChildScrollView(
+              child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Padding(padding: const EdgeInsets.fromLTRB(20, 0, 20, 8), child: Text(t('Turn it into 3D', 'حوّلها ثلاثي الأبعاد'), style: brand.display(20, weight: 650))),
+                row(0, Icons.photo_camera_outlined, t('Photograph a sketch', 'صوّر رسمة'), t('A drawing on paper, a bracket, a house. You can edit every piece after.', 'رسمة على ورق، حامل، بيت. وتقدر تعدّل كل قطعة بعدين.')),
+                row(1, Icons.photo_library_outlined, t('Choose a sketch or photo', 'اختر رسمة أو صورة'), t('From your phone or computer.', 'من جوالك أو كمبيوترك.')),
+                row(2, Icons.short_text_rounded, t('Describe it', 'اوصفها'), t('"A steel table 2 m long with a shelf under it."', '«طاولة حديد طولها ٢ متر وتحتها رف.»')),
+                row(3, Icons.precision_manufacturing_outlined, t('One machine, as a part', 'ماكينة وحدة كقطعة'), t('A pump, motor or tank you can connect pipes to and use again.', 'مضخة أو موتور أو خزان توصل فيه أنابيب وتستخدمه مرة ثانية.')),
+                const SizedBox(height: 12),
+              ]),
+            ),
+          ),
+        );
+      },
+    );
+    if (pick == null || !mounted) return;
+    if (pick == 3) return _makeMyPart();
+    XFile? photo;
+    if (pick < 2) {
+      photo = await ImagePicker().pickImage(source: pick == 0 ? ImageSource.camera : ImageSource.gallery);
+      if (photo == null || !mounted) return;
+    }
+    final said = TextEditingController();
+    final go = await showDialog<bool>(
+      context: context,
+      builder: (c) => AlertDialog(
+        title: Text(photo == null ? t('What should I build?', 'وش أبني لك؟') : t('Anything to add?', 'تبي تضيف شي؟')),
+        content: TextField(
+          controller: said,
+          autofocus: photo == null,
+          minLines: 2,
+          maxLines: 5,
+          maxLength: 600,
+          textDirection: ar ? TextDirection.rtl : null,
+          decoration: InputDecoration(hintText: photo == null ? t('What it is, and its sizes if you know them', 'شنو هي، ومقاساتها إذا تعرفها') : t('What it is, or a size (optional)', 'شنو هي، أو مقاس (اختياري)')),
+        ),
+        actions: [TextButton(onPressed: () => Navigator.pop(c, false), child: Text(t('Cancel', 'إلغاء'))), FilledButton(onPressed: () => Navigator.pop(c, true), child: Text(t('Build it', 'ابنها')))],
+      ),
+    );
+    final words = said.text.trim();
+    if (go != true || !mounted || (photo == null && words.isEmpty)) return;
+
+    var stopped = false;
+    final stage = ValueNotifier(t('Reading it…', 'أقراها…'));
+    final nav = Navigator.of(context);
+    showDialog<void>(
+      context: context,
+      barrierDismissible: false,
+      builder: (c) => AlertDialog(
+        content: Row(children: [
+          SizedBox(width: 26, height: 26, child: CircularProgressIndicator(strokeWidth: 3, color: brand.copper)),
+          const SizedBox(width: 18),
+          Expanded(
+            child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+              ValueListenableBuilder(valueListenable: stage, builder: (_, v, __) => Text(v, style: brand.ui(15.5, weight: 600, color: brand.graphite))),
+              Text(t('This can take a minute or two.', 'ممكن تاخذ دقيقة أو دقيقتين.'), style: brand.ui(13, color: brand.graphiteSoft)),
+            ]),
+          ),
+        ]),
+        actions: [TextButton(onPressed: () { stopped = true; Navigator.pop(c); }, child: Text(t('Cancel', 'إلغاء')))],
+      ),
+    );
+    Map<String, dynamic>? model;
+    try {
+      final image = photo == null ? null : await forClaude(await decode(await photo.readAsBytes(), maxEdge: 1536), max: 1536);
+      final ask = {'image': image, 'hint': words, 'lang': ar ? 'ar' : 'en'};
+      model = Map<String, dynamic>.from(await Api.i.post('/api/sketch', ask) as Map);
+      if (!stopped && model['can_make'] == true) {
+        // Let it see what it built, next to the sketch, and put its own mistakes right.
+        stage.value = t('Checking it against yours…', 'أقارنها برسمتك…');
+        try {
+          final draft = Assembly()..build3D(model);
+          if (draft.parts.isNotEmpty) {
+            final better = Map<String, dynamic>.from(await Api.i.post('/api/sketch', {...ask, 'draft': model, 'render': await _picture(draft)}) as Map);
+            if (better['can_make'] == true && (Assembly()..build3D(better)).parts.isNotEmpty) model = better;
+          }
+        } catch (_) {
+          // The first one stands.
+        }
+      }
+    } catch (_) {
+      model = null;
+    }
+    if (stopped || !mounted) return;
+    nav.pop();
+    if (model == null) return _say(t("Couldn't build it. Check the connection and try again.", 'ما قدرت أبنيها. تأكد من الاتصال وجرّب مرة ثانية.'), bad: true);
+    final trial = Assembly()..build3D(model);
+    if (model['can_make'] != true || trial.parts.isEmpty) return _say(model['reply'] as String? ?? t("I couldn't make out a shape in it.", 'ما قدرت أميّز شكل فيها.'), bad: true);
+    final k = await _confirmModel(model, trial);
+    if (k == null || !mounted) return;
+    _snapshot();
+    // Clear of what is already on the table.
+    final (lo, hi) = trial.bounds;
+    final at = a.parts.isEmpty ? V3.zero : V3(a.bounds.$2.x - lo.x * k + 40, 0, (a.bounds.$1.z + a.bounds.$2.z) / 2 - (lo.z + hi.z) / 2 * k);
+    HapticFeedback.mediumImpact();
+    _set(() {
+      a.build3D(model!, k: k, at: at);
+      selected = null;
+    });
+    _fit();
+    _say(t('Built. Tap any piece to change it.', 'انبنت. اضغط أي قطعة تعدلها.'));
+  }
+
+  Future<String> _picture(Assembly m) async {
+    final rec = ui.PictureRecorder();
+    const size = Size(900, 700);
+    final c = Canvas(rec)..drawRect(Offset.zero & size, Paint()..color = Colors.white);
+    PartPainter(m.whole, IsoView.frontRight).paint(c, size);
+    return dataUrl(await rec.endRecording().toImage(900, 700));
+  }
+
+  /// He sees it first, and can put right the one size everything hangs on. Returns how much to scale it.
+  Future<double?> _confirmModel(Map<String, dynamic> model, Assembly trial) {
+    final (lo, hi) = trial.bounds;
+    final d = hi - lo, wide = math.max(d.x, d.z), mesh = trial.whole;
+    final size = TextEditingController(text: wide.round().toString());
+    double? scaleBy() => switch (double.tryParse(size.text.trim())) { final v? when v >= 1 && v <= 6000 => (v / wide - 1).abs() < 0.006 ? 1 : v / wide, _ => null };
+    return showDialog<double>(
+      context: context,
+      builder: (c) => AlertDialog(
+        title: Text((ar ? model['ar'] : model['en']) as String? ?? ''),
+        content: SingleChildScrollView(
+          child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Container(
+              width: 320,
+              height: 240,
+              decoration: BoxDecoration(color: brand.warmPaper, borderRadius: BorderRadius.circular(14)),
+              child: CustomPaint(painter: PartPainter(mesh, IsoView.frontRight)),
+            ),
+            const SizedBox(height: 12),
+            Text(model['reply'] as String? ?? '', textDirection: ar ? TextDirection.rtl : null, style: brand.ui(14.5, color: brand.graphite, height: 1.35)),
+            const SizedBox(height: 12),
+            TextField(
+              controller: size,
+              keyboardType: TextInputType.number,
+              decoration: InputDecoration(
+                labelText: t('Longest side', 'أطول جنب'),
+                suffixText: 'cm',
+                helperText: model['sizes'] == 'his' ? t('From the sizes you gave.', 'من المقاسات اللي عطيتني.') : t('My guess. Put the real size and the rest follows.', 'هذا تخميني. حط المقاس الصحيح والباقي يتبعه.'),
+                helperMaxLines: 2,
+              ),
+            ),
+          ]),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(c), child: Text(t('Not this', 'مو هذي'))),
+          FilledButton(onPressed: () { final k = scaleBy(); if (k != null) Navigator.pop(c, k); }, child: Text(t('Put on the table', 'حطها على الطاولة'))),
+        ],
+      ),
+    );
+  }
+
   // ---------- on the table ----------
   void _paintDrawing(Canvas canvas) {
     void tag(String text, Offset at) {

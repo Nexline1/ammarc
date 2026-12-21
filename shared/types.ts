@@ -236,3 +236,41 @@ export type RenderEvent =
   | { type: 'partial'; b64: string }
   | { type: 'image'; b64: string }
   | { type: 'error'; message: string };
+
+// ---------- A hand sketch, a photo or a description -> an editable 3D model in the Workshop ----------
+// World axes: x to the right, y up, z towards the viewer; cm; the floor is y = 0. The app builds every item from the
+// same shapes he can draw himself, so he can pull, cut and recolour whatever comes back.
+const MColour = z.enum(['steel', 'grey', 'concrete', 'white', 'blue', 'green', 'yellow', 'orange', 'red', 'brick', 'wood', 'black']);
+const At = z.array(Num).length(3);
+const Cm = z.number().min(0.5).max(3000);
+export const Model3D = z.object({
+  can_make: z.boolean().describe('false when there is nothing here that can be built'),
+  reply: z.string().describe('one short sentence to him: what you built, and what you had to guess'),
+  en: z.string().max(40), ar: z.string().max(40),
+  sizes: z.enum(['his', 'guess']).describe("'his' only when he wrote sizes and they were followed"),
+  blocks: z.array(z.object({
+    en: z.string().max(30), ar: z.string().max(30),
+    base: z.enum(['box', 'round', 'outline']),
+    outline: z.array(z.array(Num).length(2)).max(24).describe("base 'outline' only, else []: corners in order round the edge, cm, as [across, other] from the block's centre"),
+    at: At.describe('centre in x and z; y is the height of its lowest point'),
+    w: Cm.describe('overall size along x'), h: Cm.describe('overall height'), d: Cm.describe('overall size along z'),
+    lying: z.enum(['no', 'x', 'z']).describe("'no': stands up, its outline is seen from above. 'x' or 'z': lies along that axis, its outline is seen from the end"),
+    top: z.enum(['straight', 'narrower', 'point']),
+    colour: MColour,
+    holes: z.array(z.object({ round: z.boolean(), at: z.array(Num).length(2), w: Cm, h: Cm })).max(12).describe('cut right through, same axes as the outline'),
+  })).max(40),
+  walls: z.array(z.object({
+    from: z.array(Num).length(2), to: z.array(Num).length(2), high: Cm, thick: Cm, colour: MColour,
+    openings: z.array(z.object({ kind: z.enum(['door', 'window', 'hole']), along: z.number().min(0).max(6000), sill: z.number().min(0).max(1000), w: Cm, h: Cm })).max(8),
+  })).max(24),
+  roof: z.enum(['none', 'gable']),
+  pipes: z.array(z.object({ dn: z.enum(['DN25', 'DN50', 'DN80', 'DN100', 'DN150', 'DN200']), points: z.array(At).min(2).max(10) })).max(10),
+  parts: z.array(z.object({ id: z.enum(WORKSHOP_PARTS), at: At, turns: z.number().int().min(0).max(3) })).max(20),
+});
+export type Model3D = z.infer<typeof Model3D>;
+export const SketchRequest = z.object({
+  image: DataUrl.nullable(), hint: z.string().max(600).default(''), lang: Lang,
+  // Second pass: what the first one gave and a picture of it, to be compared with the sketch.
+  draft: Model3D.optional(), render: DataUrl.optional(),
+}).refine((r) => r.image || r.hint.trim(), 'a picture or a description');
+export type SketchRequest = z.infer<typeof SketchRequest>;

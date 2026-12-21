@@ -30,7 +30,8 @@ import 'iso.dart';
 import 'my_parts.dart';
 import 'parts.dart';
 import 'routing.dart';
-import '../raster.dart' show decode, forClaude;
+import 'sketch.dart';
+import '../raster.dart' show dataUrl, decode, forClaude;
 
 part 'draw_view.dart';
 
@@ -1599,6 +1600,13 @@ class _WorkshopViewState extends State<WorkshopView> with TickerProviderStateMix
               icon: Icon(Icons.draw_rounded, color: brand.copper),
               label: Text(t('Draw it by hand', 'ارسمها بإيدك'), style: brand.ui(15.5, weight: 600, color: brand.graphite)),
             ),
+            SizedBox(height: 10),
+            OutlinedButton.icon(
+              onPressed: _bringIn,
+              style: OutlinedButton.styleFrom(side: BorderSide(color: brand.copper, width: 1.5), shape: StadiumBorder(), padding: EdgeInsets.symmetric(horizontal: 20, vertical: 13)),
+              icon: Icon(Icons.add_a_photo_outlined, color: brand.copper),
+              label: Text(t('Turn a sketch into 3D', 'حوّل رسمة إلى ثلاثي الأبعاد'), style: brand.ui(15.5, weight: 600, color: brand.graphite)),
+            ),
             SizedBox(height: 18),
             Text(t('Or tap or drag a part from below.', 'أو اضغط أو اسحب قطعة من تحت.'), textAlign: TextAlign.center, style: brand.display(17, weight: 600)),
             SizedBox(height: 6),
@@ -1848,7 +1856,7 @@ class _WorkshopViewState extends State<WorkshopView> with TickerProviderStateMix
 
   // ---------- his own parts, from a photo ----------
   Widget _myPartTile() => GestureDetector(
-        onTap: _makeMyPart,
+        onTap: _bringIn,
         child: Container(
           width: 88,
           margin: EdgeInsets.symmetric(horizontal: 4),
@@ -1856,8 +1864,8 @@ class _WorkshopViewState extends State<WorkshopView> with TickerProviderStateMix
           child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
             Icon(Icons.add_a_photo_outlined, color: brand.copper, size: 28),
             SizedBox(height: 6),
-            Text(t('My part', 'قطعتي'), style: brand.ui(11, weight: 700, color: brand.copper)),
-            Text(t('from a photo', 'من صورة'), style: brand.ui(10, color: brand.graphiteSoft)),
+            Text(t('To 3D', 'ثلاثي'), style: brand.ui(11, weight: 700, color: brand.copper)),
+            Text(t('from a sketch', 'من رسمة'), style: brand.ui(10, color: brand.graphiteSoft)),
           ]),
         ),
       );
