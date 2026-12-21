@@ -860,47 +860,17 @@ class _IdeasState extends State<_Ideas> {
                 row(Icons.cloud_off_rounded, ar ? 'النسخ الاحتياطي واقف' : 'Backup is off', () => go(() => navKey.currentState?.push(MaterialPageRoute(builder: (_) => SettingsPage())))),
               Padding(padding: EdgeInsets.fromLTRB(14, 22, 14, 8), child: Text(t('ideas'), style: ui(14, weight: 500, color: muted))),
               for (final p in _s.projects)
-                // Swipe toward the start of his reading direction to delete (left in English, right in Arabic);
-                // the row then waits a few seconds as "deleted", and swiping it back restores it.
-                if (_s.deleting.containsKey(p.id))
-                  Dismissible(
-                    key: ValueKey('gone-${p.id}'),
-                    direction: ar ? DismissDirection.endToStart : DismissDirection.startToEnd,
-                    confirmDismiss: (_) async {
-                      _s.restoreIdea(p.id);
-                      return false;
-                    },
-                    background: Container(
-                      alignment: ar ? AlignmentDirectional.centerEnd : AlignmentDirectional.centerStart,
-                      padding: EdgeInsets.symmetric(horizontal: 18),
-                      decoration: BoxDecoration(color: copper.withValues(alpha: 0.15), borderRadius: BorderRadius.circular(14)),
-                      child: Icon(Icons.undo_rounded, color: copper),
-                    ),
-                    child: InkWell(
-                      borderRadius: BorderRadius.circular(14),
-                      onTap: () => _s.restoreIdea(p.id),
-                      child: Container(
-                        height: 54,
-                        margin: EdgeInsets.only(bottom: 2),
-                        padding: EdgeInsets.symmetric(horizontal: 14),
-                        decoration: BoxDecoration(borderRadius: BorderRadius.circular(14), border: Border.all(color: line)),
-                        child: Row(children: [
-                          Icon(Icons.delete_outline_rounded, size: 18, color: muted),
-                          SizedBox(width: 10),
-                          Expanded(child: Text(ar ? 'انحذفت · اسحبها رجوع تردّ' : 'Deleted · swipe back to restore', maxLines: 1, overflow: TextOverflow.ellipsis, style: ui(13.5, color: muted))),
-                        ]),
-                      ),
-                    ),
-                  )
-                else
+                // Swipe toward the start of his reading direction to delete (left in English, right in Arabic): gone at once.
                 Dismissible(
                   key: ValueKey('idea-${p.id}'),
                   direction: ar ? DismissDirection.startToEnd : DismissDirection.endToStart,
                   dismissThresholds: {DismissDirection.startToEnd: 0.45, DismissDirection.endToStart: 0.45},
                   confirmDismiss: (_) async {
-                    _s.deleteIdea(p.id);
-                    return false; // the row turns into its "deleted" state instead of leaving the list
+                    if (_s.project?.id != p.id || _s.busy == null) return true;
+                    _s.say(_s.t('waitBusy')); // it is still making a picture
+                    return false;
                   },
+                  onDismissed: (_) => _s.deleteIdea(p.id),
                   background: Container(
                     alignment: ar ? AlignmentDirectional.centerStart : AlignmentDirectional.centerEnd,
                     padding: EdgeInsets.symmetric(horizontal: 18),
