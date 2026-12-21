@@ -849,8 +849,6 @@ class _IdeasState extends State<_Ideas> {
                     ),
                   ),
                   round(Icons.translate_rounded, t('language'), () => _s.setLang(ar ? 'en' : 'ar')),
-                  SizedBox(width: 8),
-                  round(Icons.settings_outlined, ar ? 'الإعدادات' : 'Settings', () => go(() => navKey.currentState?.push(MaterialPageRoute(builder: (_) => SettingsPage())))),
                 ]),
               ),
               row(Icons.view_in_ar_rounded, t('workshop'), () => go(() => openWorkshop(context))),
@@ -931,7 +929,19 @@ class _IdeasState extends State<_Ideas> {
               right: 16,
               bottom: 16,
               child: Row(children: [
-                Tooltip(message: _s.demo ? t('demo') : 'Ammar', child: Material(color: paperRaised, shape: CircleBorder(side: BorderSide(color: line)), child: Padding(padding: EdgeInsets.all(9), child: _Mark(size: 26)))),
+                // His mark, like the profile button in Claude: opens Settings.
+                Tooltip(
+                  message: ar ? 'الإعدادات' : 'Settings',
+                  child: Material(
+                    color: paperRaised,
+                    shape: CircleBorder(side: BorderSide(color: line)),
+                    child: InkWell(
+                      customBorder: CircleBorder(),
+                      onTap: () => go(() => navKey.currentState?.push(MaterialPageRoute(builder: (_) => SettingsPage()))),
+                      child: Padding(padding: EdgeInsets.all(9), child: _Mark(size: 26)),
+                    ),
+                  ),
+                ),
                 Spacer(),
                 FilledButton.icon(
                   onPressed: () => go(() => _s.open(_s.newProject())),
