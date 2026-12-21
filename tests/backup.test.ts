@@ -19,6 +19,7 @@ const fake = http.createServer((req, res) => {
     }
     const key = url.replace('/storage/v1/object/ammarc/', '');
     if (req.method === 'POST') return (bucket.set(key, Buffer.concat(chunks)), res.writeHead(200).end('{}'));
+    if (req.method === 'DELETE') return (bucket.delete(key), res.writeHead(200).end('{}'));
     const b = bucket.get(key);
     return b ? res.writeHead(200).end(b) : res.writeHead(404).end();
   });
@@ -119,4 +120,18 @@ it('his own Workshop parts come back after a wipe, and a backup file carries the
 it('a cylinder written as [diameter, length, 0] is a valid part', async () => {
   const { CustomPart } = await import('../shared/types.ts');
   expect(CustomPart.safeParse({ id: 'my-pump-5678', en: 'Pump', ar: 'مضخة', w: 100, h: 50, d: 50, shapes: [{ shape: 'cylinder', axis: 'x', at: [0, 25, 0], size: [40, 80, 0], colour: 'blue' }], nozzles: [] }).success).toBe(true);
+});
+
+it('deleting an idea removes it and its own pictures for good, but not a picture another idea uses', async () => {
+  vi.resetModules();
+  const store = await import('../server/store.ts');
+  const mine = await store.saveFile(Buffer.from('mine'), 'png'), shared = await store.saveFile(Buffer.from('shared'), 'png');
+  const idea = (id: string, files: string[]) => ({ id, name: id, updatedAt: 1, versions: files.map((file, i) => ({ id: `v${i}abcdef`, file, note: 'photo', parent: null, at: 1 })), current: 'v0abcdef', messages: [], scene: { elements: [], marks: [] } });
+  await store.putProject(idea('gone-0001', [mine, shared]) as never);
+  await store.putProject(idea('kept-0001', [shared]) as never);
+  await store.deleteProject('gone-0001');
+  expect(store.getProject('gone-0001')).toBeNull();
+  expect(bucket.has('projects/gone-0001.json') || bucket.has(`files/${mine}`)).toBe(false);
+  expect(fs.existsSync(store.filePath(mine)!)).toBe(false);
+  expect(bucket.has(`files/${shared}`) && fs.existsSync(store.filePath(shared)!)).toBe(true);
 });
