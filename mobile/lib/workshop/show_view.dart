@@ -7,10 +7,11 @@ extension on _WorkshopViewState {
   /// The stage as a picture of [size], in the state asked for. State is swapped and put back in one go, so the
   /// screen never shows it.
   Future<ui.Image> _shot(Size size, {double? yaw, double apart = 0, Sim? running, double at = 0, double ratio = 1, required double k, required V3 mid}) {
-    final was = (stage: stage, yaw: this.yaw, scale: scale, pan: pan, selected: selected, sim: sim, clock: clock, explode: _explode.value, off: _explodeOff, level: Map.of(level));
+    final was = (stage: stage, yaw: this.yaw, scale: scale, pan: pan, selected: selected, sim: sim, clock: clock, explode: _explode.value, off: _explodeOff, level: Map.of(level), dark: brand.darkMode);
     final rec = ui.PictureRecorder(), c = Canvas(rec)..scale(ratio);
     try {
       _shooting = true;
+      brand.darkMode = false; // others see it in daylight, whatever his own screen is set to
       stage = size;
       this.yaw = yaw ?? this.yaw;
       scale = k;
@@ -26,6 +27,7 @@ extension on _WorkshopViewState {
       _StagePainter(this).paint(c, size);
     } finally {
       _shooting = false;
+      brand.darkMode = was.dark;
       stage = was.stage;
       this.yaw = was.yaw;
       scale = was.scale;
