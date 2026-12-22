@@ -14,7 +14,7 @@ export function mockPlan(req: TurnRequest): Plan {
   const say = (en: string, a: string) => (ar ? a : en);
   const base: Plan = {
     action: 'edit', region: 'whole', expand_pct: 0, change: s, items: [], preserve: [], style: 'photo',
-    assumptions: [], reply: '', rule_suggestion: '', part_name: '', remove_boxes: [], confirm: false, see_through: 0, see_through_existing: false, use_ref: false, aspect: 'keep',
+    assumptions: [], reply: '', rule_suggestion: '', part_name: '', remove_boxes: [], confirm: false, see_through: 0, see_through_existing: false, use_ref: false, aspect: 'keep', design_add: [], design_drop: [],
   };
 
   if (has(s, /^(no|not|wrong)\b|^(لا|غلط|مو كذا)/)) base.rule_suggestion = say(`When I say "${s}", apply it literally.`, `لما أقول "${s}" نفّذها حرفيًا.`);
@@ -44,7 +44,7 @@ export function mockPlan(req: TurnRequest): Plan {
   const door = has(s, /door|gate|باب|بوابة/);
   const doorEl = elements.find((e) => e.hinge);
   const plan: Plan = {
-    ...base, region,
+    ...base, region, design_add: [s.slice(0, 120)],
     expand_pct: 3,
     change: s,
     items: [

@@ -5,6 +5,7 @@ import express, { type NextFunction, type Request, type Response } from 'express
 import { z } from 'zod';
 import { CheckRequest, CustomPart, PartFromPhotoRequest, SketchRequest, LocateRequest, CutoutRequest, RecogniseRequest, EmailRequest, Memory, PitchRequest, Plan, Project, RenderRequest, TurnRequest, BRAND } from '../shared/types.ts';
 import { compilePrompt } from './compile.ts';
+import { settle } from './prompts.ts';
 import * as store from './store.ts';
 import * as mock from './mock.ts';
 import { downloads } from './download.ts';
@@ -163,7 +164,7 @@ app.put('/api/memory', json, async (req, res) => {
 app.post('/api/turn', rate, json, async (req, res) => {
   const turn = body(TurnRequest, req);
   spend('claude');
-  const plan = claude ? await claude.planTurn(turn, store.getMemory()) : mock.mockPlan(turn);
+  const plan = settle(turn, claude ? await claude.planTurn(turn, store.getMemory()) : mock.mockPlan(turn));
   res.json({ plan, prompt: compilePrompt(plan, turn.scene) });
 });
 
@@ -174,7 +175,7 @@ app.post('/api/render', rate, json, async (req, res) => {
   res.setHeader('Cache-Control', 'no-cache');
   const send = (ev: object) => res.write(`data: ${JSON.stringify(ev)}\n\n`);
   try {
-    const events = images ? images.render(r.plan, compilePrompt(r.plan, r.scene), r.image, r.mask, r.refs, r.size) : mock.mockRender(r.image);
+    const events = images ? images.render(r.plan, compilePrompt(r.plan, r.scene, r.refs.length), r.image, r.mask, r.refs, r.size) : mock.mockRender(r.image);
     for await (const ev of events) send(ev);
   } catch (e) {
     ops.fail('render', e);
@@ -193,7 +194,7 @@ const JOB_RUNNERS = {
     const turn = TurnRequest.parse(b);
     spend('claude');
     return async () => {
-      const plan = claude ? await claude.planTurn(turn, store.getMemory()) : mock.mockPlan(turn);
+      const plan = settle(turn, claude ? await claude.planTurn(turn, store.getMemory()) : mock.mockPlan(turn));
       // Installed apps up to 1.6.0 jump to the sketch page on any reply without choices. One choice keeps him in
       // the chat, so the fix reaches his phone without a reinstall. ponytail: drop once everyone has 1.6.1+.
       if (plan.action === 'reply' && plan.assumptions.length === 0) {
@@ -210,7 +211,7 @@ const JOB_RUNNERS = {
     const r = RenderRequest.parse(b);
     spend('images');
     return async () => {
-      const events = images ? images.render(r.plan, compilePrompt(r.plan, r.scene), r.image, r.mask, r.refs, r.size) : mock.mockRender(r.image);
+      const events = images ? images.render(r.plan, compilePrompt(r.plan, r.scene, r.refs.length), r.image, r.mask, r.refs, r.size) : mock.mockRender(r.image);
       let final: string | undefined;
       for await (const ev of events) {
         if (ev.type === 'error') throw new Error(ev.message);
@@ -340,10 +341,10 @@ app.delete('/api/parts/:file', async (req, res) => {
   res.json({ ok: true });
 });
 app.post('/api/part', rate, json, async (req, res) => {
-  const { plan } = body(z.object({ plan: Plan }), req);
+  const { plan, photo } = body(z.object({ plan: Plan, photo: z.string().startsWith('data:image/').max(30_000_000).nullish() }), req);
   spend('images');
   const name = (plan.part_name || plan.items[0]?.what || 'Part').slice(0, 60);
-  const file = images ? await store.saveFile(await images.makePart(plan), 'png') : await store.saveFile(Buffer.from(mock.mockPartSvg(name)), 'svg');
+  const file = images ? await store.saveFile(await images.makePart(plan, photo), 'png') : await store.saveFile(Buffer.from(mock.mockPartSvg(name)), 'svg');
   await store.addPart({ file, name });
   res.json({ file, name });
 });
