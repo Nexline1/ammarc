@@ -53,7 +53,7 @@ void main() {
   testWidgets('double-tap and hold, then slide down: zooms in about that spot', (tester) async {
     final s = await _table(tester);
     final s0 = s.scale as double;
-    const at = Offset(320, 450); // empty floor
+    const at = Offset(330, 330); // empty floor
     await tester.tapAt(at);
     await tester.pump(const Duration(milliseconds: 80));
     final g = await tester.startGesture(at);

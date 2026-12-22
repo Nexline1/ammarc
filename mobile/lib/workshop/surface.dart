@@ -64,7 +64,7 @@ ui.ImageShader skinShader(Skin s) => _skins[s] ??= () {
             spot(any(18, 44), const Color(0x06000000), 16);
           }
           for (var i = 0; i < 700; i++) {
-            spot(any(0.4, 1.1), Color(i.isEven ? 0x1A000000 : 0x0E000000));
+            spot(any(0.4, 1.0), Color(i.isEven ? 0x0D000000 : 0x07000000)); // faint: the floor stays behind the build
           }
         case Skin.used: // dust, grease and knocks
           for (var i = 0; i < 12; i++) {
@@ -92,7 +92,7 @@ ui.ImageShader skinShader(Skin s) => _skins[s] ??= () {
           }
         case Skin.asphalt:
           for (var i = 0; i < 1500; i++) {
-            spot(any(0.5, 1.4), Color(i.isEven ? 0x3A000000 : 0x24000000));
+            spot(any(0.5, 1.4), Color(i.isEven ? 0x1C000000 : 0x10000000));
           }
           for (var i = 0; i < 8; i++) {
             patch(any(30, 50), const Color(0x05000000), 16); // faint: a strong patch shows the tile repeating

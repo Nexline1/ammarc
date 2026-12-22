@@ -119,11 +119,11 @@ class _WorkshopViewState extends State<WorkshopView> with TickerProviderStateMix
     });
   // Exploded view: 0 = together, 1 = every join slid apart. A critically damped spring, about 400 ms.
   late final AnimationController _explode = AnimationController.unbounded(vsync: this)..addListener(_ping);
-  bool exploded = false, _shooting = false; // _shooting: drawing a picture or film off screen, without labels
+  bool exploded = false;
   bool panelOpen = true, guideOpen = false; // the tray can fold to a handle; the guide shows one line until tapped
   bool _wide = false; // landscape phone or desktop: the tray is a rail at the side
   bool looking = false; // Recognise is reading his photo
-  int libTab = 0, inspTab = 0; // bottom strip: parts | builds; inspector: overview | specs | ports
+  int libTab = 0, inspTab = 0; // under the table: parts | guides | ground; a part's panel: colour | size | parts | guides
   final find = TextEditingController(); // the shelf's search box
   bool finding = false;
   Family? shelf; // which kind of equipment the parts strip shows (null = all)
@@ -1099,7 +1099,6 @@ class _WorkshopViewState extends State<WorkshopView> with TickerProviderStateMix
     if (hit != selected) HapticFeedback.selectionClick();
     setState(() {
       selected = hit;
-      if (a.parts[hit]?.partId == 'drawn' && inspTab == 0) inspTab = 1; // what he drew: straight to its sizes
     });
   }
 
@@ -1152,7 +1151,7 @@ class _WorkshopViewState extends State<WorkshopView> with TickerProviderStateMix
     final b = meshOf(p).projectedBounds(cam).shift(cam.project(_shown(p)));
     final r = Rect.fromLTRB(centre.dx + b.left * scale, centre.dy + b.top * scale, centre.dx + b.right * scale, centre.dy + b.bottom * scale);
     final open = a.openPipes(p.uid).isNotEmpty && a.parts.length > 1;
-    final w = (open ? 5 : 4) * 44.0 + 12;
+    final w = (open ? 6 : 5) * 44.0 + 12;
     const h = 48.0;
     final x = (r.center.dx - w / 2).clamp(8.0, math.max(8.0, stage.width - w - 8)).toDouble();
     // Above the part; if that is off the top, below it.
@@ -1176,8 +1175,9 @@ class _WorkshopViewState extends State<WorkshopView> with TickerProviderStateMix
                 linkFrom = p.uid;
                 _say(t('Now tap the part to connect it to.', 'الحين اضغط القطعة اللي توصلها.'), stay: true);
               }),
+            b2(Icons.palette_outlined, t('Colour', 'اللون'), () => _openTab(0)),
             b2(Icons.rotate_90_degrees_cw_rounded, t('Rotate 90°', 'لف ٩٠°'), () => _rotateSel(p.uid)),
-            b2(Icons.straighten_rounded, t('Size', 'المقاس'), () => setState(() => inspTab = 1)),
+            b2(Icons.straighten_rounded, t('Size', 'المقاس'), () => _openTab(1)),
             b2(Icons.copy_rounded, t('Copy', 'نسخ'), () => _copySel(p.uid)),
             b2(Icons.delete_outline_rounded, t('Delete', 'حذف'), () => _deleteSel(p.uid)),
           ]),
@@ -1186,14 +1186,23 @@ class _WorkshopViewState extends State<WorkshopView> with TickerProviderStateMix
     );
   }
 
+  /// One of the part's tabs, bringing its panel back if it was folded away.
+  void _openTab(int i) {
+    HapticFeedback.selectionClick();
+    setState(() {
+      inspTab = i;
+      panelOpen = true;
+    });
+  }
+
   String _runText(Placed p) {
     if (p.def.family != Family.pipework || a.group(p.uid).length < 2) return '';
     final (len, fit) = a.run(p.uid);
-    return t('\nConnected run: ${cm(len)} of pipe, $fit fittings.', '\nالخط الموصول: ${cm(len)} أنابيب، $fit قطع.');
+    return t('Run: ${cm(len)} of pipe, $fit fittings', 'الخط: ${cm(len)} أنابيب، $fit قطع');
   }
 
   Widget _chip(String label, bool on, VoidCallback? tap) => ChoiceChip(
-        label: Text(label, style: brand.mono(12.5, weight: 600, color: on ? brand.warmPaper : brand.graphite)),
+        label: Text(label, style: brand.ui(13.5, weight: 600, height: 1.2, color: on ? brand.warmPaper : brand.graphite)),
         selected: on,
         onSelected: tap == null ? null : (_) => tap(),
         selectedColor: brand.graphite,
@@ -1202,7 +1211,28 @@ class _WorkshopViewState extends State<WorkshopView> with TickerProviderStateMix
         showCheckmark: false,
       );
 
-  Widget _rowLabel(String text) => Padding(padding: EdgeInsets.only(top: 10, bottom: 4), child: Text(text, style: brand.mono(10.5, weight: 700, color: brand.aluminiumGrey).copyWith(letterSpacing: 1.2)));
+  Widget _rowLabel(String text) => Padding(padding: EdgeInsets.only(top: 12, bottom: 6), child: Text(text, style: brand.ui(13, weight: 500, color: brand.graphiteSoft, height: 1.2)));
+
+  /// A tab over a panel: the word, and a copper line under the open one.
+  Widget _tab(String label, bool on, VoidCallback tap) => Semantics(
+        button: true,
+        selected: on,
+        child: InkWell(
+          borderRadius: BorderRadius.circular(8),
+          onTap: () {
+            HapticFeedback.selectionClick();
+            tap();
+          },
+          child: Padding(
+            padding: EdgeInsets.fromLTRB(4, 11, 14, 7),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(label, style: brand.ui(15, weight: 600, height: 1.25, color: on ? brand.graphite : brand.graphiteSoft)),
+              SizedBox(height: 4),
+              AnimatedContainer(duration: Duration(milliseconds: 200), height: 2.5, width: on ? 22 : 0, decoration: BoxDecoration(color: brand.copper, borderRadius: BorderRadius.circular(2))),
+            ]),
+          ),
+        ),
+      );
 
   void _setSize(Placed p, String s) {
     _snapshot();
@@ -1214,9 +1244,9 @@ class _WorkshopViewState extends State<WorkshopView> with TickerProviderStateMix
   List<Widget> _pipeSpecs(Placed p, bool free) {
     final (dn, len) = pipeSpec(p.size);
     return [
-      _rowLabel(t('BORE', 'القطر')),
+      _rowLabel(t('Pipe size', 'القطر')),
       Wrap(spacing: 8, runSpacing: 6, children: [for (final d in dnAll) _chip(dnLabel(d), d == dn, free ? () => _setSize(p, '$d@${len.round()}') : null)]),
-      _rowLabel(t('LENGTH', 'الطول')),
+      _rowLabel(t('Length', 'الطول')),
       Wrap(spacing: 8, runSpacing: 6, children: [
         for (final l in const [50.0, 100.0, 200.0, 300.0, 600.0]) _chip(cm(l), l == len, free ? () => _setSize(p, '$dn@${l.round()}') : null),
         _chip(t('Other…', 'غيره…'), !const [50.0, 100.0, 200.0, 300.0, 600.0].contains(len), free ? () => _typeLength(p, dn, len) : null),
@@ -1248,7 +1278,7 @@ class _WorkshopViewState extends State<WorkshopView> with TickerProviderStateMix
 
   /// Material and wall schedule: they go into the picture's description and, later, the parts list.
   List<Widget> _matSpecs(Placed p) => [
-        _rowLabel(t('MATERIAL', 'المادة')),
+        _rowLabel(t('Material', 'المادة')),
         Wrap(spacing: 8, runSpacing: 6, children: [
           for (var i = 0; i < _mats.length; i++)
             _chip(ar ? _matsAr[i] : _mats[i], p.mat == _mats[i], () {
@@ -1256,7 +1286,7 @@ class _WorkshopViewState extends State<WorkshopView> with TickerProviderStateMix
               setState(() => p.mat = p.mat == _mats[i] ? null : _mats[i]);
             }),
         ]),
-        _rowLabel(t('SCHEDULE', 'سماكة الجدار')),
+        _rowLabel(t('Wall thickness', 'سماكة الجدار')),
         Wrap(spacing: 8, runSpacing: 6, children: [
           for (final x in _schs)
             _chip(x, p.sch == x, () {
@@ -1274,15 +1304,21 @@ class _WorkshopViewState extends State<WorkshopView> with TickerProviderStateMix
       setState(f);
     }
 
+    final d = p.partId == 'drawn' ? Drawn.of(p.size) : null; // something he drew keeps its colour in its own shape
     return [
-      if (p.partId != 'drawn') ...[
-        _rowLabel(t('PAINT', 'الصبغ')),
-        Wrap(spacing: 10, runSpacing: 10, children: [
+      if (d != null)
+        _dots([
           for (final MapEntry(key: name, value: c) in drawnColours.entries)
-            if (!const {'concrete', 'wood', 'brick'}.contains(name)) _dot(name, c, p.paint == name, () => put(() => p.paint = p.paint == name ? null : name)),
+            _dot(name, c, d.colour == name, () => put(() => p.size = d.change(colour: name).size)),
+        ])
+      else
+        _dots([
+          // Its own colour first: one tap back to how it came.
+          _dot(t('Original', 'الأصلي'), brand.paperRaised, p.paint == null, () => put(() => p.paint = null), icon: Icons.format_color_reset_outlined),
+          for (final MapEntry(key: name, value: c) in drawnColours.entries)
+            if (!const {'concrete', 'wood', 'brick'}.contains(name)) _dot(name, c, p.paint == name, () => put(() => p.paint = name)),
         ]),
-      ],
-      _rowLabel(t('CONDITION', 'الحالة')),
+      SizedBox(height: 10),
       Wrap(spacing: 8, runSpacing: 6, children: [
         for (final (id, en, ar) in const [(null, 'New', 'جديد'), ('used', 'Used', 'مستعمل'), ('rust', 'Rusty', 'مصدّي')])
           if (id != 'rust' || p.wear == 'rust' || !grainy(p.def.build(p.size).faces)) // concrete and wood don't rust
@@ -1292,14 +1328,25 @@ class _WorkshopViewState extends State<WorkshopView> with TickerProviderStateMix
     ];
   }
 
-  Widget _dot(String name, Color c, bool on, VoidCallback tap) => Semantics(
+  /// Colours in one row that scrolls, so the build keeps the screen. On a wide panel they wrap.
+  Widget _dots(List<Widget> dots) => _wide ? Wrap(children: dots) : SizedBox(height: 46, child: ListView(scrollDirection: Axis.horizontal, children: dots));
+
+  Widget _dot(String name, Color c, bool on, VoidCallback tap, {IconData? icon}) => Semantics(
         button: true,
         selected: on,
         label: name,
         child: InkWell(
           customBorder: CircleBorder(),
           onTap: tap,
-          child: Container(width: 34, height: 34, decoration: BoxDecoration(color: c, shape: BoxShape.circle, border: Border.all(color: on ? brand.copper : brand.paperLine, width: on ? 3 : 1.5))),
+          child: Padding(
+            padding: EdgeInsets.all(4),
+            child: AnimatedContainer(
+              duration: Duration(milliseconds: 140),
+              width: 36, height: 36,
+              decoration: BoxDecoration(color: c, shape: BoxShape.circle, border: Border.all(color: on ? brand.copper : brand.paperLine, width: on ? 3.5 : 1.5)),
+              child: icon == null ? null : Icon(icon, size: 19, color: brand.graphiteSoft),
+            ),
+          ),
         ),
       );
 
@@ -1307,46 +1354,35 @@ class _WorkshopViewState extends State<WorkshopView> with TickerProviderStateMix
   Ground ground = grounds.first;
   static const _groundKey = 'workshop.ground';
 
-  Future<void> _pickGround() async {
-    final g = await showModalBottomSheet<Ground>(
-      context: context,
-      showDragHandle: true,
-      isScrollControlled: true,
-      builder: (c) => SafeArea(
-        child: SingleChildScrollView(
-          padding: EdgeInsets.fromLTRB(16, 0, 16, 16),
-          child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text(t('Ground', 'الأرضية'), style: brand.display(20, weight: 650)),
-            SizedBox(height: 14),
-            Wrap(spacing: 12, runSpacing: 14, children: [
-              for (final g in grounds)
-                InkWell(
-                  borderRadius: BorderRadius.circular(14),
-                  onTap: () => Navigator.pop(c, g),
-                  child: SizedBox(
-                    width: 104,
-                    child: Column(children: [
-                      Container(
-                        height: 72,
-                        clipBehavior: Clip.antiAlias,
-                        decoration: BoxDecoration(borderRadius: BorderRadius.circular(14)),
-                        foregroundDecoration: BoxDecoration(borderRadius: BorderRadius.circular(14), border: Border.all(color: g == ground ? brand.copper : brand.paperLine, width: g == ground ? 3 : 1.5)),
-                        child: CustomPaint(painter: _SwatchPainter(g, brand.darkMode), child: SizedBox.expand()),
-                      ),
-                      SizedBox(height: 6),
-                      Text(t(g.en, g.ar), textAlign: TextAlign.center, style: brand.ui(12.5, weight: 600, color: brand.graphite)),
-                    ]),
-                  ),
-                ),
-            ]),
-          ]),
-        ),
-      ),
-    );
-    if (g == null || !mounted) return;
+  void _setGround(Ground g) {
+    HapticFeedback.selectionClick();
     setState(() => ground = g);
-    (await SharedPreferences.getInstance()).setString(_groundKey, g.id);
+    SharedPreferences.getInstance().then((k) => k.setString(_groundKey, g.id));
   }
+
+  Widget _groundTile(Ground g) => Semantics(
+        button: true,
+        selected: g == ground,
+        child: GestureDetector(
+          onTap: () => _setGround(g),
+          child: Container(
+            width: 104,
+            margin: EdgeInsets.symmetric(horizontal: 4),
+            child: Column(children: [
+              Expanded(
+                child: Container(
+                  clipBehavior: Clip.antiAlias,
+                  decoration: BoxDecoration(borderRadius: BorderRadius.circular(12)),
+                  foregroundDecoration: BoxDecoration(borderRadius: BorderRadius.circular(12), border: Border.all(color: g == ground ? brand.copper : brand.paperLine, width: g == ground ? 3 : 1.5)),
+                  child: CustomPaint(painter: _SwatchPainter(g, brand.darkMode), child: SizedBox.expand()),
+                ),
+              ),
+              SizedBox(height: 6),
+              Text(t(g.en, g.ar), maxLines: 1, overflow: TextOverflow.ellipsis, style: brand.ui(12.5, weight: 600, color: brand.graphite, height: 1.2)),
+            ]),
+          ),
+        ),
+      );
 
   String _label(End e) => '${a.parts[e.uid]!.en.toLowerCase()} (${a.parts[e.uid]!.port(e.port).type.label})';
 
@@ -1427,7 +1463,6 @@ class _WorkshopViewState extends State<WorkshopView> with TickerProviderStateMix
   // The look follows the reference he picked: warm drafting paper, a quiet technical header, floating controls,
   // a strip of parts and builds along the bottom, and an inspector with tabs for the selected part.
 
-  static String _cap(String s) => s.isEmpty ? s : s[0].toUpperCase() + s.substring(1);
 
   static const _signature = {1: 'inspection-door', 2: 'gate-valve', 3: 'ladder', 4: 'chain-hoist', 5: 'grating-panel'};
 
@@ -1515,7 +1550,7 @@ class _WorkshopViewState extends State<WorkshopView> with TickerProviderStateMix
                         ),
                       ),
                     if (selected != null) Positioned.fill(child: ValueListenableBuilder<int>(valueListenable: _tick, builder: (c, _, __) => Stack(children: [_floatBar()]))),
-                    Positioned(left: 0, right: 0, bottom: 14, child: pen != null ? const SizedBox.shrink() : Center(child: _controls())),
+                    Positioned(left: 0, right: 0, bottom: 14, child: pen != null || (a.parts.isEmpty && _undo.isEmpty && _redo.isEmpty) ? const SizedBox.shrink() : Center(child: _controls())),
                     if (a.parts.isNotEmpty) Positioned(right: 12, top: guide != null ? 84 : 14, child: _cube()),
                     if (a.parts.isNotEmpty && MediaQuery.sizeOf(context).shortestSide >= 600) PositionedDirectional(end: 12, top: guide != null ? 152 : 82, child: _zoomPill()),
                   ]),
@@ -1613,15 +1648,10 @@ class _WorkshopViewState extends State<WorkshopView> with TickerProviderStateMix
         decoration: BoxDecoration(color: brand.warmPaper, border: Border(bottom: BorderSide(color: brand.paperLine, width: 1.5))),
         child: Row(children: [
           IconButton(tooltip: t('Close', 'إغلاق'), icon: Icon(Icons.close_rounded, color: brand.graphite), onPressed: _close),
-          const brand.SnapMark(size: 34),
-          SizedBox(width: 10),
+          SizedBox(width: 4),
           Expanded(
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
               Text(t('Workshop', 'الورشة'), maxLines: 1, overflow: TextOverflow.ellipsis, style: brand.display(19, weight: 700)),
-              if (MediaQuery.sizeOf(context).shortestSide >= 600) ...[
-                SizedBox(height: 2),
-                Text(t('MARK · BUILD · PREVIEW', 'علّم · ركّب · شوف'), maxLines: 1, overflow: TextOverflow.fade, softWrap: false, style: brand.mono(9.5, weight: 500, color: brand.graphiteSoft).copyWith(letterSpacing: ar ? 0 : 1.6)),
-              ],
             ]),
           ),
           if (widget.forPhoto)
@@ -1638,32 +1668,6 @@ class _WorkshopViewState extends State<WorkshopView> with TickerProviderStateMix
               icon: Icon(Icons.auto_awesome_rounded, size: 18),
               label: Text(t('Make it real', 'خلها حقيقية'), style: brand.ui(14, weight: 600, color: Colors.white)),
             )
-          else
-            InkWell(
-              onTap: _showBuilds,
-              borderRadius: BorderRadius.circular(12),
-              child: Container(
-                padding: EdgeInsets.fromLTRB(10, 7, 10, 8),
-                decoration: BoxDecoration(border: Border.all(color: brand.paperLine, width: 1.5), borderRadius: BorderRadius.circular(12)),
-                child: Row(mainAxisSize: MainAxisSize.min, children: [
-                  Icon(Icons.menu_book_rounded, size: 18, color: brand.graphite),
-                  SizedBox(width: 8),
-                  Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
-                    Text(t('BUILDS', 'تركيبات'), style: brand.mono(11, weight: 700).copyWith(letterSpacing: 1.2)),
-                    SizedBox(height: 4),
-                    SizedBox(
-                      width: 58, height: 4,
-                      child: ClipRRect(
-                        borderRadius: BorderRadius.circular(2),
-                        child: LinearProgressIndicator(value: done.length / builds.length, backgroundColor: brand.paperLine, valueColor: AlwaysStoppedAnimation(brand.copper)),
-                      ),
-                    ),
-                  ]),
-                  SizedBox(width: 8),
-                  Text('${done.length}/${builds.length}', style: brand.mono(12.5, weight: 700)),
-                ]),
-              ),
-            ),
         ]),
       );
 
@@ -1671,8 +1675,13 @@ class _WorkshopViewState extends State<WorkshopView> with TickerProviderStateMix
   // nothing slides under the toolbar.
   Widget _empty() => Directionality(textDirection: ar ? TextDirection.rtl : TextDirection.ltr, child: Center(
         child: SingleChildScrollView(
-          padding: EdgeInsets.fromLTRB(24, 20, 24, 104),
-          child: Column(mainAxisSize: MainAxisSize.min, children: [
+          padding: EdgeInsets.all(16),
+          // On paper, so it reads on any floor he picked.
+          child: Container(
+            constraints: BoxConstraints(maxWidth: 560),
+            padding: EdgeInsets.fromLTRB(18, 24, 18, 24),
+            decoration: BoxDecoration(color: brand.warmPaper, borderRadius: BorderRadius.circular(24)),
+            child: Column(mainAxisSize: MainAxisSize.min, children: [
             if (widget.recognise != null) ...[
               FilledButton.icon(
                 onPressed: looking ? null : _fromPhoto,
@@ -1682,26 +1691,23 @@ class _WorkshopViewState extends State<WorkshopView> with TickerProviderStateMix
               ),
               SizedBox(height: 18),
             ],
-            OutlinedButton.icon(
-              onPressed: () => startDraw(_Pen.shape),
-              style: OutlinedButton.styleFrom(side: BorderSide(color: brand.copper, width: 1.5), shape: StadiumBorder(), padding: EdgeInsets.symmetric(horizontal: 20, vertical: 13)),
-              icon: Icon(Icons.draw_rounded, color: brand.copper),
-              label: Text(t('Draw it by hand', 'ارسمها بإيدك'), style: brand.ui(15.5, weight: 600, color: brand.graphite)),
-            ),
-            SizedBox(height: 10),
-            OutlinedButton.icon(
-              onPressed: _bringIn,
-              style: OutlinedButton.styleFrom(side: BorderSide(color: brand.copper, width: 1.5), shape: StadiumBorder(), padding: EdgeInsets.symmetric(horizontal: 20, vertical: 13)),
-              icon: Icon(Icons.add_a_photo_outlined, color: brand.copper),
-              label: Text(t('Turn a sketch into 3D', 'حوّل رسمة إلى ثلاثي الأبعاد'), style: brand.ui(15.5, weight: 600, color: brand.graphite)),
-            ),
+            Text(t('What are we building?', 'شنو بنبني؟'), textAlign: TextAlign.center, style: brand.display(24, weight: 650)),
             SizedBox(height: 18),
-            Text(t('Or tap or drag a part from below.', 'أو اضغط أو اسحب قطعة من تحت.'), textAlign: TextAlign.center, style: brand.display(17, weight: 600)),
-            SizedBox(height: 6),
-            Text(t('Bring two parts together: green rings snap,\nred rings say why not.', 'قرّب قطعتين: الحلقات الخضراء تركب،\nوالحمراء تقول ليش لا.'), textAlign: TextAlign.center, style: brand.ui(14, color: brand.graphiteSoft, height: 1.45)),
-            SizedBox(height: 22),
+            Wrap(alignment: WrapAlignment.center, spacing: 10, runSpacing: 10, children: [
+              for (final (icon, label, on) in [
+                (Icons.draw_rounded, t('Draw it by hand', 'ارسمها بإيدك'), () => startDraw(_Pen.shape)),
+                (Icons.add_a_photo_outlined, t('From a sketch or photo', 'من رسمة أو صورة'), _bringIn),
+              ])
+                OutlinedButton.icon(
+                  onPressed: on,
+                  style: OutlinedButton.styleFrom(backgroundColor: brand.paperRaised, side: BorderSide(color: brand.copper, width: 1.5), shape: StadiumBorder(), padding: EdgeInsets.symmetric(horizontal: 18, vertical: 14)),
+                  icon: Icon(icon, color: brand.copper),
+                  label: Text(label, style: brand.ui(15, weight: 600, color: brand.graphite)),
+                ),
+            ]),
+            SizedBox(height: 28),
             // Real jobs from the plant: one tap starts the guided build, step by step.
-            Text(t('OR BUILD A REAL JOB', 'أو ابنِ شغلة حقيقية'), style: brand.mono(11, weight: 700, color: brand.graphiteSoft).copyWith(letterSpacing: 1.4)),
+            Text(t('Or follow a real job', 'أو اتبع شغلة حقيقية'), style: brand.ui(14, weight: 500, color: brand.graphiteSoft)),
             SizedBox(height: 10),
             Wrap(alignment: WrapAlignment.center, spacing: 8, runSpacing: 8, children: [
               for (final n in const [8, 9, 10, 11, 12])
@@ -1719,6 +1725,7 @@ class _WorkshopViewState extends State<WorkshopView> with TickerProviderStateMix
                   ),
             ]),
           ]),
+          ),
         ),
       ));
 
@@ -1767,16 +1774,12 @@ class _WorkshopViewState extends State<WorkshopView> with TickerProviderStateMix
           color: brand.paperRaised,
           onSelected: (i) {
             switch (i) {
-              case 0:
-                _turnTo(nearestView.next == IsoView.top ? IsoView.frontRight : nearestView.next);
               case 1:
                 _turnTo(IsoView.top);
               case 4:
                 _glideTo(yaw, isBelow ? Camera.isoPitch : -Camera.isoPitch);
               case 2:
                 toggleExplode();
-              case 5:
-                _pickGround();
               case 6:
                 _openShow();
               case 3:
@@ -1789,11 +1792,9 @@ class _WorkshopViewState extends State<WorkshopView> with TickerProviderStateMix
           },
           itemBuilder: (_) => [
             PopupMenuItem(value: 6, enabled: a.parts.isNotEmpty, child: ListTile(dense: true, leading: Icon(Icons.ios_share_rounded), title: Text(t('Share or export', 'شارك أو صدّر')))),
-            PopupMenuItem(value: 0, child: ListTile(dense: true, leading: Icon(Icons.threesixty_rounded), title: Text(t('Turn the view', 'لف المنظر')))),
             PopupMenuItem(value: 1, child: ListTile(dense: true, leading: Icon(isTop ? Icons.view_in_ar_rounded : Icons.grid_view_rounded), title: Text(isTop ? t('3D view', 'منظر ثلاثي') : t('Top view', 'من فوق')))),
             PopupMenuItem(value: 4, child: ListTile(dense: true, leading: Icon(Icons.flip_camera_android_outlined), title: Text(isBelow ? t('3D view', 'منظر ثلاثي') : t('From below', 'من تحت')))),
-            PopupMenuItem(value: 2, enabled: a.joins.isNotEmpty && !exploded, child: ListTile(dense: true, leading: Icon(Icons.open_in_full_rounded), title: Text(t('Explode', 'فكّك')))),
-            PopupMenuItem(value: 5, child: ListTile(dense: true, leading: Icon(Icons.texture_rounded), title: Text(t('Ground', 'الأرضية')))),
+            PopupMenuItem(value: 2, enabled: a.joins.isNotEmpty && !exploded, child: ListTile(dense: true, leading: Icon(Icons.open_in_full_rounded), title: Text(t('Take apart', 'فكّك')))),
             PopupMenuItem(value: 3, enabled: a.parts.isNotEmpty && guide == null, child: ListTile(dense: true, leading: Icon(Icons.layers_clear_outlined), title: Text(t('Clear the table', 'فضّي الطاولة')))),
           ],
         ),
@@ -1827,20 +1828,6 @@ class _WorkshopViewState extends State<WorkshopView> with TickerProviderStateMix
 
   /// Bottom strip: the parts to build with, or the five guided builds.
   Widget _library() {
-    Widget tab(int i, String label) => InkWell(
-          onTap: () {
-            HapticFeedback.selectionClick();
-            setState(() => libTab = i);
-          },
-          child: Padding(
-            padding: EdgeInsets.fromLTRB(4, 12, 18, 8),
-            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text(label, style: brand.mono(12.5, weight: 700, color: libTab == i ? brand.graphite : brand.aluminiumGrey).copyWith(letterSpacing: 1.4)),
-              SizedBox(height: 4),
-              AnimatedContainer(duration: Duration(milliseconds: 200), height: 2, width: libTab == i ? 28 : 0, color: brand.copper),
-            ]),
-          ),
-        );
     return Container(
       decoration: BoxDecoration(color: brand.paperRaised, border: Border(top: BorderSide(color: brand.paperLine, width: 1.5))),
       padding: EdgeInsets.only(bottom: MediaQuery.paddingOf(context).bottom),
@@ -1850,13 +1837,17 @@ class _WorkshopViewState extends State<WorkshopView> with TickerProviderStateMix
         Padding(
           padding: EdgeInsets.symmetric(horizontal: 12),
           child: Row(children: [
-            tab(0, t('PARTS', 'القطع')),
-            tab(1, t('BUILDS', 'التركيبات')),
+            for (final (i, label) in [t('Parts', 'القطع'), t('Guides', 'خطوة بخطوة'), t('Ground', 'الأرضية')].indexed) _tab(label, libTab == i, () => setState(() => libTab = i)),
             Spacer(),
-            Text(libTab == 0 ? '${guide == null ? parts.length + myParts.length : guide!.parts.length}' : '${done.length}/${builds.length}', style: brand.mono(11, color: brand.graphiteSoft)),
+            if (libTab == 1) Text('${done.length}/${builds.length}', style: brand.mono(12, color: brand.graphiteSoft)),
           ]),
         ),
-        _shelf(libTab),
+        if (libTab == 2)
+          _wide
+              ? Padding(padding: EdgeInsets.fromLTRB(10, 6, 10, 12), child: Wrap(runSpacing: 10, children: [for (final g in grounds) SizedBox(height: 96, child: _groundTile(g))]))
+              : SizedBox(height: 116, child: ListView(scrollDirection: Axis.horizontal, padding: EdgeInsets.fromLTRB(10, 6, 10, 12), children: [for (final g in grounds) _groundTile(g)]))
+        else
+          _shelf(libTab),
       ])),
       ),
     );
@@ -1981,9 +1972,9 @@ class _WorkshopViewState extends State<WorkshopView> with TickerProviderStateMix
 
   List<Widget> _shelfItems(int tab) => tab == 0
                 ? [
-                    if (guide == null && !finding) _drawTile(),
+                    if (guide == null && !finding && a.parts.isNotEmpty) _drawTile(),
                     // A part we don't have: he describes it, and it is built.
-                    if (guide == null && (!finding || _onShelf.isEmpty)) _myPartTile(),
+                    if (guide == null && (finding ? _onShelf.isEmpty : a.parts.isNotEmpty)) _myPartTile(),
                     // In a guided build each tile carries the size that step needs (a DN50 stand, a cover held open).
                     for (final (p, sz) in guide == null
                         ? [for (final d in _onShelf) (d, null)]
@@ -2127,30 +2118,20 @@ class _WorkshopViewState extends State<WorkshopView> with TickerProviderStateMix
     );
   }
 
-  /// The selected part: name, then OVERVIEW / SPECS / PORTS / PARTS / BUILDS, then its actions.
+  /// The selected part: its name, then its colour, its size, and the shelf to carry on building.
   Widget _inspector(Placed p) {
     final sizes = p.def.sizes.length > 1 ? p.def.sizes : <String>[];
     final allowed = a.allowedSizes(p.uid);
-    Widget tab(int i, String label) => InkWell(
-          onTap: () {
-            HapticFeedback.selectionClick();
-            setState(() => inspTab = i);
-          },
-          child: Padding(
-            padding: EdgeInsets.fromLTRB(0, 12, 18, 8),
-            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text(label, style: brand.mono(12.5, weight: 700, color: inspTab == i ? brand.graphite : brand.aluminiumGrey).copyWith(letterSpacing: 1.3)),
-              SizedBox(height: 4),
-              AnimatedContainer(duration: Duration(milliseconds: 200), height: 2, width: inspTab == i ? 24 : 0, color: brand.copper),
-            ]),
-          ),
-        );
     final joined = p.ports.where((x) => !a.isFree(End(p.uid, x.id))).length;
+    final facts = [
+      if (p.partId != 'drawn') p.def.label(p.size),
+      if (p.ports.isNotEmpty) t('$joined of ${p.ports.length} joined', '$joined من ${p.ports.length} مركبة'),
+      if (_runText(p) case final r when r.isNotEmpty) r,
+    ].join(' · ');
     final body = switch (inspTab) {
-      0 when p.partId == 'drawn' && p.ports.isEmpty => Text(t('You drew this. Pull its copper handles, or set exact sizes under Specs.', 'هذا من رسمك. اسحب مقابضه النحاسية، أو حط المقاس بالضبط من «المقاسات».'), textDirection: ar ? TextDirection.rtl : null, style: brand.ui(13.5, color: brand.graphiteSoft, height: 1.45)),
-      0 => Text('${ar ? '' : '${_cap(materialOf(p.def))}. '}${t('$joined of ${p.ports.length} joints connected.', '$joined من ${p.ports.length} وصلات مركبة.')}${_runText(p)}', textDirection: ar ? TextDirection.rtl : null, style: brand.ui(13.5, color: brand.graphiteSoft, height: 1.45)),
+      0 => ConstrainedBox(constraints: BoxConstraints(maxHeight: 230), child: SingleChildScrollView(child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: _lookSpecs(p)))),
       1 => ConstrainedBox(constraints: BoxConstraints(maxHeight: 230), child: SingleChildScrollView(child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
-          if (p.partId != 'drawn') Text(p.def.label(p.size), style: brand.mono(13, weight: 600)),
+          if (facts.isNotEmpty) Text(facts, textDirection: ar ? TextDirection.rtl : null, style: brand.ui(13.5, color: brand.graphiteSoft, height: 1.4)),
           if (p.partId == 'drawn') ..._drawnSpecs(p)
           else if (p.partId == 'pipe-straight') ..._pipeSpecs(p, allowed.length > 1)
           else if (sizes.isNotEmpty) ...[
@@ -2176,25 +2157,10 @@ class _WorkshopViewState extends State<WorkshopView> with TickerProviderStateMix
             ]),
           ],
           if (p.def.family == Family.pipework) ..._matSpecs(p),
-          ..._lookSpecs(p),
+          SizedBox(height: 8),
         ]))),
-      3 => _shelf(0),
-      4 => _shelf(1),
-      _ => SingleChildScrollView(
-          scrollDirection: Axis.horizontal,
-          child: Row(children: [
-          for (final x in p.ports)
-            Container(
-              margin: EdgeInsetsDirectional.only(end: 8),
-              padding: EdgeInsets.symmetric(horizontal: 9, vertical: 5),
-              decoration: BoxDecoration(borderRadius: BorderRadius.circular(8), border: Border.all(color: brand.paperLine, width: 1.5)),
-              child: Row(mainAxisSize: MainAxisSize.min, children: [
-                Icon(Icons.circle, size: 8, color: a.isFree(End(p.uid, x.id)) ? brand.aluminiumGrey : brand.copper),
-                SizedBox(width: 6),
-                Text('${ar ? x.type.ar : x.type.label} · ${x.size}', style: brand.mono(11.5)),
-              ]),
-            ),
-        ])),
+      2 => _shelf(0),
+      _ => _shelf(1),
     };
     return Container(
       decoration: BoxDecoration(color: brand.paperRaised, border: Border(top: BorderSide(color: brand.paperLine, width: 1.5))),
@@ -2206,11 +2172,13 @@ class _WorkshopViewState extends State<WorkshopView> with TickerProviderStateMix
         ]),
         SingleChildScrollView(
           scrollDirection: Axis.horizontal,
-          child: Row(children: [tab(0, t('OVERVIEW', 'نظرة')), tab(1, t('SPECS', 'المقاسات')), tab(2, t('PORTS', 'الوصلات')), tab(3, t('PARTS', 'القطع')), tab(4, t('BUILDS', 'التركيبات'))]),
+          child: Row(children: [
+            for (final (i, label) in [t('Colour', 'اللون'), t('Size', 'المقاس'), t('Parts', 'القطع'), t('Guides', 'خطوة بخطوة')].indexed) _tab(label, inspTab == i, () => setState(() => inspTab = i)),
+          ]),
         ),
         Padding(
           padding: EdgeInsets.fromLTRB(0, 6, 8, 6),
-          child: AnimatedSwitcher(duration: Duration(milliseconds: 180), child: KeyedSubtree(key: ValueKey(inspTab), child: inspTab >= 3 ? body : Align(alignment: AlignmentDirectional.centerStart, child: body))),
+          child: AnimatedSwitcher(duration: Duration(milliseconds: 180), child: KeyedSubtree(key: ValueKey(inspTab), child: inspTab >= 2 ? body : Align(alignment: AlignmentDirectional.centerStart, child: body))),
         ),
         SizedBox(height: 4),
       ]),
@@ -2269,18 +2237,8 @@ class _StagePainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
-    const inset = 10.0;
-    final frame = Rect.fromLTRB(inset, inset, size.width - inset, size.height - inset);
     canvas.clipRect(Offset.zero & size); // a CustomPaint is not clipped: the floor would spill over the header
     final floorY = _floor(canvas);
-    final view = s.viewName.toUpperCase();
-    final gridCm = (60 / s.scale).round();
-    final tp = TextPainter(
-      text: TextSpan(text: s.ar ? '$view · المربع $gridCm سم' : '$view · GRID $gridCm CM', style: brand.mono(10, weight: 600, color: s.ground.wide ? (brand.darkMode ? Color(0xFFE9E3D5) : Color(0xFF2A2D31)) : Color(0xFF8A8172)).copyWith(letterSpacing: 1)),
-      textDirection: s.ar ? TextDirection.rtl : TextDirection.ltr,
-    )..layout();
-    if (s.a.parts.isNotEmpty && s.sim == null && !s._shooting) tp.paint(canvas, Offset(frame.left + 14, frame.top + 12)); // an empty table shows the welcome instead
-
     final cam = s.cam;
     if (s.pitch > 0.03) s._shadowsUnder(canvas, (p) => s.toScreen(s._shown(p)), s.scale, Mesh.shadowOpacity); // from below the floor is glass
     final drawn = <String>{};
@@ -2617,64 +2575,6 @@ class _StagePainter extends CustomPainter {
 
 
 extension on _WorkshopViewState {
-  void _showBuilds() {
-    HapticFeedback.selectionClick();
-    showModalBottomSheet<void>(
-      context: context,
-      backgroundColor: brand.warmPaper,
-      showDragHandle: true,
-      isScrollControlled: true,
-      builder: (c) => Directionality(
-        textDirection: TextDirection.ltr,
-        child: SafeArea(
-          child: Padding(
-            padding: EdgeInsets.fromLTRB(16, 0, 16, 12),
-            child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-              Text(t('Guided builds', 'تمارين التركيب'), style: brand.display(22)),
-              SizedBox(height: 4),
-              Text(t('Five builds from the plant. Each step checks itself.', 'خمس تركيبات من المصنع. كل خطوة تتأكد من نفسها.'), style: brand.ui(14, color: brand.graphiteSoft)),
-              SizedBox(height: 12),
-              for (final b in builds)
-                Padding(
-                  padding: EdgeInsets.only(bottom: 8),
-                  child: Material(
-                    color: guide?.n == b.n ? brand.paperDeep : brand.warmPaper,
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16), side: BorderSide(color: brand.paperLine, width: 1.5)),
-                    child: InkWell(
-                      borderRadius: BorderRadius.circular(16),
-                      onTap: () {
-                        Navigator.pop(c);
-                        startBuild(b);
-                      },
-                      child: Padding(
-                        padding: EdgeInsets.all(12),
-                        child: Row(children: [
-                          Container(
-                            width: 34, height: 34, alignment: Alignment.center,
-                            decoration: BoxDecoration(shape: BoxShape.circle, color: done.contains(b.n) ? brand.copper : brand.paperDeep, border: Border.all(color: done.contains(b.n) ? brand.copper : brand.paperLine, width: 1.5)),
-                            child: done.contains(b.n) ? Icon(Icons.check_rounded, color: Colors.white, size: 20) : Text('${b.n}', style: brand.mono(14, weight: 700)),
-                          ),
-                          SizedBox(width: 12),
-                          Expanded(
-                            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                              Text(ar ? b.ar : b.en, style: brand.ui(15, weight: 600)),
-                              SizedBox(height: 2),
-                              Text(ar ? b.teachesAr : b.teachesEn, style: brand.ui(12.5, color: brand.graphiteSoft, height: 1.35)),
-                            ]),
-                          ),
-                          Icon(ar ? Icons.chevron_left_rounded : Icons.chevron_right_rounded, color: brand.aluminiumGrey),
-                        ]),
-                      ),
-                    ),
-                  ),
-                ),
-            ]),
-          ),
-        ),
-      ),
-    );
-  }
-
   /// The card above the stage: one step at a time, then the check question, then the tick.
   Widget _card() {
     final b = guide!;

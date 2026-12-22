@@ -12,7 +12,7 @@ import 'i18n.dart';
 import 'models.dart';
 import 'turn.dart' show resumeRender;
 
-enum Tool { select, brush, pen, point, arrow, text, eraser }
+enum Tool { select, sketch, brush, pen, point, arrow, text, eraser }
 
 final _rand = math.Random.secure();
 String uid([int n = 12]) => List.generate(n, (_) => '0123456789abcdef'[_rand.nextInt(16)]).join();
@@ -39,6 +39,7 @@ class AppState extends ChangeNotifier {
   String? awaiting; // the sentence to re-send once he taps where
   String draft = '';
   int brushSize = 1; // 0 small, 1 medium, 2 large: a share of the picture's short side
+  int ink = 0, inkSize = 1; // the pencil's colour and width (inks, inkShare)
   bool peek = false; // held down: show the picture before this change
   int fitRequest = 0; // bumped by the Fit button; the board re-fits when it changes
   String? toast;
@@ -78,30 +79,36 @@ class AppState extends ChangeNotifier {
     darkMode = prefs.getBool('dark') ?? false;
     await Api.i.init();
     Api.i.onAuth = () => update(() => authed = false);
-    try {
-      final st = await Api.i.get('/api/status') as Map;
-      demo = st['mock'] == true;
-      cloudBackup = st['cloudBackup'] == true;
-      signInOn = st['auth'] == true;
-      authed = st['auth'] != true || st['authed'] == true || await _probe();
-      notifyListeners();
-      if (authed!) {
-        await openLast();
-        resumeRender(); // a picture that was being made when the app closed
+    // No signal or a server error is not "signed out": keep the opening screen, say so there, and keep trying.
+    for (var tries = 0;; tries++) {
+      try {
+        final st = await Api.i.get('/api/status') as Map;
+        demo = st['mock'] == true;
+        cloudBackup = st['cloudBackup'] == true;
+        signInOn = st['auth'] == true;
+        final ok = st['auth'] != true || st['authed'] == true || await _probe();
+        if (ok) await openLast(); // before the page shows, so it opens on his idea instead of flashing an empty one
+        authed = ok;
+        notifyListeners();
+        if (ok) resumeRender(); // a picture that was being made when the app closed
+        return;
+      } on AuthError {
+        return update(() => authed = false);
+      } catch (_) {
+        update(() => stuck = tries > 0);
+        await Future.delayed(Duration(seconds: math.min(2 + tries * 2, 10)));
       }
-    } catch (e) {
-      say(t('offline'));
-      authed = false;
-      notifyListeners();
     }
   }
+
+  bool stuck = false; // opening, but the server can't be reached yet
 
   // Native apps keep their own cookie, which /api/status (a cookie-less check on some platforms) can't see.
   Future<bool> _probe() async {
     try {
       await Api.i.get('/api/projects');
       return true;
-    } catch (_) {
+    } on AuthError {
       return false;
     }
   }
@@ -154,7 +161,11 @@ class AppState extends ChangeNotifier {
     // newest idea would open whatever someone else is working on right now, and two devices editing one idea
     // overwrite each other.
     final id = projects.where((p) => p.id == last).firstOrNull?.id;
-    open(id == null ? newProject() : Project.fromJson(await Api.i.get('/api/projects/$id')));
+    Project? p;
+    try {
+      if (id != null) p = Project.fromJson(await Api.i.get('/api/projects/$id'));
+    } on ApiError {/* that one idea can't be read: the app still opens, on a new one */}
+    open(p ?? newProject());
   }
 
   Project newProject([String? name, String? folder]) => Project(id: uuid(), name: name ?? t('untitled'), folder: folder, updatedAt: DateTime.now().millisecondsSinceEpoch);

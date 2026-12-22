@@ -10,7 +10,6 @@ extension on _WorkshopViewState {
     final was = (stage: stage, yaw: this.yaw, scale: scale, pan: pan, selected: selected, sim: sim, clock: clock, explode: _explode.value, off: _explodeOff, level: Map.of(level), dark: brand.darkMode);
     final rec = ui.PictureRecorder(), c = Canvas(rec)..scale(ratio);
     try {
-      _shooting = true;
       brand.darkMode = false; // others see it in daylight, whatever his own screen is set to
       stage = size;
       this.yaw = yaw ?? this.yaw;
@@ -26,7 +25,6 @@ extension on _WorkshopViewState {
       _PaperPainter(brand.darkMode).paint(c, size);
       _StagePainter(this).paint(c, size);
     } finally {
-      _shooting = false;
       brand.darkMode = was.dark;
       stage = was.stage;
       this.yaw = was.yaw;

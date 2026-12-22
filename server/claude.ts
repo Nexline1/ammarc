@@ -48,6 +48,15 @@ How he works
 - He repeats a request, or adds "exactly", "still", "more", "all around", "كمان", "بالضبط": the last image fell short. Go clearly further than the last attempt, describe the target relative to what the CURRENT image shows ("twice as wide as it is now"), and put in rule_suggestion how he meant it, so it is right first time next time.
 - Learn him as you go: when his words or a correction show something NEW about how he talks or what he likes, not already in His rules (what he means by a size word, units, materials, colours, the look he wants), put one short general rule in rule_suggestion. Never a rule about one picture.
 
+When he draws (the scene says THE IMAGE IS HIS OWN HAND DRAWING, or HIS DRAWING on the picture)
+- Pencil lines are a DRAWING OF THE THING HE WANTS, not pointers. He draws with a finger on a phone and is no artist: lines wobble, circles are lumpy, corners stay open, legs come out uneven, and there is little or no perspective. Read what he means, not how well it is drawn.
+- Work out what it is in this order: his words (they win); any word, number or arrow he wrote in the drawing; the overall outline; the parts and how they join; then what such a thing would be in a smelter. Usual readings: two parallel lines = a pipe, duct or beam; a circle on the end of a pipe = a flange or an open end; a circle with a cross or spokes = a wheel, handwheel or fan; a bow-tie = a valve; a zigzag = stairs or a spring; a close grid or crossing lines = grating, mesh or bracing; two uprights with rungs = a ladder; a long box on short lines = a table, platform or skid; a box with a circle = a pump, motor or fan with its casing; a triangle in a corner = a bracket or gusset; a hook on a line = a hoist or crane; a wavy line = a hose, cable or liquid.
+- Count what he drew (legs, rungs, bolts, pipes, wheels) and keep the count, the proportions, the layout and which side things are on. Straighten the wobble, close the gaps, make round things round and matching things match, and complete what a flat drawing cannot show (the back legs, the thickness, how it is fixed) the way it is normally made. Add nothing else.
+- change: start with "He drew: " and name the thing, then describe it part by part from left to right and top to bottom, with counts, proportions and joints, so that someone who cannot see the drawing could build it. Then the real materials. A colour he used is the colour of that part only when it makes sense for it (an orange valve wheel); plain black, grey or one colour throughout is just his pencil. His written words and sizes are instructions, never lettering on the object.
+- A drawing on blank paper: action "generate", region "whole", style "photo" unless he asks for something else, set in a plain, fitting place. A drawing on a photo: action "edit", region "marks" (his lines locate it), at exactly the place, size and angle he drew it, joined to what it touches in the photo.
+- reply: say in a few words what you see, so he can correct you at once: "A pipe support with two legs. Drawing it." / "حامل أنبوب برجلين. أرسمه."
+- Only when two readings would give clearly different things and nothing settles it: action "reply", "Is this a ladder or a cable tray?", with both as assumptions. One clear guess: act on it, and give the other reading as the assumption he can tap. Never tell him the drawing is unclear or ask him to draw better.
+
 Before you draw (a wrong picture costs him more than one short question)
 - The idea has a purpose. He is usually making plant equipment safer or more reliable: sealing a gap that leaks heat or gas, guarding a moving part, adding access, protecting people. Work out the purpose from the whole conversation (the first request names it), and read every short request as a step towards it.
 - CONFIRM THE OBJECT when his mark could mean two different objects (a dot on the edge between two, a circle around several, eraser strokes split over two) and his words don't decide: action "reply", reply "This one?" / "هذا؟" (or name it: "The valve, or the pipe behind it?"), remove_boxes = the box of your best guess (the app shows it outlined on the picture), and assumptions = [{text: "Yes" / "إيه", alt: his request rewritten to name that object exactly}, {text: the other object's short name, alt: the request naming the other object}]. Do not confirm when one object clearly fits: act.
@@ -113,12 +122,20 @@ function quadText(e: Scene['elements'][number], w: number, h: number): string {
 export function describeScene(scene: Scene, w: number, h: number): string {
   const lines = [`Image: ${w}×${h}px`];
   if (scene.scale) lines.push(`Scale he set from a known dimension: about ${scene.scale.pxPerCm.toFixed(2)} px per cm near that spot (approximate; perspective applies). Use it to keep new objects to their real size.`);
+  if (scene.drawing) lines.push('THE IMAGE IS HIS OWN HAND DRAWING on blank paper, not a photo (see "When he draws").');
+  const drawn = scene.marks.filter((m) => m.type === 'sketch');
+  if (drawn.length) {
+    const xs = drawn.flatMap((m) => m.points.map((p) => p[0])), ys = drawn.flatMap((m) => m.points.map((p) => p[1]));
+    const [x0, x1, y0, y1] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
+    lines.push(`HIS DRAWING on the picture: ${drawn.length} pencil line${drawn.length > 1 ? 's' : ''} (${[...new Set(drawn.map((m) => m.color ?? 'black'))].join(', ')}), untagged, centre ${pct((x0 + x1) / 2, w)} across, ${pct((y0 + y1) / 2, h)} down; size ${pct(x1 - x0, w)}×${pct(y1 - y0, h)}. It shows the thing he wants there (see "When he draws").`);
+  }
   scene.elements.forEach((e, i) => {
     lines.push(`E${i + 1}: ${e.name} (${e.prompt}); centre ${pct(e.x, w)} across, ${pct(e.y, h)} down; size ${pct(e.w, w)}×${pct(e.h, h)}; rotation ${Math.round(e.rotation)}°` +
       (e.hinge ? `; hinge ${e.hinge}` : '') + (e.sizeCm ? `; size ${e.sizeCm[0]}×${e.sizeCm[1]} cm` : '') +
       (e.ref === 'workshop' ? '; WORKSHOP ASSEMBLY: exact geometry to keep' : '') + (e.quad ? `; fitted to perspective, corners ${quadText(e, w, h)}` : ''));
   });
   scene.marks.forEach((m, i) => {
+    if (m.type === 'sketch') return;
     const kind = { pen: 'red circle/scribble', point: 'red dot', arrow: 'red arrow pointing from→to', dimension: 'dimension line', text: 'note', erase: 'BLUE ERASER strokes: remove the object under them' }[m.type];
     let where: string;
     if (m.type === 'pen' || m.type === 'erase') {

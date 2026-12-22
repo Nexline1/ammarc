@@ -9,8 +9,18 @@ const STYLE: Record<Plan['style'], string> = {
   drawing: 'Clean technical illustration with crisp edges, neutral background, engineering-drawing feel.',
 };
 
+/** The usual styles say "match the existing photo" or "the same scene": from a drawing there is neither. */
+const FROM_DRAWING: Partial<Record<Plan['style'], string>> = {
+  photo: 'A sharp, professional photograph of the finished object, all of it in frame, in a plain industrial setting that fits it, natural even light, true materials.',
+  '3d_render': 'High-quality 3D industrial render of the finished object, all of it in frame, on a clean light background. Realistic painted and galvanised steel, concrete and rubber, soft even lighting, crisp edges.',
+};
+
 export function compilePrompt(plan: Plan, scene: Scene): string {
   const lines: string[] = [];
+  // His drawing is the design: without this the model keeps the pencil lines, or paints a picture of a sketch.
+  const onPhoto = !scene.drawing && scene.marks.some((m) => m.type === 'sketch');
+  if (scene.drawing) lines.push('SOURCE: image 1 is a rough hand sketch of the design. Make the real, finished thing it stands for. Keep its layout, proportions, number of parts and how they connect; straighten wobbly lines, close gaps, make round parts round and give it true depth and thickness. No pencil line, paper or handwriting may remain, and written words or sizes are instructions, not lettering on the object.', '');
+  if (onPhoto) lines.push('HAND DRAWING ON THE PHOTO: the coloured pencil lines are a rough sketch of the object to add. Replace them completely with the real object, at the same place, size and angle, in the perspective and light of the photo. No pencil line may remain.', '');
   lines.push(`CHANGE: ${plan.change.trim()}`);
   if (plan.aspect !== 'keep') lines.push('', `The canvas was widened to a ${plan.aspect} shape: the blurred band around the picture is NEW space. Fill it by continuing the scene naturally (same floor, walls, structures, light and perspective), with no frame, border or seam. Keep the original picture in the middle unchanged.`);
 
@@ -42,7 +52,7 @@ export function compilePrompt(plan: Plan, scene: Scene): string {
   }
   // He writes a few words; the engineering he leaves out is filled in here, every time.
   lines.push('', 'REAL PLANT ENGINEERING: every new or changed part is physically supported and fixed at every end to visible structure (welded, bolted with visible bolts and nuts, pinned or clamped), never floating or passing through other objects. Correct scale against nearby objects (a DN100 pipe is about 11 cm across, a handrail is 110 cm high, a bolt head about 2 cm). Materials as found in an aluminium smelter.');
-  lines.push('', `STYLE: ${STYLE[plan.style]}`);
+  lines.push('', `STYLE: ${(scene.drawing && FROM_DRAWING[plan.style]) || STYLE[plan.style]}`);
   lines.push('Do not add text, labels, dimension lines, arrows, watermarks or red marks. Do not add anything that was not asked for.');
   return lines.join('\n');
 }
