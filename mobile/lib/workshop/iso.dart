@@ -7,6 +7,7 @@ import 'dart:ui' as ui;
 
 import '../brand.dart' show darkMode;
 import 'package:flutter/painting.dart';
+import 'surface.dart';
 
 /// A point or direction in part space (cm). x = along the length, y = up, z = towards the viewer.
 class V3 {
@@ -376,8 +377,10 @@ List<int> drawOrder(List<(V3, V3)> boxes, Camera cam, {Map<(int, int), V3> joint
 
 /// A part, ready to draw: its faces, and (optionally) a shadow footprint on the floor.
 class Mesh {
-  Mesh(this.faces);
+  Mesh(this.faces, {Skin? skin}) : _skin = skin;
   final List<Face> faces;
+  final Skin? _skin;
+  late final Skin skin = _skin ?? (grainy(faces) ? Skin.concrete : Skin.clean); // the texture over its colours
 
   late final (V3, V3) bounds = _bounds(); // faces never change after building: work it out once
   (V3, V3) _bounds() {
@@ -528,10 +531,14 @@ class Mesh {
     }
 
     final low = bounds.$1.y - drop;
-    final xy = <double>[], rgb = <int>[];
-    void tri(Offset a, int ca, Offset b, int cb, Offset c, int cc) {
+    final xy = <double>[], uv = <double>[], rgb = <int>[];
+    var ink = Offset.zero; // where lines take their texture from
+    void tri(Offset a, int ca, Offset b, int cb, Offset c, int cc, [Offset? ua, Offset? ub, Offset? uc]) {
       xy..add(a.dx)..add(a.dy)..add(b.dx)..add(b.dy)..add(c.dx)..add(c.dy);
       rgb..add(ca)..add(cb)..add(cc);
+      for (final u in [ua ?? ink, ub ?? ink, uc ?? ink]) {
+        uv..add(u.dx)..add(u.dy);
+      }
     }
 
     // A line as a ribbon that fades to nothing on both sides: smooth, and it stays in the one batch.
@@ -550,7 +557,8 @@ class Mesh {
       if (!seen(f)) return;
       final away = f.twoSided && cam.toCam(f.normal).z < 0;
       final finish = finishOf(f.color);
-      final pts = [for (final p in q.p) s(p)];
+      final pts = [for (final p in q.p) s(p)], tex = [for (final p in q.p) skinUv(p, f.normal, skin)];
+      ink = tex[0];
       final cols = [for (var i = 0; i < pts.length; i++) _lit(f.color, finish, away ? q.n[i] * -1 : q.n[i], cam, q.p[i].y - low > 80 ? 0 : math.exp((low - q.p[i].y) / 16), f.opacity)];
       // Grown by a third of a pixel, so no pinholes show where a cut meets a neighbour's side.
       var area = 0.0;
@@ -565,7 +573,7 @@ class Mesh {
         pts[i] += (out[i] + out[(i + pts.length - 1) % pts.length]) * grow;
       }
       for (var i = 1; i + 1 < pts.length; i++) {
-        tri(pts[0], cols[0], pts[i], cols[i], pts[i + 1], cols[i + 1]);
+        tri(pts[0], cols[0], pts[i], cols[i], pts[i + 1], cols[i + 1], tex[0], tex[i], tex[i + 1]);
       }
       final flat = cols[0];
       int shift(double k, double alpha) {
@@ -588,8 +596,8 @@ class Mesh {
       }
     });
     if (xy.isEmpty) return;
-    final v = ui.Vertices.raw(VertexMode.triangles, Float32List.fromList(xy), colors: Int32List.fromList(rgb));
-    canvas.drawVertices(v, BlendMode.dst, Paint());
+    final v = ui.Vertices.raw(VertexMode.triangles, Float32List.fromList(xy), textureCoordinates: Float32List.fromList(uv), colors: Int32List.fromList(rgb));
+    canvas.drawVertices(v, BlendMode.modulate, Paint()..shader = skinShader(skin));
     v.dispose();
   }
 }

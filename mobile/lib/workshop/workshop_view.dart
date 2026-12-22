@@ -30,10 +30,14 @@ import 'iso.dart';
 import 'my_parts.dart';
 import 'parts.dart';
 import 'routing.dart';
+import 'show.dart';
 import 'sketch.dart';
-import '../raster.dart' show dataUrl, decode, forClaude;
+import 'surface.dart';
+import '../export.dart' show give, hasMouse;
+import '../raster.dart' show dataUrl, decode, forClaude, png;
 
 part 'draw_view.dart';
+part 'show_view.dart';
 
 const _ink = outlineInk;
 
@@ -115,7 +119,7 @@ class _WorkshopViewState extends State<WorkshopView> with TickerProviderStateMix
     });
   // Exploded view: 0 = together, 1 = every join slid apart. A critically damped spring, about 400 ms.
   late final AnimationController _explode = AnimationController.unbounded(vsync: this)..addListener(_ping);
-  bool exploded = false;
+  bool exploded = false, _shooting = false; // _shooting: drawing a picture or film off screen, without labels
   bool panelOpen = true, guideOpen = false; // the tray can fold to a handle; the guide shows one line until tapped
   bool _wide = false; // landscape phone or desktop: the tray is a rail at the side
   bool looking = false; // Recognise is reading his photo
@@ -194,7 +198,8 @@ class _WorkshopViewState extends State<WorkshopView> with TickerProviderStateMix
   Future<void> _loadDraft() async {
     Map<String, dynamic>? local;
     try {
-      final raw = (await SharedPreferences.getInstance()).getString(_draftKey);
+      final kept = await SharedPreferences.getInstance(), raw = kept.getString(_draftKey);
+      ground = grounds.firstWhere((g) => g.id == kept.getString(_groundKey), orElse: () => grounds.first);
       if (raw != null) local = jsonDecode(raw) as Map<String, dynamic>;
     } catch (_) {}
     if (local != null) _apply(local);
@@ -475,11 +480,10 @@ class _WorkshopViewState extends State<WorkshopView> with TickerProviderStateMix
     _say(_noRoute(why), bad: true);
   }
 
-  Mesh meshOf(Placed p) => _meshes.putIfAbsent('${p.partId}|${p.size}|${p.turns}|${p.up}', () {
+  Mesh meshOf(Placed p) => _meshes.putIfAbsent('${p.partId}|${p.size}|${p.turns}|${p.up}|${p.paint}|${p.wear}', () {
         if (_meshes.length > 400) Future.microtask(_meshes.clear); // pulling a side makes a new one each step
         final m = p.def.build(p.size);
-        if (p.turns == 0 && p.up == 0) return m;
-        return Mesh([for (final f in m.faces) f.map(p.out)]);
+        return dressed(p.turns == 0 && p.up == 0 ? m : Mesh([for (final f in m.faces) f.map(p.out)]), p.paint, p.wear);
       });
 
   V3 _shown(Placed p) {
@@ -1262,6 +1266,88 @@ class _WorkshopViewState extends State<WorkshopView> with TickerProviderStateMix
         ]),
       ];
 
+  /// Its colour and condition. A thing drawn by hand already has its colour above.
+  List<Widget> _lookSpecs(Placed p) {
+    void put(VoidCallback f) {
+      _snapshot();
+      HapticFeedback.selectionClick();
+      setState(f);
+    }
+
+    return [
+      if (p.partId != 'drawn') ...[
+        _rowLabel(t('PAINT', 'الصبغ')),
+        Wrap(spacing: 10, runSpacing: 10, children: [
+          for (final MapEntry(key: name, value: c) in drawnColours.entries)
+            if (!const {'concrete', 'wood', 'brick'}.contains(name)) _dot(name, c, p.paint == name, () => put(() => p.paint = p.paint == name ? null : name)),
+        ]),
+      ],
+      _rowLabel(t('CONDITION', 'الحالة')),
+      Wrap(spacing: 8, runSpacing: 6, children: [
+        for (final (id, en, ar) in const [(null, 'New', 'جديد'), ('used', 'Used', 'مستعمل'), ('rust', 'Rusty', 'مصدّي')])
+          if (id != 'rust' || p.wear == 'rust' || !grainy(p.def.build(p.size).faces)) // concrete and wood don't rust
+            _chip(t(en, ar), p.wear == id, () => put(() => p.wear = id)),
+      ]),
+      SizedBox(height: 10),
+    ];
+  }
+
+  Widget _dot(String name, Color c, bool on, VoidCallback tap) => Semantics(
+        button: true,
+        selected: on,
+        label: name,
+        child: InkWell(
+          customBorder: CircleBorder(),
+          onTap: tap,
+          child: Container(width: 34, height: 34, decoration: BoxDecoration(color: c, shape: BoxShape.circle, border: Border.all(color: on ? brand.copper : brand.paperLine, width: on ? 3 : 1.5))),
+        ),
+      );
+
+  /// What the build stands on. Remembered on this phone.
+  Ground ground = grounds.first;
+  static const _groundKey = 'workshop.ground';
+
+  Future<void> _pickGround() async {
+    final g = await showModalBottomSheet<Ground>(
+      context: context,
+      showDragHandle: true,
+      isScrollControlled: true,
+      builder: (c) => SafeArea(
+        child: SingleChildScrollView(
+          padding: EdgeInsets.fromLTRB(16, 0, 16, 16),
+          child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text(t('Ground', 'الأرضية'), style: brand.display(20, weight: 650)),
+            SizedBox(height: 14),
+            Wrap(spacing: 12, runSpacing: 14, children: [
+              for (final g in grounds)
+                InkWell(
+                  borderRadius: BorderRadius.circular(14),
+                  onTap: () => Navigator.pop(c, g),
+                  child: SizedBox(
+                    width: 104,
+                    child: Column(children: [
+                      Container(
+                        height: 72,
+                        clipBehavior: Clip.antiAlias,
+                        decoration: BoxDecoration(borderRadius: BorderRadius.circular(14)),
+                        foregroundDecoration: BoxDecoration(borderRadius: BorderRadius.circular(14), border: Border.all(color: g == ground ? brand.copper : brand.paperLine, width: g == ground ? 3 : 1.5)),
+                        child: CustomPaint(painter: _SwatchPainter(g, brand.darkMode), child: SizedBox.expand()),
+                      ),
+                      SizedBox(height: 6),
+                      Text(t(g.en, g.ar), textAlign: TextAlign.center, style: brand.ui(12.5, weight: 600, color: brand.graphite)),
+                    ]),
+                  ),
+                ),
+            ]),
+          ]),
+        ),
+      ),
+    );
+    if (g == null || !mounted) return;
+    setState(() => ground = g);
+    (await SharedPreferences.getInstance()).setString(_groundKey, g.id);
+  }
+
   String _label(End e) => '${a.parts[e.uid]!.en.toLowerCase()} (${a.parts[e.uid]!.port(e.port).type.label})';
 
   // ---------- actions ----------
@@ -1689,6 +1775,10 @@ class _WorkshopViewState extends State<WorkshopView> with TickerProviderStateMix
                 _glideTo(yaw, isBelow ? Camera.isoPitch : -Camera.isoPitch);
               case 2:
                 toggleExplode();
+              case 5:
+                _pickGround();
+              case 6:
+                _openShow();
               case 3:
                 _snapshot();
                 a.loadJson({'next': 1, 'parts': [], 'joins': []});
@@ -1698,10 +1788,12 @@ class _WorkshopViewState extends State<WorkshopView> with TickerProviderStateMix
             }
           },
           itemBuilder: (_) => [
+            PopupMenuItem(value: 6, enabled: a.parts.isNotEmpty, child: ListTile(dense: true, leading: Icon(Icons.ios_share_rounded), title: Text(t('Share or export', 'شارك أو صدّر')))),
             PopupMenuItem(value: 0, child: ListTile(dense: true, leading: Icon(Icons.threesixty_rounded), title: Text(t('Turn the view', 'لف المنظر')))),
             PopupMenuItem(value: 1, child: ListTile(dense: true, leading: Icon(isTop ? Icons.view_in_ar_rounded : Icons.grid_view_rounded), title: Text(isTop ? t('3D view', 'منظر ثلاثي') : t('Top view', 'من فوق')))),
             PopupMenuItem(value: 4, child: ListTile(dense: true, leading: Icon(Icons.flip_camera_android_outlined), title: Text(isBelow ? t('3D view', 'منظر ثلاثي') : t('From below', 'من تحت')))),
             PopupMenuItem(value: 2, enabled: a.joins.isNotEmpty && !exploded, child: ListTile(dense: true, leading: Icon(Icons.open_in_full_rounded), title: Text(t('Explode', 'فكّك')))),
+            PopupMenuItem(value: 5, child: ListTile(dense: true, leading: Icon(Icons.texture_rounded), title: Text(t('Ground', 'الأرضية')))),
             PopupMenuItem(value: 3, enabled: a.parts.isNotEmpty && guide == null, child: ListTile(dense: true, leading: Icon(Icons.layers_clear_outlined), title: Text(t('Clear the table', 'فضّي الطاولة')))),
           ],
         ),
@@ -2084,6 +2176,7 @@ class _WorkshopViewState extends State<WorkshopView> with TickerProviderStateMix
             ]),
           ],
           if (p.def.family == Family.pipework) ..._matSpecs(p),
+          ..._lookSpecs(p),
         ]))),
       3 => _shelf(0),
       4 => _shelf(1),
@@ -2098,7 +2191,7 @@ class _WorkshopViewState extends State<WorkshopView> with TickerProviderStateMix
               child: Row(mainAxisSize: MainAxisSize.min, children: [
                 Icon(Icons.circle, size: 8, color: a.isFree(End(p.uid, x.id)) ? brand.aluminiumGrey : brand.copper),
                 SizedBox(width: 6),
-                Text('${x.type.label} · ${x.size}', style: brand.mono(11.5)),
+                Text('${ar ? x.type.ar : x.type.label} · ${x.size}', style: brand.mono(11.5)),
               ]),
             ),
         ])),
@@ -2146,30 +2239,19 @@ class _PaperPainter extends CustomPainter {
   bool shouldRepaint(_PaperPainter old) => old.dark != dark;
 }
 
-/// The concrete's grain: soft patches and fine specks on white, made once, tiled every [_grainCm].
-const _grainPx = 256.0, _grainCm = 220.0;
-final ui.ImageShader _grain = () {
-  final rec = ui.PictureRecorder(), rnd = math.Random(7);
-  final c = Canvas(rec)..drawColor(Color(0xFFFFFFFF), BlendMode.src);
-  void spot(double r, Color col, double blur) {
-    final x = rnd.nextDouble() * _grainPx, y = rnd.nextDouble() * _grainPx;
-    final p = Paint()..color = col;
-    if (blur > 0) p.maskFilter = MaskFilter.blur(BlurStyle.normal, blur);
-    for (final dx in [-_grainPx, 0.0, _grainPx]) {
-      for (final dy in [-_grainPx, 0.0, _grainPx]) {
-        c.drawCircle(Offset(x + dx, y + dy), r, p); // wrapped, so the tiles meet without a seam
-      }
-    }
+class _SwatchPainter extends CustomPainter {
+  _SwatchPainter(this.g, this.dark);
+  final Ground g;
+  final bool dark;
+  @override
+  void paint(Canvas canvas, Size size) {
+    canvas.drawRect(Offset.zero & size, Paint()..color = dark ? g.night : g.day);
+    canvas.drawRect(Offset.zero & size, Paint()..shader = skinShader(g.skin)..blendMode = BlendMode.multiply);
   }
 
-  for (var i = 0; i < 14; i++) {
-    spot(18 + rnd.nextDouble() * 26, Color(0x06000000), 16);
-  }
-  for (var i = 0; i < 700; i++) {
-    spot(0.4 + rnd.nextDouble() * 0.7, Color(i.isEven ? 0x1A000000 : 0x0E000000), 0);
-  }
-  return ui.ImageShader(rec.endRecording().toImageSync(_grainPx.toInt(), _grainPx.toInt()), TileMode.repeated, TileMode.repeated, Matrix4.identity().storage, filterQuality: FilterQuality.medium);
-}();
+  @override
+  bool shouldRepaint(_SwatchPainter old) => old.g != g || old.dark != dark;
+}
 
 class _CubePainter extends CustomPainter {
   _CubePainter(this.s) : super(repaint: s._tick);
@@ -2194,10 +2276,10 @@ class _StagePainter extends CustomPainter {
     final view = s.viewName.toUpperCase();
     final gridCm = (60 / s.scale).round();
     final tp = TextPainter(
-      text: TextSpan(text: s.ar ? '$view · المربع $gridCm سم' : '$view · GRID $gridCm CM', style: brand.mono(10, weight: 600, color: Color(0xFF8A8172)).copyWith(letterSpacing: 1)),
+      text: TextSpan(text: s.ar ? '$view · المربع $gridCm سم' : '$view · GRID $gridCm CM', style: brand.mono(10, weight: 600, color: s.ground.wide ? (brand.darkMode ? Color(0xFFE9E3D5) : Color(0xFF2A2D31)) : Color(0xFF8A8172)).copyWith(letterSpacing: 1)),
       textDirection: s.ar ? TextDirection.rtl : TextDirection.ltr,
     )..layout();
-    if (s.a.parts.isNotEmpty && s.sim == null) tp.paint(canvas, Offset(frame.left + 14, frame.top + 12)); // an empty table shows the welcome instead
+    if (s.a.parts.isNotEmpty && s.sim == null && !s._shooting) tp.paint(canvas, Offset(frame.left + 14, frame.top + 12)); // an empty table shows the welcome instead
 
     final cam = s.cam;
     if (s.pitch > 0.03) s._shadowsUnder(canvas, (p) => s.toScreen(s._shown(p)), s.scale, Mesh.shadowOpacity); // from below the floor is glass
@@ -2471,14 +2553,16 @@ class _StagePainter extends CustomPainter {
     V3 at(double x, double z) => V3(cx + x, floorY, cz + z);
     // Concrete, lit from above: a disc of rings that melts into the paper, with a tiled grain that stays put on the
     // floor when he pans, zooms and turns.
-    final tone = brand.darkMode ? Color(0xFF3A4048) : Color(0xFFDCD5C5);
+    final g = s.ground, tone = brand.darkMode ? g.night : g.day;
+    // Real ground runs to the edges of the screen (and to a horizon when he looks from the side).
+    final reach = g.wide ? math.max(r, (s.stage.longestSide / s.scale / math.sin(math.max(s.pitch.abs(), 0.25))).clamp(0.0, 20000.0)) : r;
     final xy = <Offset>[], uv = <Offset>[], col = <Color>[];
-    const rings = [(0.0, 1.0), (0.45, 0.95), (0.75, 0.45), (1.0, 0.0)];
+    final rings = g.wide ? const [(0.0, 1.0), (0.45, 1.0), (0.75, 1.0), (1.0, 0.0)] : const [(0.0, 1.0), (0.45, 0.95), (0.75, 0.45), (1.0, 0.0)];
     void corner(int ring, int k) {
       final (d, alpha) = rings[ring];
-      final x = r * d * math.cos(k * math.pi / 18), z = r * d * math.sin(k * math.pi / 18);
+      final x = reach * d * math.cos(k * math.pi / 18), z = reach * d * math.sin(k * math.pi / 18);
       xy.add(s.toScreen(at(x, z)));
-      uv.add(Offset(cx + x, cz + z) * (_grainPx / _grainCm));
+      uv.add(Offset(cx + x, cz + z) * (skinPx / skinCm(g.skin)));
       col.add(tone.withValues(alpha: alpha));
     }
 
@@ -2491,7 +2575,7 @@ class _StagePainter extends CustomPainter {
     }
     if (s.pitch > 0.03) {
     final v = ui.Vertices(VertexMode.triangles, xy, textureCoordinates: uv, colors: col);
-    canvas.drawVertices(v, BlendMode.modulate, Paint()..shader = _grain);
+    canvas.drawVertices(v, BlendMode.modulate, Paint()..shader = skinShader(g.skin));
     v.dispose();
     }
     final line = Paint()..strokeWidth = 1;

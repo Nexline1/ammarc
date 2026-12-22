@@ -39,6 +39,7 @@ enum Family { pipework, ductwork, platform, lifting, structure, equipment, elect
 
 extension PortTypeInfo on PortType {
   String get label => const ['pipe end', 'flange face', 'duct opening', 'door frame', 'deck edge', 'rail joint', 'ladder top', 'beam end', 'hook', 'bolted plate', 'section joint'][index];
+  String get ar => const ['طرف بايب', 'وجه فلنجة', 'فتحة دكت', 'إطار باب', 'حافة منصة', 'وصلة درابزين', 'راس سلم', 'طرف جسر', 'هوك', 'بليت براغي', 'وصلة امتداد'][index];
   Family get family => switch (this) {
         PortType.pipeEnd || PortType.flangeFace => Family.pipework,
         PortType.ductOpening || PortType.doorFrame => Family.ductwork,

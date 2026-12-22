@@ -5,6 +5,7 @@ import 'dart:math' as math;
 import 'drawn.dart';
 import 'iso.dart';
 import 'parts.dart';
+import 'surface.dart';
 
 class Placed {
   Placed({required this.uid, required this.partId, required this.size, required this.pos, this.turns = 0});
@@ -17,6 +18,7 @@ class Placed {
   bool closed = false; // a valve or damper he shut while running
   String? run; // laid by Ammarc as part of this pipe run: laid again when an end moves
   String? set; // drawn together (the walls of a room): they move and turn as one
+  String? paint, wear; // the colour and condition he gave it (surface.dart)
   String? mat, sch; // pipework: material and wall schedule he chose (null = the part's usual)
 
   PartDef get def => partById(partId);
@@ -46,7 +48,7 @@ class Placed {
     return (V3(math.min(a.x, b.x), math.min(a.y, b.y), math.min(a.z, b.z)), V3(math.max(a.x, b.x), math.max(a.y, b.y), math.max(a.z, b.z)));
   }
 
-  Map<String, Object> toJson() => {'uid': uid, 'part': partId, 'size': size, 'pos': [pos.x, pos.y, pos.z], 'turns': turns, if (up != 0) 'up': up, if (closed) 'closed': true, if (run != null) 'run': run!, if (set != null) 'set': set!, if (mat != null) 'mat': mat!, if (sch != null) 'sch': sch!};
+  Map<String, Object> toJson() => {'uid': uid, 'part': partId, 'size': size, 'pos': [pos.x, pos.y, pos.z], 'turns': turns, if (up != 0) 'up': up, if (closed) 'closed': true, if (run != null) 'run': run!, if (set != null) 'set': set!, if (mat != null) 'mat': mat!, if (sch != null) 'sch': sch!, if (paint != null) 'paint': paint!, if (wear != null) 'wear': wear!};
   factory Placed.fromJson(Map<String, dynamic> j) {
     final p = (j['pos'] as List).cast<num>();
     return Placed(uid: j['uid'] as String, partId: j['part'] as String, size: j['size'] as String, pos: V3(p[0].toDouble(), p[1].toDouble(), p[2].toDouble()), turns: j['turns'] as int)
@@ -55,7 +57,9 @@ class Placed {
       ..run = j['run'] as String?
       ..set = j['set'] as String?
       ..mat = j['mat'] as String?
-      ..sch = j['sch'] as String?;
+      ..sch = j['sch'] as String?
+      ..paint = j['paint'] as String?
+      ..wear = j['wear'] as String?;
   }
 }
 
@@ -508,7 +512,7 @@ extension Describe on Assembly {
     }
     final lines = <String>['Parts:'];
     for (final p in this.parts.values) {
-      final spec = [if (p.mat != null) p.mat!, if (p.sch != null) p.sch!].join(', ');
+      final spec = [if (p.mat != null) p.mat!, if (p.sch != null) p.sch!, if (p.paint != null || p.wear != null) finishWords(p.paint, p.wear)].join(', ');
       lines.add('- ${names[p.uid]}: ${p.def.label(p.size)}, ${p.partId == 'drawn' ? Drawn.of(p.size).words : materialOf(p.def)}${spec.isEmpty ? '' : ' (specified: $spec)'}');
     }
     if (this.joins.isNotEmpty) lines.add('Joins:');

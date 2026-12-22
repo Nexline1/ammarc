@@ -168,8 +168,8 @@ Phase 8 adds hosting and storage per company.
 | B6 | **Draw it himself** (built, waiting for the iPhone check) | A pencil in the Workshop: draw a shape on the floor or on a face and pull it up into 3D; draw a line and it becomes a pipe or a beam; cut holes; type exact sizes | B2 | He draws a pump base with an opening and four bolt holes, to size |
 | B7 | **Sketch or photo to 3D** (built; reading real sketches is untested until the Anthropic account has credit) | Photograph a hand sketch, or describe it; Claude rebuilds it from the same shapes and parts, ready to edit. From a bracket to a small house | B3, B6 | 8 of 10 test sketches (his own, plus a house) come out right enough to fix by hand in under 2 minutes |
 | B8 | **Many more parts** (built: 82 more, 134 in all, with search) | About 60 more: supports and hangers, cable tray, instruments, tanks with nozzles, heat exchanger, blower, conveyor, caged ladder, walls, roof, doors. A missing part can be described and is built by B7 | B7 | Searches that find nothing drop below 1 in 10 |
-| B9 | **Looks real** | Surface texture (galvanised, rust, checker plate, concrete), better light, plant backgrounds, painted and worn finishes | B2 | A Workshop picture next to a plant photo looks like it belongs |
-| B10 | **Show it** | Film of the build running or coming apart, parts list, proposal PDF, 3D file for CAD (STL, GLB) | B5 | He sends one of these to a real manager or contractor |
+| B9 | **Looks real** (built: textures, paint, used and rusty finishes, five grounds) | Surface texture (galvanised, rust, checker plate, concrete), better light, plant backgrounds, painted and worn finishes | B2 | A Workshop picture next to a plant photo looks like it belongs |
+| B10 | **Show it** (built: PDF, picture, 3 films as GIF, parts list, GLB, STL) | Film of the build running or coming apart, parts list, proposal PDF, 3D file for CAD (STL, GLB) | B5 | He sends one of these to a real manager or contractor |
 
 ## How "Run" works, and its limit (B5)
 Each part gets a role: source, mover (pump, fan), pipe, valve, store (tank), end. Ammarc follows the joined
