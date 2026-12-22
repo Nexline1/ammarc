@@ -81,11 +81,12 @@ class Message {
 }
 
 class Project {
-  Project({required this.id, required this.name, required this.updatedAt, List<Version>? versions, this.current, Scene? scene, List<Message>? messages, this.pitch, this.folder})
+  Project({required this.id, required this.name, required this.updatedAt, List<Version>? versions, this.current, Scene? scene, List<Message>? messages, this.pitch, this.folder, this.pinned = false})
       : versions = versions ?? [], scene = scene ?? Scene(), messages = messages ?? [];
   final String id;
   String name;
   String? folder; // the project it sits in (Projects page), null = loose idea
+  bool pinned; // stays at the top of the list
   int updatedAt;
   final List<Version> versions;
   String? current;
@@ -116,22 +117,23 @@ class Project {
         versions: [for (final v in j['versions'] as List) Version.fromJson(v)],
         scene: Scene.fromJson(j['scene']),
         messages: [for (final m in j['messages'] as List) Message.fromJson(m)],
-        pitch: j['pitch'], folder: j['folder'],
+        pitch: j['pitch'], folder: j['folder'], pinned: j['pinned'] == true,
       );
   Json toJson() => {
         'id': id, 'name': name, 'updatedAt': updatedAt, 'current': current,
         'versions': [for (final v in versions) v.toJson()], 'scene': scene.toJson(),
-        'messages': [for (final m in messages) m.toJson()], if (pitch != null) 'pitch': pitch, if (folder != null) 'folder': folder,
+        'messages': [for (final m in messages) m.toJson()], if (pitch != null) 'pitch': pitch, if (folder != null) 'folder': folder, if (pinned) 'pinned': true,
       };
   Project copy() => Project.fromJson(toJson());
 }
 
 class ProjectSummary {
-  ProjectSummary(this.id, this.name, this.updatedAt, this.thumb, [this.folder]);
+  ProjectSummary(this.id, this.name, this.updatedAt, this.thumb, [this.folder, this.pinned = false]);
   final String id, name;
   final int updatedAt;
   final String? thumb, folder;
-  factory ProjectSummary.fromJson(Json j) => ProjectSummary(j['id'], j['name'], (j['updatedAt'] as num).toInt(), j['thumb'], j['folder']);
+  final bool pinned;
+  factory ProjectSummary.fromJson(Json j) => ProjectSummary(j['id'], j['name'], (j['updatedAt'] as num).toInt(), j['thumb'], j['folder'], j['pinned'] == true);
 }
 
 class CatalogItem {

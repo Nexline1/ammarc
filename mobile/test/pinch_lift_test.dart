@@ -14,6 +14,7 @@ Future<dynamic> _table(WidgetTester tester) async {
   await tester.pumpWidget(const MaterialApp(home: WorkshopView()));
   await tester.pump(const Duration(milliseconds: 500));
   final s = tester.state(find.byType(WorkshopView)) as dynamic;
+  s.now = () => tester.binding.clock.now();
   s.addPart('centrifugal-pump');
   await tester.pumpAndSettle();
   return s;

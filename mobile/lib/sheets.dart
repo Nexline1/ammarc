@@ -1,6 +1,6 @@
 // Bottom sheets: ideas, elements, versions, chat, share — and the full-screen before/after.
 import 'dart:math' as math;
-import 'dart:ui' as ui;
+import 'dart:ui' as dui;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -9,9 +9,9 @@ import 'package:share_plus/share_plus.dart';
 
 import 'api.dart';
 import 'export.dart';
-import 'brand.dart' show warmPaper, paperDeep, paperRaised, copperTint, copper;
+import 'brand.dart' show warmPaper, paperDeep, paperRaised, paperLine, copperTint, copper, graphite, graphiteSoft, display, ui;
 import 'models.dart';
-import 'raster.dart';
+import 'raster.dart' hide ink; // that one is for drawing on pictures and is always dark; text here is graphite
 import 'state.dart';
 import 'turn.dart';
 import 'workshop/workshop_view.dart' show lastExploded;
@@ -31,7 +31,7 @@ Future<void> _sheet(BuildContext context, String title, Widget Function(BuildCon
           child: SizedBox(
             height: MediaQuery.of(c).size.height * height,
             child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-              Padding(padding: EdgeInsets.fromLTRB(20, 0, 20, 8), child: Text(title, style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800, letterSpacing: -0.3, color: ink))),
+              Padding(padding: EdgeInsets.fromLTRB(20, 0, 20, 8), child: Text(title, style: display(22, color: graphite))),
               Expanded(child: body(c)),
             ]),
           ),
@@ -44,7 +44,7 @@ Future<void> showIdeas(BuildContext context) {
   _s.refreshProjects().catchError((_) {});
   return _sheet(context, _s.t('ideas'), (c) => ListView(padding: EdgeInsets.symmetric(horizontal: 12), children: [
         ListTile(
-          leading: CircleAvatar(backgroundColor: copperTint, child: Icon(Icons.add_rounded, color: ink)),
+          leading: CircleAvatar(backgroundColor: copperTint, child: Icon(Icons.add_rounded, color: graphite)),
           title: Text(_s.t('newIdea'), style: TextStyle(fontWeight: FontWeight.w600)),
           onTap: () {
             Navigator.pop(c);
@@ -144,7 +144,7 @@ class _ElementsState extends State<_Elements> {
             ? Center(child: Text(_s.t('nothing')))
             : CustomScrollView(slivers: [
                 if (_mine.isNotEmpty && words.isEmpty) ...[
-                  SliverToBoxAdapter(child: Padding(padding: EdgeInsets.fromLTRB(16, 12, 16, 6), child: Text(_s.t('myParts'), style: TextStyle(fontWeight: FontWeight.w700, color: ink)))),
+                  SliverToBoxAdapter(child: Padding(padding: EdgeInsets.fromLTRB(16, 12, 16, 6), child: Text(_s.t('myParts'), style: TextStyle(fontWeight: FontWeight.w700, color: graphite)))),
                   SliverPadding(
                     padding: EdgeInsets.symmetric(horizontal: 12),
                     sliver: SliverGrid.count(crossAxisCount: 3, mainAxisSpacing: 8, crossAxisSpacing: 8, childAspectRatio: 0.9, children: [
@@ -166,7 +166,7 @@ class _ElementsState extends State<_Elements> {
                 ],
                 for (final cat in _cats)
                   if (items.any((i) => i.cat == cat['id'])) ...[
-                    SliverToBoxAdapter(child: Padding(padding: EdgeInsets.fromLTRB(16, 12, 16, 6), child: Text((ar ? cat['ar'] : cat['en']) as String, style: TextStyle(fontWeight: FontWeight.w700, color: ink)))),
+                    SliverToBoxAdapter(child: Padding(padding: EdgeInsets.fromLTRB(16, 12, 16, 6), child: Text((ar ? cat['ar'] : cat['en']) as String, style: TextStyle(fontWeight: FontWeight.w700, color: graphite)))),
                     SliverPadding(
                       padding: EdgeInsets.symmetric(horizontal: 12),
                       sliver: SliverGrid.count(crossAxisCount: 3, mainAxisSpacing: 8, crossAxisSpacing: 8, childAspectRatio: 0.9, children: [
@@ -238,9 +238,9 @@ class _CompareState extends State<_Compare> {
   Widget build(BuildContext context) {
     final t = _s.t;
     return Scaffold(
-      backgroundColor: ink,
-      appBar: AppBar(backgroundColor: ink, foregroundColor: warmPaper, title: Text(t('compare'))),
-      body: FutureBuilder<List<ui.Image>>(
+      backgroundColor: Color(0xFF16191D), // a dark room for comparing, day or night
+      appBar: AppBar(backgroundColor: Color(0xFF16191D), foregroundColor: Color(0xFFF4EEDF), title: Text(t('compare'))),
+      body: FutureBuilder<List<dui.Image>>(
         future: Future.wait([loadImage(Api.i.fileUrl(widget.before.file)), loadImage(Api.i.fileUrl(widget.after.file))]),
         builder: (context, snap) {
           if (!snap.hasData) return Center(child: CircularProgressIndicator());
@@ -258,7 +258,7 @@ class _CompareState extends State<_Compare> {
                     Positioned.fill(child: RawImage(image: a, fit: BoxFit.fill)),
                     Positioned.fill(child: ClipRect(clipper: _Left(split), child: RawImage(image: b, fit: BoxFit.fill))),
                     Positioned(left: w * split - 1, top: 0, bottom: 0, child: Container(width: 2, color: Colors.white)),
-                    Positioned(left: w * split - 18, top: h / 2 - 18, child: Container(width: 36, height: 36, decoration: BoxDecoration(color: Colors.white, shape: BoxShape.circle), child: Icon(Icons.compare_arrows_rounded, color: ink))),
+                    Positioned(left: w * split - 18, top: h / 2 - 18, child: Container(width: 36, height: 36, decoration: BoxDecoration(color: Colors.white, shape: BoxShape.circle), child: Icon(Icons.compare_arrows_rounded, color: Color(0xFF16191D)))),
                     Positioned(left: 10, top: 10, child: _tag(t('before'))),
                     Positioned(right: 10, top: 10, child: _tag(t('after'))),
                   ]),
@@ -300,9 +300,9 @@ Future<void> showChat(BuildContext context, void Function([String?]) send) => _s
               margin: EdgeInsets.symmetric(vertical: 4),
               constraints: BoxConstraints(maxWidth: 320),
               padding: EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-              decoration: BoxDecoration(color: m.role == 'user' ? ink : paperDeep, borderRadius: BorderRadius.circular(18)),
+              decoration: BoxDecoration(color: m.role == 'user' ? graphite : paperDeep, borderRadius: BorderRadius.circular(18)),
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text(m.text, style: TextStyle(color: m.role == 'user' ? warmPaper : ink, height: 1.35)),
+                Text(m.text, style: TextStyle(color: m.role == 'user' ? warmPaper : graphite, height: 1.35)),
                 if (m.chips != null || m.fix != null || m.rule != null) SizedBox(height: 8),
                 Wrap(spacing: 6, runSpacing: 6, children: [
                   for (final ch in m.chips ?? <Chip2>[]) ActionChip(label: Text(ch.label), onPressed: () => go(ch.send)),
@@ -327,17 +327,48 @@ Future<void> saveRule(String text) async {
 }
 
 // ---------- Share ----------
-Future<ui.Image> _picture() async => compose(await currentBase(), _s.project!.scene, marks: 'annotations');
+Future<dui.Image> _picture() async => compose(await currentBase(), _s.project!.scene, marks: 'annotations');
 
 Future<void> _sharePicture({String? text}) async {
   final bytes = await png(await _picture());
   await SharePlus.instance.share(ShareParams(text: text, files: [XFile.fromData(bytes, mimeType: 'image/png', name: 'ammarc.png')], fileNameOverrides: ['ammarc.png']));
 }
 
-Future<void> showShare(BuildContext context) => _sheet(context, _s.t('export'), (c) => _Share(), height: 0.9);
+Future<void> showShare(BuildContext context) {
+  final title = _s.lang == 'ar' ? 'التصدير والمقترح' : 'Export and proposal';
+  final screen = MediaQuery.sizeOf(context);
+  if (screen.width < 900) return _sheet(context, title, (c) => _Share(wide: false), height: 0.92);
+  // A computer has room: the picture on one side, the proposal on the other.
+  return showDialog(
+    context: context,
+    builder: (c) => Dialog(
+      backgroundColor: warmPaper,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(28), side: BorderSide(color: paperLine)),
+      clipBehavior: Clip.antiAlias,
+      child: Directionality(
+        textDirection: TextDirection.ltr,
+        child: SizedBox(
+          width: 980,
+          height: math.min(700, screen.height * 0.9),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            Padding(
+              padding: EdgeInsets.fromLTRB(28, 18, 16, 10),
+              child: Row(children: [
+                Expanded(child: Text(title, style: display(24, color: graphite))),
+                IconButton(tooltip: _s.t('close'), icon: Icon(Icons.close_rounded, color: graphite), onPressed: () => Navigator.pop(c)),
+              ]),
+            ),
+            Expanded(child: _Share(wide: true)),
+          ]),
+        ),
+      ),
+    ),
+  );
+}
 
 class _Share extends StatefulWidget {
-  const _Share();
+  const _Share({required this.wide});
+  final bool wide;
   @override
   State<_Share> createState() => _ShareState();
 }
@@ -345,15 +376,15 @@ class _Share extends StatefulWidget {
 class _ShareState extends State<_Share> {
   static const keys = ['title', 'hazard', 'consequence', 'solution'];
   late final fields = {for (final k in keys) k: TextEditingController(text: (_s.project?.pitch?[k] as String?) ?? '')};
-  bool drafting = false, mailing = false, saving = false, withMarks = true;
+  bool drafting = false, mailing = false, sharing = false, saving = false, withMarks = true;
   Format format = Format.png;
 
   Future<void> save() async {
     setState(() => saving = true);
     try {
       final pic = await compose(await currentBase(), _s.project!.scene, marks: withMarks ? 'annotations' : 'none');
-      final (bytes, name, mime) = await exportAs(format, picture: pic, project: _s.project!, rtl: _s.lang == 'ar', pitch: {for (final k in keys) k: fields[k]!.text});
-      await SharePlus.instance.share(ShareParams(files: [XFile.fromData(bytes, mimeType: mime, name: name)], fileNameOverrides: [name]));
+      final saved = await give(await exportAs(format, picture: pic, project: _s.project!, rtl: _s.lang == 'ar', pitch: {for (final k in keys) k: fields[k]!.text}));
+      if (saved) _s.say(_s.lang == 'ar' ? 'انحفظ في التنزيلات.' : 'Saved to Downloads.');
     } catch (e) {
       _s.oops(e);
     } finally {
@@ -417,61 +448,173 @@ class _ShareState extends State<_Share> {
     }
   }
 
-  @override
-  Widget build(BuildContext context) {
-    final t = _s.t;
-    return ListView(padding: EdgeInsets.fromLTRB(16, 0, 16, 24), children: [
-      Text(_s.lang == 'ar' ? 'احفظ بصيغة' : 'Save as', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: Theme.of(context).hintColor)),
-      SizedBox(height: 8),
-      Wrap(spacing: 8, runSpacing: 8, children: [
-        for (final (f, label, hint) in [
-          (Format.png, 'PNG', _s.lang == 'ar' ? 'أعلى جودة' : 'Best quality'),
-          (Format.jpg, 'JPG', _s.lang == 'ar' ? 'ملف أصغر' : 'Smaller file'),
-          (Format.pdf, 'PDF', _s.lang == 'ar' ? 'للطباعة والإيميل' : 'Print & email'),
-          (Format.slides, _s.lang == 'ar' ? 'شرائح' : 'Slides', _s.lang == 'ar' ? 'كل الخطوات، PDF عرض' : 'Every step, as a deck'),
-        ])
-          ChoiceChip(
-            label: Text('$label · $hint'),
-            selected: format == f,
-            onSelected: (_) => setState(() => format = f),
+  late Future<dui.Image> preview = _compose();
+  Future<dui.Image> _compose() async => compose(await currentBase(), _s.project!.scene, marks: withMarks ? 'annotations' : 'none');
+
+  bool get _written => fields.values.any((f) => f.text.trim().isNotEmpty);
+  String _l(String en, String ar) => _s.lang == 'ar' ? ar : en;
+  TextDirection get _dir => _s.lang == 'ar' ? TextDirection.rtl : TextDirection.ltr; // the layout stays left to right; an Arabic sentence with an English word in it can't
+
+  Widget _format(Format f, IconData icon, String label, String hint) {
+    final on = format == f;
+    return Expanded(
+      child: Semantics(
+        selected: on,
+        button: true,
+        child: Material(
+          color: on ? copperTint : paperRaised,
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16), side: BorderSide(color: on ? copper : paperLine, width: on ? 1.6 : 1)),
+          clipBehavior: Clip.antiAlias,
+          child: InkWell(
+            onTap: () => setState(() => format = f),
+            child: Padding(
+              padding: EdgeInsets.symmetric(horizontal: 4, vertical: 12),
+              child: Column(children: [
+                Icon(icon, size: 22, color: on ? copper : graphiteSoft),
+                SizedBox(height: 6),
+                Text(label, maxLines: 1, overflow: TextOverflow.ellipsis, style: ui(14.5, weight: 600, color: graphite)),
+                Text(hint, maxLines: 1, overflow: TextOverflow.ellipsis, style: ui(11.5, color: graphiteSoft)),
+              ]),
+            ),
           ),
-      ]),
-      if (format != Format.slides)
-        SwitchListTile(
-          contentPadding: EdgeInsets.zero,
-          title: Text(_s.lang == 'ar' ? 'مع علاماتي والقياسات' : 'With my marks and sizes'),
-          value: withMarks,
-          onChanged: (v) => setState(() => withMarks = v),
-        )
-      else
-        SizedBox(height: 12),
-      FilledButton.icon(
-        onPressed: saving ? null : save,
-        icon: saving ? SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2)) : Icon(Icons.download_rounded),
-        label: Text(saving ? (_s.lang == 'ar' ? 'يجهّز…' : 'Preparing…') : (_s.lang == 'ar' ? 'احفظ أو شارك' : 'Save or share')),
+        ),
       ),
-      if (lastExploded != null) ...[
-        SizedBox(height: 8),
-        OutlinedButton.icon(
-          onPressed: () => SharePlus.instance.share(ShareParams(files: [XFile.fromData(lastExploded!, mimeType: 'image/png', name: 'assembly-exploded.png')], fileNameOverrides: ['assembly-exploded.png'])),
-          icon: Icon(Icons.open_in_full_rounded),
-          label: Text(t('shareExploded')),
+    );
+  }
+
+  Widget _picturePart() {
+    final image = Container(
+      decoration: BoxDecoration(color: paperDeep, borderRadius: BorderRadius.circular(20)),
+      clipBehavior: Clip.antiAlias,
+      alignment: Alignment.center,
+      child: FutureBuilder<dui.Image>(
+        future: preview,
+        builder: (c, s) => s.hasData ? RawImage(image: s.data, fit: BoxFit.contain) : s.hasError ? Icon(Icons.image_not_supported_outlined, color: graphiteSoft) : CircularProgressIndicator(strokeWidth: 2),
+      ),
+    );
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      widget.wide ? Expanded(child: image) : SizedBox(height: 210, child: image),
+      SizedBox(height: 14),
+      Row(children: [
+        _format(Format.png, Icons.image_outlined, 'PNG', _l('Best quality', 'أعلى جودة')),
+        SizedBox(width: 8),
+        _format(Format.jpg, Icons.photo_outlined, 'JPG', _l('Smaller', 'أصغر')),
+        SizedBox(width: 8),
+        _format(Format.pdf, Icons.picture_as_pdf_outlined, 'PDF', _l('Print', 'طباعة')),
+        SizedBox(width: 8),
+        _format(Format.slides, Icons.slideshow_outlined, _l('Slides', 'شرائح'), _l('Every step', 'كل الخطوات')),
+      ]),
+      SizedBox(height: 4),
+      SwitchListTile(
+        contentPadding: EdgeInsets.symmetric(horizontal: 4),
+        title: Text(_l('Include my marks and sizes', 'مع علاماتي والقياسات'), style: ui(15.5, color: graphite)),
+        value: withMarks && format != Format.slides,
+        onChanged: format == Format.slides
+            ? null // the deck shows every step as it was
+            : (v) => setState(() {
+                  withMarks = v;
+                  preview = _compose();
+                }),
+      ),
+      SizedBox(height: 4),
+      SizedBox(
+        height: 52,
+        child: FilledButton.icon(
+          onPressed: saving ? null : save,
+          icon: saving ? SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2)) : Icon(Icons.download_rounded),
+          label: Text(saving ? _l('Preparing…', 'يجهّز…') : _l('Export ${format == Format.slides ? 'slides' : format.name.toUpperCase()}', 'صدّر ${format == Format.slides ? 'الشرائح' : format.name.toUpperCase()}'), textDirection: _dir, style: ui(16, weight: 600, color: Colors.white)),
+        ),
+      ),
+      if (lastExploded != null)
+        TextButton.icon(
+          onPressed: () => give((lastExploded!, 'assembly-exploded.png', 'image/png')).then((_) {}, onError: (Object e) => _s.oops(e)),
+          icon: Icon(Icons.open_in_full_rounded, size: 18),
+          label: Text(_s.t('shareExploded')),
+        ),
+    ]);
+  }
+
+  Widget _proposalPart() {
+    final t = _s.t;
+    final hints = {
+      'title': _l('What is the idea?', 'شنو الفكرة؟'),
+      'hazard': _l('What is wrong or unsafe today?', 'شنو الغلط أو الخطر الحين؟'),
+      'consequence': _l('What happens if nothing changes?', 'شنو يصير لو تركناها؟'),
+      'solution': _l('What do you want to change?', 'شنو تبي تغيّر؟'),
+    };
+    Widget action(IconData i, String label, bool busy, VoidCallback on) => Expanded(
+          child: SizedBox(
+            height: 48,
+            child: OutlinedButton.icon(
+              style: OutlinedButton.styleFrom(foregroundColor: graphite, side: BorderSide(color: paperLine), backgroundColor: paperRaised, padding: EdgeInsets.symmetric(horizontal: 10)),
+              onPressed: busy || !_written ? null : on, // nothing written, nothing to send
+              icon: busy ? SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2)) : Icon(i, size: 19),
+              label: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis),
+            ),
+          ),
+        );
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      Text(_l('Proposal for your manager', 'مقترح للمسؤول'), style: display(19, color: graphite)),
+      SizedBox(height: 2),
+      Text(_l('Write it yourself, or let Claude draft it from this chat.', 'اكتبه بنفسك، أو خل Claude يكتبه من المحادثة.'), textDirection: _dir, textAlign: TextAlign.left, style: ui(14, color: graphiteSoft)),
+      SizedBox(height: 12),
+      Align(
+        alignment: Alignment.centerLeft,
+        child: FilledButton.icon(
+          style: FilledButton.styleFrom(backgroundColor: copperTint, foregroundColor: copper, elevation: 0),
+          onPressed: drafting ? null : draft,
+          icon: drafting ? SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2)) : Icon(Icons.auto_awesome_rounded, size: 18),
+          label: Text(drafting ? t('drafting') : t('draft'), textDirection: _dir),
+        ),
+      ),
+      for (final k in keys) ...[
+        SizedBox(height: 14),
+        Text(t(k), style: ui(13.5, weight: 600, color: graphiteSoft)),
+        SizedBox(height: 6),
+        TextField(
+          controller: fields[k],
+          minLines: k == 'title' ? 1 : 2,
+          maxLines: 5,
+          onChanged: (_) => setState(_keep),
+          style: ui(16, color: graphite),
+          decoration: InputDecoration(
+            hintText: hints[k],
+            hintStyle: ui(15.5, color: graphiteSoft.withValues(alpha: 0.75)),
+            filled: true,
+            fillColor: paperDeep,
+            contentPadding: EdgeInsets.symmetric(horizontal: 16, vertical: 13),
+            border: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide.none),
+            enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide.none),
+            focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide(color: copper, width: 1.6)),
+          ),
         ),
       ],
-      SizedBox(height: 22),
+      SizedBox(height: 18),
       Row(children: [
-        Expanded(child: Text(t('pitch'), style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800, color: ink))),
-        TextButton.icon(onPressed: drafting ? null : draft, icon: drafting ? SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2)) : Icon(Icons.auto_awesome_rounded), label: Text(drafting ? t('drafting') : t('draft'))),
+        action(Icons.ios_share_rounded, _l('Share', 'مشاركة'), sharing, () async {
+          setState(() => sharing = true);
+          await _sharePicture(text: pitchText).catchError((Object e) => _s.oops(e));
+          if (mounted) setState(() => sharing = false);
+        }),
+        SizedBox(width: 10),
+        action(Icons.mail_outline_rounded, _l('Write email', 'اكتب إيميل'), mailing, email),
       ]),
-      for (final k in keys)
-        Padding(
-          padding: EdgeInsets.only(top: 10),
-          child: TextField(controller: fields[k], minLines: k == 'title' ? 1 : 2, maxLines: 5, onChanged: (_) => _keep(), decoration: InputDecoration(labelText: t(k), border: OutlineInputBorder())),
-        ),
-      SizedBox(height: 14),
-      OutlinedButton.icon(onPressed: () => _sharePicture(text: pitchText).catchError((Object e) => _s.oops(e)), icon: Icon(Icons.ios_share_rounded), label: Text(t('sharePitch'))),
-      SizedBox(height: 8),
-      OutlinedButton.icon(onPressed: mailing ? null : email, icon: Icon(Icons.mail_outline_rounded), label: Text(t('email'))),
+    ]);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (widget.wide) {
+      return Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Expanded(child: Padding(padding: EdgeInsets.fromLTRB(28, 6, 24, 24), child: _picturePart())),
+        VerticalDivider(width: 1, color: paperLine),
+        Expanded(child: SingleChildScrollView(padding: EdgeInsets.fromLTRB(24, 6, 28, 24), child: _proposalPart())),
+      ]);
+    }
+    return ListView(padding: EdgeInsets.fromLTRB(20, 4, 20, 28 + MediaQuery.viewInsetsOf(context).bottom), children: [
+      _picturePart(),
+      Padding(padding: EdgeInsets.symmetric(vertical: 22), child: Divider(height: 1, color: paperLine)),
+      _proposalPart(),
     ]);
   }
 }

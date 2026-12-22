@@ -87,7 +87,8 @@ class Camera {
   V3 unproject(Offset q, double y) {
     final c = _c, s = _s, cp = _cp, sp = _sp;
     final cx = q.dx, cy = -q.dy;
-    final u = (y * cp - cy) / sp; // = x·s + z·c
+    // Near level the floor is edge-on and a finger's width would be metres of it: hold back there.
+    final u = (y * cp - cy) / (sp.abs() < 0.3 ? (sp < 0 ? -0.3 : 0.3) : sp); // = x·s + z·c
     return V3(cx * c + u * s, y, -cx * s + u * c);
   }
 
@@ -104,6 +105,14 @@ class Camera {
 
   double depth(V3 p) => toCam(p).z; // larger = nearer the viewer
   double get upView => _sp; // how much the viewer looks down
+
+  /// The light as this camera sees it. It turns with him but stays up in the sky when he tilts, so from
+  /// underneath things are lit from above, not from under the floor.
+  late final V3 sun = () {
+    final c = math.cos(pitch - isoPitch), s = math.sin(pitch - isoPitch);
+    return V3(light.x, light.y * c - light.z * s, light.y * s + light.z * c);
+  }();
+  late final V3 half = (sun + const V3(0, 0, 1)).unit;
 
   /// The light sits up and to the front-left of the viewer, so tops are light, left-facing sides mid,
   /// right-facing sides dark, in every view.
@@ -142,24 +151,22 @@ double _smooth(double a, double b, double x) {
 /// That dark-then-bright band along a pipe is what makes it read as metal.
 double _room(double up) => 0.72 - 0.36 * _smooth(-0.5, -0.02, up) + 0.50 * _smooth(0.0, 0.42, up) + 0.16 * _smooth(0.5, 1.0, up);
 
-final V3 _half = (Camera.light + const V3(0, 0, 1)).unit;
-
 /// The colour of a corner: base [c], normal [n] (part space), [ground] = 1 touching the floor .. 0 well above it.
 int _lit(Color c, Finish finish, V3 n, Camera cam, double ground, double opacity) {
   final q = cam.toCam(n);
-  final sun = math.max(0.0, q.dot(Camera.light));
+  final sun = math.max(0.0, q.dot(cam.sun));
   final sky = 0.5 + 0.5 * n.y;
   final fill = 0.20 * math.max(0.0, q.z) - 0.11 * q.x; // a soft light from beside the viewer, so shaded sides keep their colour
-  final gleam = math.max(0.0, q.dot(_half));
+  final gleam = math.max(0.0, q.dot(cam.half));
   double lit, spec;
   switch (finish) {
     case Finish.metal:
       final up = 2 * q.z * n.y - cam.upView; // height of the mirrored view ray
       lit = 0.24 + 0.08 * sky + 0.22 * sun + 0.50 * _room(up) + fill;
-      spec = 0.30 * math.pow(gleam, 36);
+      spec = gleam < 0.8 ? 0 : 0.30 * math.pow(gleam, 36);
     case Finish.paint:
       lit = 0.46 + 0.14 * sky + 0.42 * sun + fill;
-      spec = 0.34 * math.pow(gleam, 48) + 0.05 * math.pow(1 - q.z.clamp(0.0, 1.0), 3);
+      spec = (gleam < 0.8 ? 0 : 0.34 * math.pow(gleam, 48)) + 0.05 * math.pow(1 - q.z.clamp(0.0, 1.0), 3);
     case Finish.matte:
       lit = 0.50 + 0.16 * sky + 0.30 * sun + fill;
       spec = 0.03 * math.pow(gleam, 8);
@@ -534,7 +541,7 @@ class Mesh {
       final away = f.twoSided && cam.toCam(f.normal).z < 0;
       final finish = finishOf(f.color);
       final pts = [for (final p in q.p) s(p)];
-      final cols = [for (var i = 0; i < pts.length; i++) _lit(f.color, finish, away ? q.n[i] * -1 : q.n[i], cam, math.exp((low - q.p[i].y) / 16), f.opacity)];
+      final cols = [for (var i = 0; i < pts.length; i++) _lit(f.color, finish, away ? q.n[i] * -1 : q.n[i], cam, q.p[i].y - low > 80 ? 0 : math.exp((low - q.p[i].y) / 16), f.opacity)];
       // Grown by a third of a pixel, so no pinholes show where a cut meets a neighbour's side.
       var area = 0.0;
       final out = <Offset>[];

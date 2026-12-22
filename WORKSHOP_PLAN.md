@@ -145,3 +145,46 @@ Phase 8 adds hosting and storage per company.
 - Renders redone because they were wrong: under 1 in 4.
 - One proposal pack used in a real work decision.
 - Then the gate for Phase 8: 3 more engineers, weekly.
+
+---
+
+# Part B — Bring it to life (from Ali's notes, 2026-12-21)
+
+**The goal in one line:** from "putting parts together like Lego" to *draw it, build it, see it run, show it*.
+
+**Rules for this part**
+- One step at a time, in this order. A step starts only when the one before it is tested, merged and checked live.
+- Every step has a "done when" that can be checked. Nothing is called done from demo mode alone.
+- Everything he makes stays editable. AI builds with the same parts and shapes he uses, never a frozen picture.
+- Whatever is simplified says so on screen (an illustration is not a calculation).
+
+| # | Step | What he gets | Needs | Done when |
+|---|---|---|---|---|
+| B1 | **The view never jumps away** (built, waiting for the iPhone check) | Turning, zooming or switching to top view keeps the build where it was on screen | — | A test turns, tilts and zooms a build placed off-centre: it never leaves the screen, and "Show all" is never needed |
+| B2 | **Turn freely, even underneath** (built, waiting for the iPhone check) | Mouse: right-drag turns. Phone: twist with two fingers to turn, slide two fingers up or down to tilt. A small cube shows where he is; tap it for a standard view. From below, the floor turns see-through | B1 | He looks at a pump's base from below with only the mouse, and with only his fingers |
+| B3 | **Live for real** | Real AI answers on the live app, no sleeping, smooth on his phone | Anthropic credit (Ali) | One real picture, one real edit and one voice message work live; zoom with 15 parts recorded on the iPhone without stutter |
+| B4 | **Connections that help** | Drag from one open joint to another and Ammarc runs the pipe between them, elbows included. Moving a pump takes its pipes along | B1 | Pump to tank connected with one drag; the parts list is right |
+| B5 | **See it run** | "Run" on a finished build: the motor turns, water moves through the pipes, the tank fills. He can close a valve and see what stops. Dead ends, a closed suction or a missing part are pointed out | B4 | The cooling-water pump set runs, stops when the valve is closed, and says why |
+| B6 | **Draw it himself** | A pencil in the Workshop: draw a shape on the floor or on a face and pull it up into 3D; draw a line and it becomes a pipe or a beam; cut holes; type exact sizes | B2 | He draws a pump base with an opening and four bolt holes, to size |
+| B7 | **Sketch or photo to 3D** | Photograph a hand sketch, or describe it; Claude rebuilds it from the same shapes and parts, ready to edit. From a bracket to a small house | B3, B6 | 8 of 10 test sketches (his own, plus a house) come out right enough to fix by hand in under 2 minutes |
+| B8 | **Many more parts** | About 60 more: supports and hangers, cable tray, instruments, tanks with nozzles, heat exchanger, blower, conveyor, caged ladder, walls, roof, doors. A missing part can be described and is built by B7 | B7 | Searches that find nothing drop below 1 in 10 |
+| B9 | **Looks real** | Surface texture (galvanised, rust, checker plate, concrete), better light, plant backgrounds, painted and worn finishes | B2 | A Workshop picture next to a plant photo looks like it belongs |
+| B10 | **Show it** | Film of the build running or coming apart, parts list, proposal PDF, 3D file for CAD (STL, GLB) | B5 | He sends one of these to a real manager or contractor |
+
+## How "Run" works, and its limit (B5)
+Each part gets a role: source, mover (pump, fan), pipe, valve, store (tank), end. Ammarc follows the joined
+ports from source to end and animates what is connected. This shows *what flows where and what stops it*. It
+does not calculate pressure or flow. Real numbers (pump curve against pipe losses) are a later step and need
+Ammar to check the results against a known system.
+
+## How sketch to 3D works (B7)
+Claude sees the sketch and answers with a list of shapes and parts with sizes and positions, not a picture.
+Ammarc checks the list (sizes sensible, nothing floating), draws it, shows Claude its own result next to the
+sketch once, and lets it correct itself. Then it is an ordinary build. Sizes he didn't write are marked "guessed".
+
+## Use cases this opens (each becomes a ready-made start in the Workshop)
+Pump set · trench cover · machine guard · pipe support · access platform · fume duct run · lifting job ·
+bund wall and tank · cable route · control room or small house from a hand sketch · before/after of a safety fix.
+
+## Not in this part
+Certified calculations, stress analysis, and accounts for many companies (Phase 8, still behind its gate).

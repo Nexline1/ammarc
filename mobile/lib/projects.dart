@@ -35,12 +35,12 @@ Future<List<(String, List<ProjectSummary>)>> _projects() async {
   return [for (final n in empty.reversed) (n, <ProjectSummary>[]), for (final e in full) (e.key, e.value)];
 }
 
-Future<String?> _askName(BuildContext context, {String? current}) {
+Future<String?> askName(BuildContext context, {String? current, String? title}) {
   final c = TextEditingController(text: current);
   return showDialog<String>(
     context: context,
     builder: (d) => AlertDialog(
-      title: Text(current == null ? _t('New project', 'مشروع جديد') : _t('Rename project', 'غيّر اسم المشروع')),
+      title: Text(title ?? (current == null ? _t('New project', 'مشروع جديد') : _t('Rename project', 'غيّر اسم المشروع'))),
       content: TextField(
         controller: c, autofocus: true, maxLength: 80, textCapitalization: TextCapitalization.sentences,
         decoration: InputDecoration(hintText: _t('e.g. K5 FTA suction pipe', 'مثلاً أنبوب شفط K5 FTA')),
@@ -95,7 +95,7 @@ class _ProjectsPageState extends State<ProjectsPage> {
   }
 
   Future<void> _new() async {
-    final name = await _askName(context);
+    final name = await askName(context);
     if (name == null || !mounted) return;
     if (!_all.any((p) => p.$1 == name)) await _remember(name);
     await _load();
@@ -219,7 +219,7 @@ class _ProjectPageState extends State<ProjectPage> {
   }
 
   Future<void> _rename() async {
-    final n = await _askName(context, current: name);
+    final n = await askName(context, current: name);
     if (n == null || n == name) return;
     try {
       for (final i in ideas) {
@@ -371,7 +371,7 @@ Future<void> moveIdeaSheet(BuildContext context, ProjectSummary idea) async {
     ),
   );
   if (pick == null || !context.mounted) return;
-  final String? to = switch (pick) { '\u0000out' => null, '\u0000new' => await _askName(context), _ => pick };
+  final String? to = switch (pick) { '\u0000out' => null, '\u0000new' => await askName(context), _ => pick };
   if (pick == '\u0000new' && to == null) return;
   try {
     await _s.moveTo(idea.id, to);

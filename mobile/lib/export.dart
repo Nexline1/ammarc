@@ -4,14 +4,61 @@ import 'dart:convert';
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
+import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'package:flutter/material.dart';
 import 'package:image/image.dart' as img;
+import 'package:share_plus/share_plus.dart';
 
 import 'api.dart';
+import 'clip.dart';
 import 'models.dart';
 import 'raster.dart' show loadImage, png;
 
 enum Format { png, jpg, pdf, slides }
+
+/// A computer has a mouse to hover with and a Downloads folder; a phone or tablet has a share sheet.
+bool get hasMouse => switch (defaultTargetPlatform) { TargetPlatform.windows || TargetPlatform.macOS || TargetPlatform.linux => true, _ => false };
+
+/// Hand him the file. True when it went to Downloads (the share sheet says so itself).
+Future<bool> give((Uint8List, String, String) file) async {
+  final (bytes, name, mime) = file;
+  if (hasMouse && download(bytes, name, mime)) return true;
+  await SharePlus.instance.share(ShareParams(files: [XFile.fromData(bytes, mimeType: mime, name: name)], fileNameOverrides: [name]));
+  return false;
+}
+
+/// An answer in words on A4 pages, drawn by Flutter so Arabic shapes right.
+Future<Uint8List> textPdf(String text, {required bool rtl}) async {
+  const w = 1240.0, h = 1754.0, pad = 130.0, room = h - pad * 2;
+  final tp = TextPainter(
+    text: TextSpan(text: text, style: TextStyle(fontFamily: 'Inter', fontFamilyFallback: const ['IBM Plex Sans Arabic', 'Noto Sans Arabic'], fontSize: 27, height: 1.55, color: Color(0xFF23211D))),
+    textDirection: rtl ? TextDirection.rtl : TextDirection.ltr,
+    textAlign: TextAlign.start,
+  )..layout(minWidth: w - pad * 2, maxWidth: w - pad * 2);
+  final pages = <({Uint8List jpeg, int w, int h, double pw, double ph})>[];
+  for (final (top, bottom) in pageCuts([for (final l in tp.computeLineMetrics()) l.height], room)) {
+    final r = ui.PictureRecorder();
+    final c = Canvas(r)..drawColor(Colors.white, BlendMode.src);
+    c.clipRect(Rect.fromLTWH(0, pad, w, bottom - top));
+    tp.paint(c, Offset(pad, pad - top));
+    pages.add((jpeg: await jpg(await r.endRecording().toImage(w.toInt(), h.toInt())), w: w.toInt(), h: h.toInt(), pw: 595, ph: 842));
+  }
+  return pdfOf(pages);
+}
+
+/// Where each page starts and ends, never through the middle of a line.
+List<(double, double)> pageCuts(List<double> lines, double room) {
+  final out = <(double, double)>[];
+  var top = 0.0, y = 0.0;
+  for (final l in lines) {
+    if (y + l - top > room && y > top) {
+      out.add((top, y));
+      top = y;
+    }
+    y += l;
+  }
+  return [...out, (top, y)];
+}
 
 /// The picture on white (JPEG and PDF have no transparency).
 Future<ui.Image> _onWhite(ui.Image im) async {
@@ -128,10 +175,14 @@ Future<Uint8List> slidesOf(Project p, {required bool rtl, Map<String, dynamic>? 
   return pdfOf([for (final s in shots) (jpeg: await jpg(s, quality: 88), w: s.width, h: s.height, pw: 960.0, ph: 540.0)]);
 }
 
+String fileName(Project p) {
+  final base = p.name.replaceAll(RegExp(r'[^\w؀-ۿ -]'), '').trim().replaceAll(' ', '-');
+  return base.isEmpty ? 'ammarc' : base;
+}
+
 /// Bytes, file name and type for one export.
 Future<(Uint8List, String, String)> exportAs(Format f, {required ui.Image picture, required Project project, required bool rtl, Map<String, dynamic>? pitch}) async {
-  final base = project.name.replaceAll(RegExp(r'[^\w؀-ۿ -]'), '').trim().replaceAll(' ', '-');
-  final name = base.isEmpty ? 'ammarc' : base;
+  final name = fileName(project);
   return switch (f) {
     Format.png => (await png(picture), '$name.png', 'image/png'),
     Format.jpg => (await jpg(picture), '$name.jpg', 'image/jpeg'),
