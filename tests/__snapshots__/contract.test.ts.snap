@@ -1,7 +1,9 @@
 // Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
 
 exports[`compilePrompt > produces the fixed CHANGE / ITEMS / KEEP EXACTLY / STYLE structure 1`] = `
-"CHANGE: Replace the placeholder with a real steel inspection door.
+"TASK: Make one local edit to image 1. Change only what CHANGE says; nothing else in the picture changes.
+
+CHANGE: Replace the placeholder with a real steel inspection door.
 
 ITEMS:
 - E1: hinged steel inspection door; material: steel; size: 90 × 60 cm (for proportion only); orientation: hinge on the left; position: as placed; it replaces the flat line-drawing placeholder of a inspection door at that exact spot; keep its placement, scale and angle
@@ -12,8 +14,8 @@ KEEP EXACTLY (do not move, remove, restyle or recolour):
 - everything outside the edited area: walls, floor, pipes, ducts, grating, handrails, doors, plates, labels and their positions
 - camera angle, framing, perspective, lighting, colours, contrast and saturation
 
-REAL PLANT ENGINEERING: every new or changed part is physically supported and fixed at every end to visible structure (welded, bolted with visible bolts and nuts, pinned or clamped), never floating or passing through other objects. Correct scale against nearby objects (a DN100 pipe is about 11 cm across, a handrail is 110 cm high, a bolt head about 2 cm). Materials as found in an aluminium smelter.
+REAL PLANT ENGINEERING: every new part is physically supported and fixed at every end to visible structure (welded, bolted, pinned or clamped), never floating or passing through other objects, unless ALREADY DECIDED says otherwise. Correct scale against nearby objects (a DN100 pipe is about 11 cm across, a handrail is 110 cm high, a bolt head about 2 cm).
 
-STYLE: Photorealistic, matching the existing photo exactly: same camera angle, lens, lighting, white balance, grain and level of detail.
-Do not add text, labels, dimension lines, arrows, watermarks or red marks. Do not add anything that was not asked for."
+STYLE: Real, unretouched photograph. Same camera angle, lens, light, white balance, grain and level of detail as image 1. True wear and texture on metal and concrete.
+Do not add text, labels, dimension lines, arrows, watermarks, logos, people or red marks. Do not add anything that was not asked for."
 `;

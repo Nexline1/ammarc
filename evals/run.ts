@@ -4,15 +4,17 @@
 import '../server/env.ts';
 import fs from 'node:fs';
 import path from 'node:path';
-import { Plan, type Mark, type Scene, type SceneElement, type TurnRequest } from '../shared/types.ts';
+import { type DrawPlan, Plan, TurnRequest, type Mark, type Scene, type SceneElement } from '../shared/types.ts';
 import { compilePrompt } from '../server/compile.ts';
 import { mockPlan } from '../server/mock.ts';
+import { settle } from '../server/prompts.ts';
 
 type Case = {
   id: string; note: string; sentence: string; blank?: boolean; photo?: boolean; ref?: boolean;
   history?: { role: 'user' | 'agent'; text: string }[];
-  scene: { marks?: Omit<Mark, 'uid'>[]; elements?: Partial<SceneElement>[] };
-  expect: { action?: string[]; region?: string[]; style?: string; includes?: string[]; orientation?: string; hingeAssumption?: boolean; arabicReply?: boolean; arabicChips?: boolean; notAction?: string[]; useRef?: boolean; expand?: boolean; preserve?: boolean; rule?: boolean; live?: boolean };
+  trail?: { asked: string; did: string; missed: string }[]; design?: string[]; kind?: 'photo' | 'sketch' | 'workshop' | 'made';
+  scene: { drawing?: boolean; marks?: Omit<Mark, 'uid'>[]; elements?: Partial<SceneElement>[] };
+  expect: { job?: string; confirm?: boolean; keeps?: string[]; action?: string[]; region?: string[]; style?: string; includes?: string[]; orientation?: string; hingeAssumption?: boolean; arabicReply?: boolean; arabicChips?: boolean; notAction?: string[]; useRef?: boolean; expand?: boolean; preserve?: boolean; rule?: boolean; live?: boolean };
 };
 
 const live = process.argv.includes('--live');
@@ -24,6 +26,7 @@ const W = 1536, H = 1152;
 
 function scene(c: Case): Scene {
   return {
+    drawing: c.scene.drawing,
     marks: (c.scene.marks ?? []).map((m, i) => ({ ...m, uid: `m${i}` })),
     elements: (c.scene.elements ?? []).map((e, i) => ({
       uid: `e${i}`, kind: 'catalog', ref: '', name: '', prompt: '', x: 0, y: 0, w: 100, h: 100, rotation: 0, flipX: false, hinge: null, sizeCm: null, url: `/elements/${e.ref}.svg`, ...e,
@@ -42,9 +45,13 @@ function image(c: Case): string | null {
 // 1x1 grey PNG stands in for a photo when none is provided (live planner still gets a "photo").
 const PLACEHOLDER = `data:image/png;base64,${fs.readFileSync(path.join(import.meta.dirname, 'images', 'placeholder.png')).toString('base64')}`; // a real 640×480 test picture (the API rejects a 1-pixel one)
 
-function grade(c: Case, plan: Plan): string[] {
+function grade(c: Case, plan: DrawPlan): string[] {
   const e = c.expect, fails: string[] = [];
   const text = `${plan.change} ${plan.items.map((i) => `${i.what} ${i.size_cm} ${i.orientation}`).join(' ')}`.toLowerCase();
+  if (e.job && plan.job !== e.job) fails.push(`job ${plan.job} ≠ ${e.job}`);
+  if (e.confirm !== undefined && plan.confirm !== e.confirm) fails.push(`confirm ${plan.confirm}`);
+  for (const s of e.keeps ?? []) if (!plan.design.some((d) => d.toLowerCase().includes(s))) fails.push(`design lost "${s}"`);
+  if (/\b[EM]\d+\b/.test(plan.reply + plan.assumptions.map((a) => a.text + a.alt).join(' '))) fails.push('a tag he never sees (E1/M1) is in a button or reply');
   if (e.action && !e.action.includes(plan.action)) fails.push(`action ${plan.action} ∉ ${e.action}`);
   if (e.region && !e.region.includes(plan.region)) fails.push(`region ${plan.region} ∉ ${e.region}`);
   if (e.style && plan.style !== e.style) fails.push(`style ${plan.style} ≠ ${e.style}`);
@@ -69,14 +76,14 @@ for (const c of cases) {
   if (only && !c.id.startsWith(only)) continue;
   if (!live && c.expect.live) { console.log(`- ${c.id.padEnd(20)} skipped (live only)`); continue; }
   if (live && spent + PER_PLAN_USD > cap) { console.log(`! stopping: spend cap $${cap} reached`); break; }
-  const req: TurnRequest = {
+  const req = TurnRequest.parse({
     sentence: c.sentence, instructions: '', refs: c.ref ? [PLACEHOLDER] : [], lang: /[؀-ۿ]/.test(c.sentence) ? 'ar' : 'en', w: W, h: H,
     base: c.blank ? null : image(c) ?? PLACEHOLDER, overlay: c.blank ? null : image(c) ?? PLACEHOLDER,
-    scene: scene(c), history: c.history ?? [],
-  };
+    scene: scene(c), history: c.history ?? [], trail: c.trail ?? [], design: c.design ?? [], kind: c.kind ?? 'photo',
+  });
   const raw = planner ? await planner(req, memory!) : mockPlan(req);
   if (planner) spent += PER_PLAN_USD;
-  const plan = Plan.parse(raw);
+  const plan = settle(req, Plan.parse(raw));
   compilePrompt(plan, req.scene); // must not throw
   const fails = grade(c, plan);
   run++;

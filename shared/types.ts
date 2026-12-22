@@ -72,16 +72,25 @@ export const Plan = z.object({
     .describe('0 normally. For a see-through / transparent / glass-like object he wants to see behind: 0.35–0.6 (how much of what is behind shows). Describe the object as solid in change; the app blends it over the photo.'),
   see_through_existing: z.boolean().default(false)
     .describe('true when the see-through object is ALREADY in the photo: then change removes it and shows what is behind it (the hole, the pipe), and the app keeps part of the object on top.'),
-  use_ref: z.boolean().default(false),
-  aspect: z.enum(['keep', 'portrait', 'landscape', 'square']).default('keep').describe('change the picture shape: portrait for a phone wallpaper, story or poster; landscape for a banner or desktop; square. keep otherwise')
+  aspect: z.enum(['keep', 'portrait', 'landscape', 'square']).default('keep').describe('change the picture shape: portrait for a phone wallpaper, story or poster; landscape for a banner or desktop; square. keep otherwise'),
+  use_ref: z.boolean().default(false)
     .describe('true only when his words point at the reference photo he sent earlier ("this", "same as this", "like this", "مثل هذا"): the image model then gets that photo as the object to copy. false otherwise.'),
   confirm: z.boolean().default(false)
-    .describe('true when getting it wrong would waste a render: a size or gap, see-through, a target that is not obvious, or a big change to the whole picture. The app then shows your reply with Go / Change before drawing.'),
+    .describe('true when getting it wrong would waste a render: a size or gap, see-through, a target that is not obvious. The app then shows your reply with Go / Change before drawing.'),
   remove_boxes: z.array(z.object({ x0: z.number(), y0: z.number(), x1: z.number(), y1: z.number() }))
     .default([]) // the 1.5.0 Android app sends plans without it
-    .describe('for each existing object the change is about (pointed at, circled, erased, or named): a box around the WHOLE object in % of the image (0–100), including the parts his marks missed (and its shadow when removing); [] for whole-image changes or a new object in empty space'),
+    .describe('for each existing object the change is about (pointed at, circled, erased, or named): a box around the WHOLE object in % of the image (0–100), including the parts his marks missed (and its shadow when removing); for a new object he did not mark: where it goes; [] for whole-image changes'),
+  design_add: z.array(z.string().max(300)).default([]).describe('1–4 short facts that are true from now on and must stay true, including what is gone; [] for a reply'),
+  design_drop: z.array(z.number().int()).default([]).describe('numbers of the DESIGN SO FAR lines this change makes untrue'),
 });
 export type Plan = z.infer<typeof Plan>;
+
+/** What kind of work a turn is. Code picks it (server/prompts.ts); each has its own instructions for both models. */
+export const Job = z.enum(['edit', 'remove', 'look', 'like_this', 'place', 'workshop', 'drawing', 'sketch_on_photo', 'new']);
+export type Job = z.infer<typeof Job>;
+/** A plan with what code adds: its job, and the design as it stands once this is drawn. */
+export const DrawPlan = Plan.extend({ job: Job.default('edit'), design: z.array(z.string()).max(60).default([]) });
+export type DrawPlan = z.infer<typeof DrawPlan>;
 
 export const Check = z.object({
   ok: z.boolean(),
@@ -108,11 +117,17 @@ export const TurnRequest = z.object({
   history: z.array(ChatLine).max(12),
   instructions: z.string().max(4000).default(''), // the project's standing instructions, when the idea sits in one
   refs: z.array(DataUrl).max(2).default([]), // a photo he sent just before ("same as this"): the object to copy
+  // The memory of the idea: one step per picture from the first to the current one, and what he accepted on the way.
+  kind: z.enum(['photo', 'blank', 'sketch', 'workshop', 'made']).default('photo'), // what the current picture is
+  trail: z.array(z.object({ asked: z.string().max(300), did: z.string().max(600), missed: z.string().max(400) })).max(20).default([]),
+  design: z.array(z.string().max(300)).max(60).default([]),
+  first: DataUrl.nullable().default(null), // how it started
+  previous: DataUrl.nullable().default(null), // before the last change
 });
 export type TurnRequest = z.infer<typeof TurnRequest>;
 
 export const RenderRequest = z.object({
-  plan: Plan,
+  plan: DrawPlan,
   scene: Scene,
   image: DataUrl, // flattened composite at API size
   mask: DataUrl.nullable(), // transparent = editable
@@ -171,7 +186,7 @@ export const Located = z.object({
     .describe("the object's own outline as [x, y] points in % of the image, in order round its edge, 12–60 points: tight on its visible edge, following its shape (a pipe is a thin band along the pipe, an elbow follows the bend). Nothing behind or beside it inside."),
 });
 export type Located = z.infer<typeof Located>;
-export const CheckRequest = z.object({ sentence: z.string().max(2000), plan: Plan, before: DataUrl, after: DataUrl, lang: Lang });
+export const CheckRequest = z.object({ sentence: z.string().max(2000), plan: DrawPlan, before: DataUrl, after: DataUrl, lang: Lang });
 export const PitchRequest = z.object({ lang: Lang, history: z.array(ChatLine).max(20), before: DataUrl.nullable(), after: DataUrl.nullable() });
 export const Email = z.object({ subject: z.string(), body: z.string() });
 export type Email = z.infer<typeof Email>;
@@ -220,7 +235,9 @@ export const Memory = z.object({
 export type Memory = z.infer<typeof Memory>;
 
 // ---------- Projects ----------
-export const Version = z.object({ id: z.string(), file: z.string(), note: z.string(), parent: z.string().nullable(), at: z.number() });
+export const Version = z.object({ id: z.string(), file: z.string(), note: z.string(), parent: z.string().nullable(), at: z.number(),
+  did: z.string().optional(), missed: z.string().optional(), look: z.string().optional(), design: z.array(z.string()).optional(), // the memory of the idea, kept with each picture
+});
 export type Version = z.infer<typeof Version>;
 export const Message = z.object({
   id: z.string(),

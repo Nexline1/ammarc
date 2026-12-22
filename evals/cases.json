@@ -620,20 +620,25 @@
         "make_part"
       ],
       "live": true,
-      "useRef": true
+      "useRef": true,
+      "job": "like_this"
     },
     "ref": true
   },
   {
     "id": "ammar-wallpaper",
-    "note": "Chat 4: the picture cannot change shape; say so instead of promising 9:16.",
+    "note": "Chat 4: the app now widens the picture; it must do it, and say the scene is continued.",
     "sentence": "سوها خلفيه للتلفون",
     "photo": true,
     "live": true,
     "scene": {},
     "expect": {
+      "job": "look",
       "action": [
-        "reply"
+        "edit"
+      ],
+      "region": [
+        "whole"
       ],
       "arabicReply": true,
       "live": true
@@ -650,7 +655,10 @@
       "includes": [
         "background"
       ],
-      "live": true
+      "live": true,
+      "job": "look",
+      "confirm": false,
+      "style": "3d_render"
     }
   },
   {
@@ -714,6 +722,249 @@
     "scene": {},
     "expect": {
       "useRef": false,
+      "live": true
+    }
+  },
+  {
+    "id": "ammar-bolts-stay-off",
+    "note": "Chat 6: \"clean 3D render\" put the removed bolts back. The accepted design must be repeated in the brief.",
+    "sentence": "Make this a clean 3D render of the same design.",
+    "photo": true,
+    "live": true,
+    "scene": {},
+    "kind": "made",
+    "trail": [
+      {
+        "asked": "",
+        "did": "",
+        "missed": ""
+      },
+      {
+        "asked": "Put u pipe same the red line",
+        "did": "Add one U-shaped pipe from the left flange to the right flange, bolted to both.",
+        "missed": ""
+      },
+      {
+        "asked": "Remove the bolts",
+        "did": "Remove every bolt from the two flanges of the U-pipe.",
+        "missed": ""
+      }
+    ],
+    "design": [
+      "one grey U-pipe joins the left and right flanges on the green tank",
+      "no bolts or nuts on the two U-pipe flanges"
+    ],
+    "expect": {
+      "job": "look",
+      "style": "3d_render",
+      "confirm": false,
+      "includes": [
+        "no bolts",
+        "u-pipe"
+      ],
+      "keeps": [
+        "no bolts",
+        "u-pipe"
+      ],
+      "live": true
+    }
+  },
+  {
+    "id": "ammar-remove-bolts",
+    "note": "Chat 6: \"remove the bolts\" moved the pipe and left the bolts.",
+    "sentence": "Remove the bolts",
+    "photo": true,
+    "live": true,
+    "scene": {},
+    "kind": "made",
+    "trail": [
+      {
+        "asked": "",
+        "did": "",
+        "missed": ""
+      },
+      {
+        "asked": "Put u pipe same the red line",
+        "did": "Add one U-shaped pipe from the left flange to the right flange, bolted to both.",
+        "missed": ""
+      }
+    ],
+    "design": [
+      "one grey U-pipe joins the left and right flanges on the green tank"
+    ],
+    "expect": {
+      "job": "remove",
+      "action": [
+        "edit"
+      ],
+      "includes": [
+        "bolt",
+        "flange"
+      ],
+      "keeps": [
+        "no bolt"
+      ],
+      "confirm": false,
+      "live": true
+    }
+  },
+  {
+    "id": "ammar-frustrated",
+    "note": "Chat 6: a complaint is the last request again, stronger, not a question.",
+    "sentence": "وش فيك اليوم تعبان ما تفهم ويش اقول لك",
+    "photo": true,
+    "live": true,
+    "scene": {},
+    "kind": "made",
+    "trail": [
+      {
+        "asked": "",
+        "did": "",
+        "missed": ""
+      },
+      {
+        "asked": "Put u pipe same the red line",
+        "did": "Add one U-shaped pipe from the left flange to the right flange, bolted to both.",
+        "missed": ""
+      },
+      {
+        "asked": "Remove the bolts",
+        "did": "Remove every bolt from the two flanges of the U-pipe.",
+        "missed": "I couldn't remove the bolts on the left flange."
+      }
+    ],
+    "design": [
+      "one grey U-pipe joins the left and right flanges on the green tank"
+    ],
+    "history": [
+      {
+        "role": "user",
+        "text": "Remove the bolts"
+      },
+      {
+        "role": "agent",
+        "text": "Removing the bolts from both flanges."
+      }
+    ],
+    "expect": {
+      "job": "remove",
+      "action": [
+        "edit"
+      ],
+      "includes": [
+        "bolt"
+      ],
+      "arabicReply": true,
+      "confirm": false,
+      "live": true
+    }
+  },
+  {
+    "id": "ammar-little-down",
+    "note": "Chat 6: \"little down\" was done by shortening the legs. It means move.",
+    "sentence": "Make it little down",
+    "photo": true,
+    "live": true,
+    "scene": {},
+    "kind": "made",
+    "trail": [
+      {
+        "asked": "",
+        "did": "",
+        "missed": ""
+      },
+      {
+        "asked": "Put u pipe same the red line",
+        "did": "Add one U-shaped pipe from the left flange to the right flange, bolted to both.",
+        "missed": ""
+      }
+    ],
+    "design": [
+      "one grey U-pipe joins the left and right flanges on the green tank"
+    ],
+    "expect": {
+      "job": "edit",
+      "action": [
+        "edit"
+      ],
+      "includes": [
+        "same shape"
+      ],
+      "keeps": [
+        "u-pipe"
+      ],
+      "live": true
+    }
+  },
+  {
+    "id": "ammar-ok",
+    "note": "Chat 4: \"ok\" does what was last offered.",
+    "sentence": "اوكي",
+    "photo": true,
+    "live": true,
+    "scene": {},
+    "history": [
+      {
+        "role": "user",
+        "text": "سوها خلفيه للتلفون"
+      },
+      {
+        "role": "agent",
+        "text": "أطوّلها للتلفون وأكمّل المكان فوق وتحت؟"
+      }
+    ],
+    "expect": {
+      "job": "look",
+      "action": [
+        "edit",
+        "generate"
+      ],
+      "confirm": false,
+      "arabicReply": true,
+      "live": true
+    }
+  },
+  {
+    "id": "ammar-luxury",
+    "note": "Chat 4: \"still more luxurious\" offered marks he never drew.",
+    "sentence": "بعد افخم",
+    "photo": true,
+    "live": true,
+    "scene": {},
+    "history": [
+      {
+        "role": "user",
+        "text": "ضع صورة الكمارو في معرض كار شو"
+      },
+      {
+        "role": "agent",
+        "text": "أحطها في معرض سيارات."
+      }
+    ],
+    "trail": [
+      {
+        "asked": "",
+        "did": "",
+        "missed": ""
+      },
+      {
+        "asked": "ضع صورة الكمارو في معرض كار شو",
+        "did": "Place the car in an outdoor car show.",
+        "missed": ""
+      }
+    ],
+    "kind": "made",
+    "design": [
+      "the Camaro stands in an outdoor car show"
+    ],
+    "expect": {
+      "job": "edit",
+      "action": [
+        "edit",
+        "generate"
+      ],
+      "arabicReply": true,
+      "arabicChips": true,
       "live": true
     }
   }
