@@ -35,6 +35,7 @@ app.disable('x-powered-by');
 app.use((_req, res, next) => {
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('Referrer-Policy', 'same-origin');
+  res.setHeader('X-Frame-Options', 'SAMEORIGIN'); // no other site can show the app inside its own page
   next();
 });
 
@@ -45,19 +46,23 @@ const cookieToken = (req: Request) => /(?:^|;\s*)arm=([a-f0-9]{64})/.exec(req.he
 const same = (a: string, b: string) => a.length === b.length && timingSafeEqual(Buffer.from(a), Buffer.from(b));
 const authed = (req: Request) => !PASSWORD || same(cookieToken(req), TOKEN);
 
-// ponytail: one global lockout (single-user app); per-IP buckets if it ever gets more users.
-const failures: number[] = [];
+// Wrong passwords are counted per address, so a stranger guessing can't lock him out; the higher total stops a
+// crowd of addresses. Cloudflare (in front of Render) sets cf-connecting-ip itself.
+const failures: { at: number; ip: string }[] = [];
+/** His devices' clocks can be wrong: a time in the future would make every later save look old and be dropped. */
+const notAhead = (at: number) => Math.min(at, Date.now());
 app.post('/api/login', express.json(), async (req, res) => {
   const now = Date.now();
-  while (failures.length && now - failures[0] > 15 * 60_000) failures.shift();
-  if (failures.length >= 8) return res.status(429).json({ error: 'Too many wrong passwords — try again in 15 minutes.' });
+  const ip = String(req.headers['cf-connecting-ip'] || req.socket.remoteAddress || '');
+  while (failures.length && now - failures[0].at > 15 * 60_000) failures.shift();
+  if (failures.length >= 100 || failures.filter((f) => f.ip === ip).length >= 8) return res.status(429).json({ error: 'Too many wrong passwords — try again in 15 minutes.' });
   const pw = String(req.body?.password || '');
   if (!PASSWORD || same(createHmac('sha256', SECRET).update(pw).digest('hex'), createHmac('sha256', SECRET).update(PASSWORD).digest('hex'))) {
     const secure = req.secure || req.headers['x-forwarded-proto'] === 'https' ? '; Secure' : '';
     res.setHeader('Set-Cookie', `arm=${TOKEN}; HttpOnly; SameSite=Lax; Path=/; Max-Age=2592000${secure}`);
     return res.json({ ok: true });
   }
-  failures.push(now);
+  failures.push({ at: now, ip });
   await new Promise((r) => setTimeout(r, 600));
   res.status(401).json({ error: 'Wrong password' });
 });
@@ -96,10 +101,10 @@ app.get('/api/workshop/:slot', (req, res) => {
   return s ? res.json(store.getWorkshop(s)) : res.status(404).json({ error: 'No such table' });
 });
 app.put('/api/workshop/:slot', json, async (req, res) => {
-  const s = slot(req.params.slot), at = Number(req.body?.at);
+  const s = slot(req.params.slot), at = notAhead(Number(req.body?.at));
   if (!s || !Number.isFinite(at)) return res.status(400).json({ error: 'Bad table' });
-  if ((store.getWorkshop(s)?.at ?? 0) > at) return res.json({ ok: true, kept: 'newer' }); // an older device never overwrites newer work
-  await store.putWorkshop(s, req.body);
+  if (notAhead(store.getWorkshop(s)?.at ?? 0) > at) return res.json({ ok: true, kept: 'newer' }); // an older device never overwrites newer work
+  await store.putWorkshop(s, { ...req.body, at });
   res.json({ ok: true });
 });
 
@@ -138,8 +143,9 @@ app.put('/api/projects/:id', json, async (req, res) => {
   const p = body(Project, req);
   if (p.id !== req.params.id) return res.status(400).json({ error: 'id mismatch' });
   // A late, older save must never overwrite a newer one (it would drop the newest pictures from the chat).
+  p.updatedAt = notAhead(p.updatedAt);
   const had = store.getProject(p.id);
-  if (had && had.updatedAt > p.updatedAt) return res.json({ ok: true, stale: true });
+  if (had && notAhead(had.updatedAt) > p.updatedAt) return res.json({ ok: true, stale: true });
   await store.putProject(p);
   res.json({ ok: true });
 });
@@ -219,7 +225,7 @@ const JOB_RUNNERS = {
 app.post('/api/jobs/:kind', rate, json, (req, res) => {
   const kind = req.params.kind as keyof typeof JOB_RUNNERS;
   const id = String(req.body?.id ?? '');
-  if (!(kind in JOB_RUNNERS) || !store.safeId(id)) return res.status(400).json({ error: 'Invalid request' });
+  if (!Object.hasOwn(JOB_RUNNERS, kind) || !store.safeId(id)) return res.status(400).json({ error: 'Invalid request' });
   if (jobs.has(id)) return res.json({ id }); // a retried start (the first one did arrive): same job, not a second bill
   for (const [k, j] of jobs) if (Date.now() - j.at > 30 * 60_000) jobs.delete(k);
   const job: Job = { state: 'running', n: 0, at: Date.now() };
@@ -357,6 +363,7 @@ ${rows.map(([name, err]) => `<p style="padding:12px 14px;border-radius:12px;back
 app.post('/api/transcribe', rate, express.raw({ type: 'audio/*', limit: '15mb' }), async (req, res) => {
   const lang = String(req.query.lang || 'en');
   if (!Buffer.isBuffer(req.body) || !req.body.length) return res.status(400).json({ error: 'No audio' });
+  spend('claude');
   const audio = req.body, mime = req.headers['content-type'] || 'audio/webm';
   res.json({ text: images ? await ops.timed('transcribe', () => images.transcribe(audio, mime)) : mock.mockTranscribe(lang) });
 });
@@ -390,16 +397,30 @@ self.addEventListener('activate', (e) => e.waitUntil((async () => {
 }
 
 app.use((err: Error, req: Request, res: Response, _next: NextFunction) => {
-  const status = err instanceof z.ZodError ? 400 : err instanceof CapReached ? 429 : 500;
+  // A request that is broken or too big is the sender's mistake (Express says so in err.status): not a failure of
+  // ours, so it must not raise the alarm. Our own failures are logged in full and answered without details.
+  const theirs = (err as { status?: number }).status ?? 500;
+  const status = err instanceof z.ZodError ? 400 : err instanceof CapReached ? 429 : theirs >= 400 && theirs < 500 ? theirs : 500;
   if (status === 500) ops.fail(`${req.method} ${req.path}`, err);
-  if (!res.headersSent) res.status(status).json({ error: status === 400 ? 'Invalid request' : err.message });
+  if (!res.headersSent) res.status(status).json({ error: status === 429 ? err.message : status === 500 ? 'Something went wrong on the server.' : 'Invalid request' });
 });
 
 // A stray failed promise (a backup, a log write) must never take the server down mid-job: log it and carry on.
 process.on('unhandledRejection', (e) => ops.fail('unhandled', e));
 
 if (store.backedUp) {
-  await store.restore().then((n) => console.log(`Backup: restored ${n} project files from Supabase`), (e: Error) => ops.fail('backup restore', e));
+  // Without his saved work the app must not open: it would start empty and save that over the good copy. Stopping
+  // lets Render start it again; an older version keeps answering meanwhile.
+  for (let i = 1; ; i++) {
+    try {
+      console.log(`Backup: restored ${await store.restore()} project files from Supabase`);
+      break;
+    } catch (e) {
+      ops.fail('backup restore', e);
+      if (i === 5) process.exit(1);
+      await new Promise((ok) => setTimeout(ok, 5000 * i));
+    }
+  }
   setInterval(store.ping, 24 * 3600 * 1000).unref();
 }
 else if (process.env.RENDER) console.error('No SUPABASE_URL / SUPABASE_SERVICE_KEY: pictures and projects are lost on every restart.');

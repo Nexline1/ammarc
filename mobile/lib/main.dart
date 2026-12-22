@@ -69,13 +69,19 @@ class _Splash extends StatelessWidget {
   // and place as the web page's loading screen (web_brand/splash.html), so the hand-over is invisible.
   Widget build(BuildContext context) => Scaffold(
         backgroundColor: warmPaper,
-        body: Center(
-          child: Row(mainAxisSize: MainAxisSize.min, textDirection: TextDirection.ltr /* same as the loading page in Arabic too */, children: [
+        body: Stack(children: [
+          ListenableBuilder(
+            listenable: AppState.i,
+            builder: (c, _) => !AppState.i.stuck
+                ? SizedBox.shrink()
+                : Align(alignment: Alignment(0, 0.35), child: Text(AppState.i.t('offlineTrying'), textAlign: TextAlign.center, style: ui(15, color: graphiteSoft))),
+          ),
+          Center(child: Row(mainAxisSize: MainAxisSize.min, textDirection: TextDirection.ltr /* same as the loading page in Arabic too */, children: [
             SnapMark(size: 108, tile: true), // the tile is paper on paper: only its clear space shows
             SizedBox(width: 2),
             Text('Ammarc', style: display(46)),
-          ]),
-        ),
+          ])),
+        ]),
       );
 }
 

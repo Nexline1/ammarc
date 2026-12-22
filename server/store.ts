@@ -29,9 +29,23 @@ const sb = (p: string, init: RequestInit = {}) =>
 export let backupOk = backedUp;
 const MIME: Record<string, string> = { png: 'image/png', jpg: 'image/jpeg', webp: 'image/webp', svg: 'image/svg+xml', json: 'application/json' };
 
-async function backup(rel: string, buf: Buffer) {
-  if (!backedUp) return;
-  for (let i = 0; ; i++) {
+// Copies of one file go up one after another, and only the newest counts: two at once could land the wrong way
+// round (a retry of the older one last), and the next restart would bring the old version back.
+const newest = new Map<string, number>();
+const lanes = new Map<string, Promise<void>>();
+function inLane(rel: string, job: (current: () => boolean) => Promise<void>) {
+  const n = (newest.get(rel) ?? 0) + 1;
+  newest.set(rel, n);
+  const run = (lanes.get(rel) ?? Promise.resolve()).then(() => job(() => newest.get(rel) === n));
+  const tail = run.catch(() => {}).then(() => { if (lanes.get(rel) === tail) (lanes.delete(rel), newest.delete(rel)); });
+  lanes.set(rel, tail);
+  return run;
+}
+const backup = async (rel: string, buf: Buffer) => { if (backedUp) await inLane(rel, (current) => send(rel, buf, current)); };
+const dropBackup = async (rel: string) => { if (backedUp) await inLane(rel, async () => { await sb(`object/${BUCKET}/${rel}`, { method: 'DELETE' }).catch(() => null); }); };
+
+async function send(rel: string, buf: Buffer, current: () => boolean) {
+  for (let i = 0; current(); i++) {
     const r = await sb(`object/${BUCKET}/${rel}`, {
       method: 'POST', body: new Uint8Array(buf),
       headers: { 'x-upsert': 'true', 'Content-Type': MIME[rel.split('.').pop()!] ?? 'application/octet-stream' },
@@ -55,15 +69,27 @@ async function fetchBackup(rel: string): Promise<Buffer | null> {
 export async function restore() {
   if (!backedUp) return 0;
   let n = 0;
+  const failed: string[] = [];
   for (const prefix of ['', 'projects']) { // Supabase lists one folder at a time, named without a slash
     const r = await sb(`object/list/${BUCKET}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ prefix, limit: 10000 }) });
     if (!r.ok) throw new Error(`Backup list failed: ${r.status} ${await r.text()}`);
     for (const o of (await r.json()) as { name: string }[]) {
       if (!o.name.endsWith('.json')) continue;
-      const rel = prefix ? `${prefix}/${o.name}` : o.name, buf = await fetchBackup(rel);
+      const rel = prefix ? `${prefix}/${o.name}` : o.name;
+      let buf = await fetchBackup(rel);
+      for (let i = 0; !buf && i < 3; i++) {
+        await new Promise((ok) => setTimeout(ok, 400 * 2 ** i));
+        buf = await fetchBackup(rel);
+      }
       if (buf) (fs.writeFileSync(path.join(DATA_DIR, rel), buf), n++);
+      else failed.push(rel);
     }
   }
+  if (failed.length) console.error(`Backup: could not fetch ${failed.join(', ')}`);
+  // His rules, parts and tables: carrying on without one would start it empty and save that over the good copy.
+  // (One idea missing is only missing until the next start; counters start again.)
+  const vital = failed.filter((f) => !f.includes('/') && f !== 'usage.json' && f !== 'events.json');
+  if (vital.length) throw new Error(`Backup: could not fetch ${vital.join(', ')}`);
   return n;
 }
 
@@ -114,7 +140,7 @@ export async function deleteProject(id: string) {
   const gone = [...own].filter((n) => !others.includes(n));
   for (const n of gone) fs.rmSync(path.join(FILES, n), { force: true });
   // Also from the backup, or the next restart would bring it back.
-  if (backedUp) await Promise.all([`projects/${id}.json`, ...gone.map((n) => `files/${n}`)].map((k) => sb(`object/${BUCKET}/${k}`, { method: 'DELETE' }).catch(() => null)));
+  await Promise.all([`projects/${id}.json`, ...gone.map((n) => `files/${n}`)].map(dropBackup));
 }
 export function putProject(p: Project) {
   if (!safeId(p.id)) throw new Error('bad id');

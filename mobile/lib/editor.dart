@@ -10,6 +10,7 @@ import 'mic.dart';
 import 'models.dart';
 import 'sheets.dart';
 import 'state.dart';
+import 'stroke.dart';
 import 'turn.dart';
 import 'workshop/workshop_view.dart';
 
@@ -28,7 +29,13 @@ class _EditorState extends State<Editor> {
   @override
   void initState() {
     super.initState();
-    if (_s.tool == Tool.select && _s.project!.scene.marks.isEmpty && _s.project!.scene.elements.isEmpty) _s.tool = Tool.brush; // he came here to mark
+    final sc = _s.project!.scene, blank = _s.project!.version?.note == 'blank';
+    if (blank) {
+      _s.tool = Tool.sketch; // an empty page: he came to draw
+    } else if (_s.tool == Tool.select && sc.marks.isEmpty && sc.elements.isEmpty) {
+      _s.tool = Tool.brush; // a picture: he came to mark
+    }
+    _s.ink = blank ? 0 : 4; // black on paper; orange shows on any photo
     lastVersion = _s.project?.current;
     _s.addListener(_newPicture);
     input.addListener(() => setState(() {}));
@@ -76,6 +83,12 @@ class _EditorState extends State<Editor> {
         final sel = _s.project?.scene.elements.where((e) => e.uid == _s.selected).firstOrNull;
         final hasBefore = _s.project?.version?.parent != null;
         final busy = _s.busy != null;
+        final screen = MediaQuery.sizeOf(context), side = screen.width > screen.height && screen.height < 520;
+        final sc = _s.project?.scene, blank = _s.project?.version?.note == 'blank';
+        final drew = sc != null && (sc.elements.isNotEmpty || sc.marks.any((m) => m.type == 'sketch'));
+        final clean = sc == null || (sc.elements.isEmpty && sc.marks.isEmpty);
+        // What to do with this tool, until he has done it once.
+        final tip = busy ? _s.busy! : _s.peek ? t('before') : _s.hint ?? (sel != null ? t(sel.quad != null ? 'fitHint' : 'hintSelected') : clean || _s.tool == Tool.select ? t(_hintKey(_s.tool)) : null);
         return Scaffold(
           backgroundColor: paperDeep,
           resizeToAvoidBottomInset: true,
@@ -88,19 +101,27 @@ class _EditorState extends State<Editor> {
               IconButton(tooltip: t('undo'), onPressed: _s.canUndo ? _s.undo : null, icon: Icon(Icons.undo_rounded)),
               IconButton(tooltip: t('redo'), onPressed: _s.canRedo ? _s.redo : null, icon: Icon(Icons.redo_rounded)),
               if (hasBefore) _HoldToCompare(label: t('holdBefore')),
+              // The one thing to do once he has drawn or placed something. (Closing keeps everything as it is.)
               Padding(
                 padding: EdgeInsetsDirectional.only(end: 10, start: 4),
-                child: FilledButton(
-                  onPressed: _done,
-                  style: FilledButton.styleFrom(backgroundColor: copper, foregroundColor: Colors.white, shape: StadiumBorder(), padding: EdgeInsets.symmetric(horizontal: 18), minimumSize: Size(0, 36)),
-                  child: Text(t('done')),
+                child: AnimatedSwitcher(
+                  duration: Duration(milliseconds: 200),
+                  child: !drew
+                      ? SizedBox.shrink()
+                      : FilledButton.icon(
+                          onPressed: busy ? null : _makeReal,
+                          style: FilledButton.styleFrom(backgroundColor: copper, foregroundColor: Colors.white, shape: StadiumBorder(), padding: EdgeInsetsDirectional.fromSTEB(12, 0, 16, 0), minimumSize: Size(0, 40)),
+                          icon: Icon(Icons.auto_awesome_rounded, size: 18),
+                          label: Text(t('makeReal'), style: ui(14, weight: 600, color: Colors.white)),
+                        ),
                 ),
               ),
             ],
           ),
           body: SafeArea(
             top: false,
-            child: Column(children: [
+            // A phone on its side: the tools go beside the page, so the page keeps the height.
+            child: Flex(direction: side ? Axis.horizontal : Axis.vertical, children: [
               Expanded(
                 child: Stack(children: [
                   Positioned.fill(child: BoardView()),
@@ -109,34 +130,33 @@ class _EditorState extends State<Editor> {
                     child: Center(
                       child: AnimatedSwitcher(
                         duration: Duration(milliseconds: 180),
-                        child: _Pill(
-                          key: ValueKey('${_s.busy}${_s.peek}${_s.hint}${_s.tool}${sel != null}'),
-                          busy: busy,
-                          text: busy ? _s.busy! : _s.peek ? t('before') : _s.hint ?? (sel != null ? t(sel.quad != null ? 'fitHint' : 'hintSelected') : t(_hintKey(_s.tool))),
-                        ),
+                        child: tip == null ? SizedBox.shrink() : IgnorePointer(key: ValueKey(tip), child: _Pill(busy: busy, text: tip)),
                       ),
                     ),
                   ),
                 ]),
               ),
               Container(
-                decoration: BoxDecoration(color: warmPaper, border: Border(top: BorderSide(color: line))),
+                width: side ? 340 : null,
+                height: side ? double.infinity : null,
+                decoration: BoxDecoration(color: warmPaper, border: side ? Border(left: BorderSide(color: line)) : Border(top: BorderSide(color: line))),
                 padding: EdgeInsets.fromLTRB(8, 6, 8, 0),
                 // Same column as the chat and the start screen: on a wide screen the tools and the box stay
                 // a comfortable width in the middle instead of stretching edge to edge.
-                child: Center(child: ConstrainedBox(constraints: BoxConstraints(maxWidth: 760), child: Column(mainAxisSize: MainAxisSize.min, children: [
+                child: Center(heightFactor: side ? null : 1, child: SingleChildScrollView(physics: ClampingScrollPhysics(), child: ConstrainedBox(constraints: BoxConstraints(maxWidth: 760), child: Column(mainAxisSize: MainAxisSize.min, children: [
                   AnimatedSize(
                     duration: Duration(milliseconds: 180),
                     curve: Curves.easeOutCubic,
                     child: sel != null
                         ? _ElementBar(e: sel)
                         : Column(mainAxisSize: MainAxisSize.min, children: [
+                            if (_s.tool == Tool.sketch) _Pencil(),
                             if (_s.tool == Tool.brush || _s.tool == Tool.eraser) _BrushSizes(),
-                            _Tools(onElements: () => showElements(context), onWorkshop: () => _openWorkshop(context)),
+                            _Tools(blank: blank, onAdd: () => _add(context)),
                           ]),
                   ),
-                  _Prompt(input: input, onSend: _send, busy: busy),
-                ]))),
+                  _Prompt(input: input, onSend: _send, busy: busy, hint: t(blank ? 'whatIsIt' : 'describe')),
+                ])))),
               ),
             ]),
           ),
@@ -145,13 +165,71 @@ class _EditorState extends State<Editor> {
     );
   }
 
+  void _makeReal() {
+    final said = input.text.trim(), ar = _s.lang == 'ar';
+    if (said.isNotEmpty) return _send(ar ? 'خلها حقيقية: $said' : 'Make it real: $said');
+    FocusScope.of(context).unfocus();
+    _s.update(() => _s.selected = null);
+    runTurn(ar ? 'حوّل رسمتي لشي حقيقي' : 'Turn my drawing into the real thing', shown: _s.t('makeReal'));
+  }
+
+  /// Everything used now and then, one tap away instead of always in the row.
+  Future<void> _add(BuildContext context) async {
+    final t = _s.t;
+    final pick = await showModalBottomSheet<String>(
+      context: context,
+      showDragHandle: true,
+      constraints: BoxConstraints(maxWidth: 560),
+      builder: (c) => SafeArea(
+        child: Padding(
+          padding: EdgeInsets.fromLTRB(16, 0, 16, 20),
+          child: Row(children: [
+            for (final (id, icon, label) in [
+              ('arrow', Icons.north_east_rounded, t('arrow')),
+              ('text', Icons.notes_rounded, t('text')),
+              ('elements', Icons.grid_view_rounded, t('elements')),
+              ('workshop', Icons.view_in_ar_rounded, t('workshop')),
+            ])
+              Expanded(
+                child: InkWell(
+                  borderRadius: BorderRadius.circular(16),
+                  onTap: () => Navigator.pop(c, id),
+                  child: Padding(
+                    padding: EdgeInsets.symmetric(vertical: 12),
+                    child: Column(children: [
+                      CircleAvatar(radius: 27, backgroundColor: bubble, child: Icon(icon, color: ink, size: 25)),
+                      SizedBox(height: 8),
+                      Text(label, maxLines: 1, style: ui(13.5, weight: 500, color: ink)),
+                    ]),
+                  ),
+                ),
+              ),
+          ]),
+        ),
+      ),
+    );
+    if (!context.mounted) return;
+    switch (pick) {
+      case 'arrow' || 'text':
+        _s.update(() {
+          _s.tool = Tool.values.byName(pick!);
+          _s.selected = null;
+        });
+      case 'elements':
+        showElements(context);
+      case 'workshop':
+        await _openWorkshop(context);
+    }
+  }
+
   Future<void> _openWorkshop(BuildContext context) async {
-    final r = await Navigator.of(context).push<WorkshopResult>(MaterialPageRoute(builder: (_) => WorkshopView(arabic: _s.lang == 'ar', forPhoto: true, recognise: _s.project?.current == null ? null : recogniseParts)));
+    final r = await Navigator.of(context).push<WorkshopResult>(MaterialPageRoute(builder: (_) => WorkshopView(arabic: _s.lang == 'ar', forPhoto: true, recognise: (_s.project?.version?.note ?? 'blank') == 'blank' ? null : recogniseParts)));
     if (r != null) await addWorkshop(r.png, r.prompt, r.sizeCm);
   }
 
   String _hintKey(Tool tool) => switch (tool) {
         Tool.select => 'hintSelect',
+        Tool.sketch => 'hintSketch',
         Tool.brush => 'hintBrush',
         Tool.pen => 'hintPen',
         Tool.point => 'hintPoint',
@@ -162,7 +240,7 @@ class _EditorState extends State<Editor> {
 }
 
 class _Pill extends StatelessWidget {
-  const _Pill({super.key, required this.text, required this.busy});
+  const _Pill({required this.text, required this.busy});
   final String text;
   final bool busy;
   @override
@@ -196,19 +274,18 @@ class _HoldToCompare extends StatelessWidget {
 }
 
 class _Tools extends StatelessWidget {
-  const _Tools({required this.onElements, required this.onWorkshop});
-  final VoidCallback onElements, onWorkshop;
+  const _Tools({required this.blank, required this.onAdd});
+  final bool blank; // nothing on an empty page to mark or pick out
+  final VoidCallback onAdd;
   static const _icons = {
+    Tool.sketch: Icons.draw_rounded,
     Tool.brush: Icons.brush_rounded,
-    Tool.pen: Icons.gesture_rounded,
-    Tool.arrow: Icons.north_east_rounded,
-    Tool.text: Icons.notes_rounded,
-    Tool.select: Icons.pan_tool_alt_outlined,
-    Tool.eraser: Icons.backspace_outlined,
+    Tool.eraser: null, // Flutter has no eraser icon; _EraserIcon draws one
+    Tool.select: Icons.touch_app_outlined,
   };
   @override
   Widget build(BuildContext context) {
-    Widget item(IconData i, String label, bool on, VoidCallback tap) => Expanded(
+    Widget item(IconData? i, String label, bool on, VoidCallback tap) => Expanded(
           child: InkWell(
             borderRadius: BorderRadius.circular(14),
             onTap: () {
@@ -220,7 +297,7 @@ class _Tools extends StatelessWidget {
               padding: EdgeInsets.symmetric(vertical: 7, horizontal: 3), // labels never run into each other
               decoration: BoxDecoration(color: on ? bubble : Colors.transparent, borderRadius: BorderRadius.circular(14)),
               child: Column(mainAxisSize: MainAxisSize.min, children: [
-                Icon(i, size: 23, color: on ? ink : muted),
+                i == null ? CustomPaint(size: Size.square(23), painter: _EraserIcon(on ? ink : muted)) : Icon(i, size: 23, color: on ? ink : muted),
                 SizedBox(height: 3),
                 FittedBox(fit: BoxFit.scaleDown, child: Text(label, maxLines: 1, style: TextStyle(fontSize: 11.5, fontWeight: on ? FontWeight.w600 : FontWeight.w500, color: on ? ink : muted))),
               ]),
@@ -229,14 +306,90 @@ class _Tools extends StatelessWidget {
         );
     return Row(children: [
       for (final e in _icons.entries)
+        if (!blank || (e.key != Tool.brush && e.key != Tool.select))
         item(e.value, _s.t(e.key.name), _s.tool == e.key, () => _s.update(() {
               _s.tool = e.key;
               _s.selected = null;
             })),
-      Container(width: 1, height: 34, color: line, margin: EdgeInsets.symmetric(horizontal: 3)),
-      item(Icons.add_box_outlined, _s.t('elements'), false, onElements),
-      item(Icons.view_in_ar_rounded, _s.t('workshop'), false, onWorkshop),
+      switch (_s.tool) {
+        Tool.arrow => item(Icons.north_east_rounded, _s.t('arrow'), true, onAdd),
+        Tool.text => item(Icons.notes_rounded, _s.t('text'), true, onAdd),
+        _ => item(Icons.add_circle_outline_rounded, _s.t('add'), false, onAdd),
+      },
     ]);
+  }
+}
+
+class _EraserIcon extends CustomPainter {
+  const _EraserIcon(this.color);
+  final Color color;
+  @override
+  void paint(Canvas canvas, Size size) {
+    final k = size.width / 24;
+    final line = Paint()..color = color..style = PaintingStyle.stroke..strokeWidth = 2 * k..strokeCap = StrokeCap.round..strokeJoin = StrokeJoin.round;
+    canvas.drawLine(Offset(11 * k, 21 * k), Offset(21 * k, 21 * k), line);
+    canvas.translate(11.5 * k, 11 * k);
+    canvas.rotate(-0.785);
+    final body = RRect.fromRectAndRadius(Rect.fromCenter(center: Offset.zero, width: 18 * k, height: 10 * k), Radius.circular(2.5 * k));
+    canvas.drawRRect(body, line);
+    canvas.clipRRect(body);
+    canvas.drawRect(Rect.fromLTRB(-9 * k, -5 * k, -2 * k, 5 * k), Paint()..color = color); // the rubber end
+  }
+
+  @override
+  bool shouldRepaint(_EraserIcon old) => old.color != color;
+}
+
+/// The pencil: six colours and three widths, in one row.
+class _Pencil extends StatelessWidget {
+  const _Pencil();
+  @override
+  Widget build(BuildContext context) {
+    Widget dot({required bool on, required String label, required VoidCallback tap, required Widget child}) => Semantics(
+          button: true,
+          selected: on,
+          label: label,
+          child: InkResponse(
+            radius: 22,
+            onTap: () {
+              HapticFeedback.selectionClick();
+              _s.update(tap);
+            },
+            child: SizedBox(width: 38, height: 44, child: Center(child: child)),
+          ),
+        );
+    return Padding(
+      padding: EdgeInsets.only(bottom: 2),
+      child: FittedBox(
+        fit: BoxFit.scaleDown,
+        child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+          for (var i = 0; i < inks.length; i++)
+            dot(
+              on: _s.ink == i,
+              label: inks[i].$1,
+              tap: () => _s.ink = i,
+              child: AnimatedContainer(
+                duration: Duration(milliseconds: 140),
+                width: _s.ink == i ? 30 : 24, height: _s.ink == i ? 30 : 24,
+                decoration: BoxDecoration(color: inks[i].$2, shape: BoxShape.circle, border: Border.all(color: _s.ink == i ? copper : (i == 0 ? muted : line), width: _s.ink == i ? 3 : 1.5)), // black needs a rim at night
+              ),
+            ),
+          Container(width: 1, height: 24, color: line, margin: EdgeInsets.symmetric(horizontal: 6)),
+          for (var i = 0; i < 3; i++)
+            dot(
+              on: _s.inkSize == i,
+              label: '${_s.t('size')} ${i + 1}',
+              tap: () => _s.inkSize = i,
+              child: Container(
+                width: 32, height: 32,
+                alignment: Alignment.center,
+                decoration: BoxDecoration(color: _s.inkSize == i ? bubble : null, shape: BoxShape.circle),
+                child: Container(width: 18, height: [2.0, 4.0, 8.0][i], decoration: BoxDecoration(color: ink, borderRadius: BorderRadius.circular(4))),
+              ),
+            ),
+        ]),
+      ),
+    );
   }
 }
 
@@ -256,7 +409,7 @@ class _BrushSizes extends StatelessWidget {
                 _s.update(() => _s.brushSize = i);
               },
               child: Container(
-                width: 40, height: 34,
+                width: 44, height: 44,
                 alignment: Alignment.center,
                 child: Container(
                   width: [10.0, 16.0, 24.0][i], height: [10.0, 16.0, 24.0][i],
@@ -322,7 +475,8 @@ class _ElementBar extends StatelessWidget {
 
 /// Say what goes on the marked spot, right here.
 class _Prompt extends StatelessWidget {
-  const _Prompt({required this.input, required this.onSend, required this.busy});
+  const _Prompt({required this.input, required this.onSend, required this.busy, required this.hint});
+  final String hint;
   final TextEditingController input;
   final void Function([String?]) onSend;
   final bool busy;
@@ -344,7 +498,7 @@ class _Prompt extends StatelessWidget {
             textInputAction: TextInputAction.send,
             onSubmitted: (_) => onSend(),
             style: TextStyle(fontSize: 16, color: ink),
-            decoration: InputDecoration(hintText: Mic.i.on ? t('listening') : t('describe'), hintStyle: TextStyle(color: muted), border: InputBorder.none, contentPadding: EdgeInsets.symmetric(vertical: 12)),
+            decoration: InputDecoration(hintText: Mic.i.on ? t('listening') : hint, hintStyle: TextStyle(color: muted), border: InputBorder.none, contentPadding: EdgeInsets.symmetric(vertical: 12)),
           ),
         ),
         if (!typing)

@@ -55,7 +55,7 @@ Future<void> pickPhoto(ImageSource src) async {
 Future<void> openWorkshop(BuildContext context) async {
   final onPhoto = _s.project?.current != null;
   final r = await Navigator.of(context).push<WorkshopResult>(MaterialPageRoute(
-    builder: (_) => WorkshopView(arabic: _s.lang == 'ar', forPhoto: onPhoto, recognise: onPhoto ? recogniseParts : null),
+    builder: (_) => WorkshopView(arabic: _s.lang == 'ar', forPhoto: onPhoto, recognise: onPhoto && _s.project?.version?.note != 'blank' ? recogniseParts : null),
   ));
   if (r == null) return;
   try {
@@ -89,6 +89,20 @@ void openEditor(BuildContext context, {String? version}) {
   // Through the app's navigator: the screen that asked may already be gone (the welcome screen disappears
   // the moment a picture exists).
   navKey.currentState?.push(MaterialPageRoute(fullscreenDialog: true, builder: (_) => Editor()));
+}
+
+/// An empty page in the shape of his screen, open and ready to draw on. One he already started is picked up again.
+Future<void> startDrawing(BuildContext context) async {
+  if (_s.busy != null) return;
+  final tall = MediaQuery.sizeOf(context).height > MediaQuery.sizeOf(context).width;
+  try {
+    if (_s.project?.version?.note != 'blank') await newBase(await blankBoard(tall ? '3:4' : '4:3'), 'blank');
+    // The start screen is gone by now (it hides while saving), so its context is too; openEditor doesn't need it.
+    // ignore: use_build_context_synchronously
+    openEditor(context);
+  } catch (e) {
+    _s.oops(e);
+  }
 }
 
 class ChatHome extends StatefulWidget {
@@ -181,7 +195,6 @@ class _ChatHomeState extends State<ChatHome> with SingleTickerProviderStateMixin
             centerTitle: true,
             title: Text(p == null || msgs.isEmpty ? 'Ammarc' : p.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: display(17, weight: 600)),
             actions: [
-              IconButton(tooltip: t('workshop'), icon: Icon(Icons.view_in_ar_rounded, color: ink, size: 24), onPressed: _s.busy == null ? () => openWorkshop(context) : null),
               IconButton(tooltip: t('newIdea'), icon: Icon(Icons.edit_square, color: ink, size: 22), onPressed: _s.busy == null ? () => _s.open(_s.newProject()) : null),
             ],
           ),
@@ -311,25 +324,23 @@ class _Welcome extends StatelessWidget {
     return Column(children: [
       // The mark and one line, in the middle of the page and nothing else.
       Expanded(
-        child: Center(
+        child: LayoutBuilder(builder: (_, box) => Center(
           child: SingleChildScrollView(
             padding: EdgeInsets.symmetric(horizontal: 28),
             child: Column(mainAxisSize: MainAxisSize.min, children: [
-              _LiveMark(size: 52),
-              SizedBox(height: 18),
+              if (box.maxHeight > 150) ...[_LiveMark(size: 52), SizedBox(height: 18)], // a phone on its side: just the line
               Text(greeting(_s.lang == 'ar'), textAlign: TextAlign.center, style: display(28, weight: 600, color: ink).copyWith(letterSpacing: -0.6, height: 1.2)),
             ]),
           ),
-        ),
+        )),
       ),
       // Ways to start, as one row of pills just above the message box.
       SizedBox(
         height: 46,
         child: ListView(scrollDirection: Axis.horizontal, padding: EdgeInsets.symmetric(horizontal: 14), children: [
+          pill(Icons.draw_rounded, t('blankShort'), () => startDrawing(context)),
           pill(Icons.photo_camera_outlined, t('camera'), () => pickPhoto(ImageSource.camera)),
           pill(Icons.photo_outlined, t('gallery'), () => pickPhoto(ImageSource.gallery)),
-          pill(Icons.grid_view_rounded, t('elements'), () => showElements(context, onAdded: () => openEditor(context))),
-          pill(Icons.crop_square_rounded, t('blankShort'), () async => newBase(await blankBoard('4:3'), 'blank')),
         ]),
       ),
       SizedBox(height: 10),
@@ -968,7 +979,7 @@ class _OnPicture extends StatelessWidget {
               child: Row(mainAxisSize: MainAxisSize.min, children: [
                 Icon(Icons.draw_outlined, size: 16, color: copper),
                 SizedBox(width: 7),
-                Text(_s.t('onPicture').replaceFirst('{n}', '$n'), style: ui(13.5, color: ink)),
+                Text(sc!.marks.any((m) => m.type == 'sketch') ? _s.t('drawnOn') : _s.t('onPicture').replaceFirst('{n}', '$n'), style: ui(13.5, color: ink)),
                 SizedBox(width: 10),
                 Text(_s.t('edit'), style: ui(13.5, weight: 600, color: muted)),
               ]),

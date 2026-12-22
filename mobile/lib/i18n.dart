@@ -1,10 +1,11 @@
 // English and Gulf Arabic, in the same voice as the website.
 const _en = {
-  'brush': 'Paint', 'hintBrush': 'Paint over the spot, then say what goes there.', 'hintSelected': 'Drag to move · corners to size · knob to turn',
+  'brush': 'Mark', 'hintBrush': 'Mark the spot, then say what goes there.',
+  'sketch': 'Draw', 'hintSketch': 'Draw it. Hold still to tidy a line.', 'makeReal': 'Make it real', 'whatIsIt': 'What is it? (optional)', 'myDrawing': 'My drawing', 'offlineTrying': "Can't reach Ammarc. Still trying…", 'hintSelected': 'Drag to move. Corners size it.',
   'holdBefore': 'Hold to see before', 'size': 'Size', 'duplicate': 'Copy', 'front': 'To front', 'describe': 'Describe the change…',
   // One opening line per weekday (1 = Monday), the same seven every week.
   'hello1': "What's taking shape in your head today?", 'hello2': 'Which corner of the plant needs a better idea?', 'hello3': "Got a fix in mind? Let's sketch it.", 'hello4': 'If it were easy, what would you build?', 'hello5': 'Anything worth rethinking this week?', 'hello6': 'What caught your eye today?', 'hello7': 'New week, new design. Where do we start?', 'helloSub': 'Show me the spot, then say what you want there.',
-  'blankShort': 'Start from a sketch', 'markIt': 'Mark', 'useThis': 'Use this', 'usingThis': 'Continuing from this picture.', 'edit': 'Edit', 'onPicture': '{n} marked on the picture',
+  'blankShort': 'Draw it', 'markIt': 'Mark', 'useThis': 'Use this', 'usingThis': 'Continuing from this picture.', 'edit': 'Edit', 'onPicture': '{n} marked on the picture', 'drawnOn': 'Your drawing',
   'add': 'Add', 'message': 'Message Ammarc', 'markTitle': 'Mark the spot', 'done': 'Done',
   'tagline': 'Say it. See it built.',
   'password': 'Password', 'signIn': 'Sign in', 'wrong': 'Wrong password.', 'offline': "Can't reach Ammarc",
@@ -14,8 +15,8 @@ const _en = {
   'elements': 'Elements', 'workshop': 'Workshop', 'darkTheme': 'Night shift', 'workshopCard': 'Snap real parts together, then put them on a photo', 'shareExploded': 'Exploded assembly', 'fitPersp': 'Perspective', 'fitHint': 'Drag the 4 corners onto the floor or wall', 'workshopName': 'Workshop assembly', 'versions': 'Versions', 'chat': 'Chat', 'export': 'Share', 'assistant': 'Assistant',
   'search': 'Search elements', 'nothing': 'Nothing found.',
   'select': 'Select', 'pen': 'Circle', 'point': 'Point', 'arrow': 'Arrow', 'text': 'Note', 'eraser': 'Erase',
-  'hintSelect': 'Tap a part to pick all of it. Drag to move.', 'hintPen': 'Circle the spot you mean.', 'hintPoint': 'Tap the exact spot.',
-  'hintArrow': 'Drag from where to where.', 'hintText': 'Tap where the note goes.', 'hintEraser': 'Scrub over what should go. Tap a mark to delete the mark.',
+  'hintSelect': 'Tap a thing to pick all of it.', 'hintPen': 'Circle the spot you mean.', 'hintPoint': 'Tap the exact spot.',
+  'hintArrow': 'Drag from where to where.', 'hintText': 'Tap where the note goes.', 'hintEraser': 'Rub over what should go.',
   'tapWhere': 'Tap where — mark the spot, then I will do it.',
   'say': 'Say what you want to change…', 'send': 'Send', 'listening': 'Listening… tap to stop',
   'thinking': 'Thinking…', 'rendering': 'Drawing it…', 'saving': 'Saving…',
@@ -40,10 +41,11 @@ const _en = {
 };
 
 const _ar = {
-  'brush': 'تلوين', 'hintBrush': 'لوّن على المكان، وقول شنو تبي فيه.', 'hintSelected': 'اسحب للتحريك · الزوايا للحجم · المقبض للف',
+  'brush': 'علّم', 'hintBrush': 'علّم المكان، وقول شنو تبي فيه.',
+  'sketch': 'ارسم', 'hintSketch': 'ارسمها. وقّف إصبعك شوي والخط يتعدّل.', 'makeReal': 'خلها حقيقية', 'whatIsIt': 'شنو هذي؟ (اختياري)', 'myDrawing': 'رسمتي', 'offlineTrying': 'ما قدرت أوصل لـ Ammarc. أحاول…', 'hintSelected': 'اسحبه للتحريك. الزوايا للحجم.',
   'holdBefore': 'اضغط مطوّل لتشوف قبل', 'size': 'الحجم', 'duplicate': 'نسخ', 'front': 'للأمام', 'describe': 'وصف التغيير…',
   'hello1': 'شنو الفكرة اللي تتشكّل ببالك اليوم؟', 'hello2': 'أي زاوية في المصنع تحتاج فكرة أحسن؟', 'hello3': 'عندك تصليح ببالك؟ خلنا نرسمه.', 'hello4': 'لو كان الشي سهل، شنو بتبني؟', 'hello5': 'في شي يستاهل نعيد التفكير فيه هالأسبوع؟', 'hello6': 'شنو لفت نظرك اليوم؟', 'hello7': 'أسبوع جديد، تصميم جديد. من وين نبدأ؟', 'helloSub': 'وريني المكان، وبعدين قول شنو تبي فيه.',
-  'blankShort': 'ابدأ برسمة فاضية', 'markIt': 'علّم', 'useThis': 'كمّل منها', 'usingThis': 'نكمّل من هذي الصورة.', 'edit': 'تعديل', 'onPicture': '{n} معلّمة على الصورة',
+  'blankShort': 'ارسمها', 'markIt': 'علّم', 'useThis': 'كمّل منها', 'usingThis': 'نكمّل من هذي الصورة.', 'edit': 'تعديل', 'onPicture': '{n} معلّمة على الصورة', 'drawnOn': 'رسمتك',
   'add': 'إضافة', 'message': 'اكتب لـ Ammarc', 'markTitle': 'علّم المكان', 'done': 'تم',
   'tagline': 'قلها… وشوفها مبنية.',
   'password': 'كلمة السر', 'signIn': 'دخول', 'wrong': 'كلمة السر غلط.', 'offline': 'ما قدرت أوصل لـ Ammarc',
@@ -53,8 +55,8 @@ const _ar = {
   'elements': 'العناصر', 'workshop': 'الورشة', 'darkTheme': 'الوضع الليلي', 'workshopCard': 'ركّب قطع حقيقية، وبعدين حطها على صورة', 'shareExploded': 'التركيبة مفككة', 'fitPersp': 'منظور', 'fitHint': 'اسحب الزوايا الأربع على الأرضية أو الجدار', 'workshopName': 'تركيبة الورشة', 'versions': 'النسخ', 'chat': 'المحادثة', 'export': 'مشاركة', 'assistant': 'المساعد',
   'search': 'دوّر عنصر', 'nothing': 'ما في شي.',
   'select': 'تحديد', 'pen': 'دائرة', 'point': 'نقطة', 'arrow': 'سهم', 'text': 'ملاحظة', 'eraser': 'مسح',
-  'hintSelect': 'اضغط على القطعة عشان تختارها كاملة. اسحب للتحريك.', 'hintPen': 'دوّر على المكان اللي تقصده.', 'hintPoint': 'اضغط على المكان بالضبط.',
-  'hintArrow': 'اسحب من وين إلى وين.', 'hintText': 'اضغط وين تبي الملاحظة.', 'hintEraser': 'امسح على الشي اللي تبيه يروح. اضغط على العلامة عشان تمسحها.',
+  'hintSelect': 'اضغط على الشي عشان تختاره كامل.', 'hintPen': 'دوّر على المكان اللي تقصده.', 'hintPoint': 'اضغط على المكان بالضبط.',
+  'hintArrow': 'اسحب من وين إلى وين.', 'hintText': 'اضغط وين تبي الملاحظة.', 'hintEraser': 'امسح على الشي اللي تبيه يروح.',
   'tapWhere': 'وين بالضبط؟ علّم المكان وأسويها.',
   'say': 'قول شنو تبي تغيّر…', 'send': 'أرسل', 'listening': 'أسمعك… اضغط عشان توقف',
   'thinking': 'أفكر…', 'rendering': 'أرسمها…', 'saving': 'أحفظ…',
