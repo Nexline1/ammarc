@@ -2,8 +2,10 @@
 // with a plain reason for every refusal. No drawing here, so it is fully testable.
 import 'dart:math' as math;
 
+import 'drawn.dart';
 import 'iso.dart';
 import 'parts.dart';
+import 'surface.dart';
 
 class Placed {
   Placed({required this.uid, required this.partId, required this.size, required this.pos, this.turns = 0});
@@ -12,20 +14,52 @@ class Placed {
   String size;
   V3 pos; // world position of the part's origin, cm
   int turns; // quarter turns about y
+  int up = 0; // which side it stands on, before turning ([V3.tip]): a riser is a pipe with its end up
+  bool closed = false; // a valve or damper he shut while running
+  String? run; // laid by Ammarc as part of this pipe run: laid again when an end moves
+  String? set; // drawn together (the walls of a room): they move and turn as one
+  String? paint, wear; // the colour and condition he gave it (surface.dart)
   String? mat, sch; // pipework: material and wall schedule he chose (null = the part's usual)
 
   PartDef get def => partById(partId);
+  String get en => partId == 'drawn' ? Drawn.of(size).en : def.en;
+  String get ar => partId == 'drawn' ? Drawn.of(size).ar : def.ar;
   List<Port> get ports => def.ports(size);
   Port port(String id) => ports.firstWhere((p) => p.id == id);
-  V3 worldPos(Port p) => pos + p.pos.turn(turns);
-  V3 worldFacing(Port p) => p.facing.turn(turns);
+  V3 out(V3 v) => v.tip(up).turn(turns); // part space to world directions
+  V3 worldPos(Port p) => pos + out(p.pos);
+  V3 worldFacing(Port p) => out(p.facing);
 
-  Map<String, Object> toJson() => {'uid': uid, 'part': partId, 'size': size, 'pos': [pos.x, pos.y, pos.z], 'turns': turns, if (mat != null) 'mat': mat!, if (sch != null) 'sch': sch!};
+  /// Stand and turn it so its own x points along [x] and its own y along [y].
+  void face(V3 x, V3 y) {
+    for (up = 0; up < 6; up++) {
+      for (turns = 0; turns < 4; turns++) {
+        if (_same(out(const V3(1, 0, 0)), x) && _same(out(const V3(0, 1, 0)), y)) return;
+      }
+    }
+    throw ArgumentError('not square: $x $y');
+  }
+
+  static final _boxes = <String, (V3, V3)>{};
+  (V3, V3) get worldBox {
+    if (_boxes.length > 1000) _boxes.clear();
+    final (lo, hi) = _boxes['$partId|$size'] ??= def.build(size).bounds;
+    final a = pos + out(lo), b = pos + out(hi);
+    return (V3(math.min(a.x, b.x), math.min(a.y, b.y), math.min(a.z, b.z)), V3(math.max(a.x, b.x), math.max(a.y, b.y), math.max(a.z, b.z)));
+  }
+
+  Map<String, Object> toJson() => {'uid': uid, 'part': partId, 'size': size, 'pos': [pos.x, pos.y, pos.z], 'turns': turns, if (up != 0) 'up': up, if (closed) 'closed': true, if (run != null) 'run': run!, if (set != null) 'set': set!, if (mat != null) 'mat': mat!, if (sch != null) 'sch': sch!, if (paint != null) 'paint': paint!, if (wear != null) 'wear': wear!};
   factory Placed.fromJson(Map<String, dynamic> j) {
     final p = (j['pos'] as List).cast<num>();
     return Placed(uid: j['uid'] as String, partId: j['part'] as String, size: j['size'] as String, pos: V3(p[0].toDouble(), p[1].toDouble(), p[2].toDouble()), turns: j['turns'] as int)
+      ..up = (j['up'] as int?) ?? 0
+      ..closed = j['closed'] == true
+      ..run = j['run'] as String?
+      ..set = j['set'] as String?
       ..mat = j['mat'] as String?
-      ..sch = j['sch'] as String?;
+      ..sch = j['sch'] as String?
+      ..paint = j['paint'] as String?
+      ..wear = j['wear'] as String?;
   }
 }
 
@@ -93,11 +127,13 @@ const reasonH = "Two ladders can't hook onto each other. Hook the ladder onto a 
 const reasonJ = 'A hook hangs from the trolley under the beam, not from the end of the beam.';
 const reasonK = 'Hang the hoist by its top hook from the trolley, and lift the load with its bottom hook. A load never hangs straight from the trolley.';
 const reasonP = "These belong to different kinds of equipment. A pipe, a duct, a platform, steelwork and a hoist don't connect to each other.";
+const reasonT = 'Only lengths of the same thing join here: tray to tray, belt to belt, wall to wall.';
 const reasonS = 'A hinged cover sits on the edge of a trench, and a trench edge only takes a cover.';
 
 class Assembly {
   final parts = <String, Placed>{};
   final joins = <Join>[];
+  final runs = <String, (End, End)>{}; // pipes Ammarc laid between two joints
   int _next = 1;
 
   String newUid() => 'p${_next++}';
@@ -122,8 +158,35 @@ class Assembly {
         final o = j.a.uid == u ? j.b.uid : j.a.uid;
         if (seen.add(o)) todo.add(o);
       }
+      todo.addAll(_setOf(u).where(seen.add));
     }
     return seen;
+  }
+
+  Iterable<String> _setOf(String uid) => parts[uid]!.set == null ? const [] : [for (final p in parts.values) if (p.set == parts[uid]!.set) p.uid];
+
+  /// The same, stopping at pipes Ammarc laid: those follow by being laid again.
+  Set<String> rigid(String uid) {
+    final seen = {uid}, todo = [uid];
+    while (todo.isNotEmpty) {
+      final u = todo.removeLast();
+      for (final j in joinsOf(u)) {
+        final o = j.a.uid == u ? j.b.uid : j.a.uid;
+        if (parts[o]!.run == null && seen.add(o)) todo.add(o);
+      }
+      todo.addAll(_setOf(u).where(seen.add));
+    }
+    return seen;
+  }
+
+  /// He changed a laid pipe by hand: from now on it is ordinary pipe.
+  void _settle(Iterable<String?> ids) {
+    for (final id in ids.whereType<String>().toSet()) {
+      runs.remove(id);
+      for (final p in parts.values) {
+        if (p.run == id) p.run = null;
+      }
+    }
   }
 
   void moveGroup(String uid, V3 delta) {
@@ -141,6 +204,7 @@ class Assembly {
     final rule = _pairRule(pa, a, pb, b);
     if (rule != null) return Verdict.no(rule);
     if (_sizeMatters(a.type) && a.size != b.size) {
+      if (a.type == PortType.section) return const Verdict.no(reasonT);
       return Verdict.no("${b.size} ${_noun(pb.partId)} won't meet ${a.size} ${_noun(pa.partId)}: different sizes. Put a Reducer between them.");
     }
     if (!isFree(mover) || !isFree(target)) return const Verdict.no(reasonTaken);
@@ -171,7 +235,10 @@ class Assembly {
     return v;
   }
 
-  void unjoin(Join j) => joins.remove(j);
+  void unjoin(Join j) {
+    joins.remove(j);
+    _settle([parts[j.a.uid]?.run, parts[j.b.uid]?.run]);
+  }
 
   /// Joins the just-added part [uid] to the first free joint of [toUid] it fits: its own size first, then its
   /// other sizes. Returns the joined pair, or null (and the part unchanged) when nothing fits.
@@ -207,6 +274,7 @@ class Assembly {
     final p = parts[uid]!;
     final (lo, hi) = p.def.build(p.size).bounds;
     return add(p.partId, p.pos + V3(math.max(30, (hi.x - lo.x) * 0.6), 0, 20), size: p.size, turns: p.turns)
+      ..up = p.up
       ..mat = p.mat
       ..sch = p.sch;
   }
@@ -218,6 +286,7 @@ class Assembly {
   }
 
   void remove(String uid) {
+    _settle([parts[uid]?.run, for (final MapEntry(:key, :value) in runs.entries) if (value.$1.uid == uid || value.$2.uid == uid) key]);
     joins.removeWhere((j) => j.a.uid == uid || j.b.uid == uid);
     parts.remove(uid);
   }
@@ -226,6 +295,7 @@ class Assembly {
         'next': _next,
         'parts': [for (final p in parts.values) p.toJson(), ..._unknown],
         'joins': [for (final j in joins) [j.a.uid, j.a.port, j.b.uid, j.b.port], ..._unknownJoins],
+        if (runs.isNotEmpty) 'runs': {for (final MapEntry(:key, :value) in runs.entries) key: [value.$1.uid, value.$1.port, value.$2.uid, value.$2.port]},
       };
 
   final _unknown = <Map<String, dynamic>>[], _unknownJoins = <List<String>>[];
@@ -233,6 +303,7 @@ class Assembly {
   void loadJson(Map<String, dynamic> j) {
     parts.clear();
     joins.clear();
+    runs.clear();
     _unknown.clear();
     _unknownJoins.clear();
     _next = j['next'] as int;
@@ -254,6 +325,14 @@ class Assembly {
         _unknownJoins.add(l);
       }
     }
+    for (final MapEntry(:key, :value) in ((j['runs'] as Map<String, dynamic>?) ?? const {}).entries) {
+      final l = (value as List).cast<String>();
+      if (parts.containsKey(l[0]) && parts.containsKey(l[2])) runs[key] = (End(l[0], l[1]), End(l[2], l[3]));
+    }
+    for (final p in parts.values) {
+      if (!runs.containsKey(p.run)) p.run = null;
+    }
+    runs.removeWhere((k, _) => !parts.values.any((p) => p.run == k));
   }
 }
 
@@ -261,7 +340,7 @@ bool _same(V3 a, V3 b) => (a - b).length < 1e-6;
 bool _isPostBase(Placed p, Port port) => p.partId == 'handrail-post' && port.id == 'base';
 
 bool _sizeMatters(PortType t) => switch (t) {
-      PortType.pipeEnd || PortType.flangeFace || PortType.ductOpening || PortType.doorFrame || PortType.railPost || PortType.beamFlange => true,
+      PortType.pipeEnd || PortType.flangeFace || PortType.ductOpening || PortType.doorFrame || PortType.railPost || PortType.beamFlange || PortType.section => true,
       _ => false,
     };
 
@@ -302,7 +381,7 @@ String? _pairRule(Placed pa, Port a, Placed pb, Port b) {
         String k(Placed p, Port port) => '${p.partId}.${port.id}';
         final s = {k(pa, a), k(pb, b)};
         // What a hoist hangs from, and the loads it (or a sling under it) can lift.
-        final carrier = s.contains('beam-trolley.eye') || s.contains('jib-crane.eye');
+        final carrier = s.contains('beam-trolley.eye') || s.contains('jib-crane.eye') || s.contains('overhead-crane.eye') || s.contains('gantry.eye');
         final load = s.any((x) => x.startsWith('steel-tank.lug')) || s.contains('crucible.bail') || s.contains('anode-assembly.top');
         final ok = (s.contains('chain-hoist.top') && carrier) ||
             (s.contains('chain-hoist.load') && (load || s.contains('wire-sling.top'))) ||
@@ -315,6 +394,8 @@ String? _pairRule(Placed pa, Port a, Placed pb, Port b) {
       final isEdge = a.size == 'trench' || b.size == 'trench';
       if (isEdge) return trench.length == 2 && a.size == b.size ? null : reasonS;
       return null;
+    case Family.equipment || Family.electric || Family.building:
+      return null; // sections of the same thing: the size check has already matched them
   }
 }
 
@@ -374,6 +455,8 @@ const partMaterial = {
   'jib-crane': 'safety-yellow pillar jib crane on a concrete pad with a trolley on the arm',
 };
 
+String materialOf(PartDef d) => d.words ?? partMaterial[d.id] ?? 'steel';
+
 String _how(PortType a, PortType b) {
   final t = {a, b};
   if (t.length == 1 && a == PortType.pipeEnd) return 'welded';
@@ -391,7 +474,7 @@ extension Describe on Assembly {
     for (final p in this.parts.values) {
       for (final f in p.def.build(p.size).faces) {
         for (final q in f.pts) {
-          final w = p.pos + q.turn(p.turns);
+          final w = p.pos + p.out(q);
           x0 = math.min(x0 ?? w.x, w.x); x1 = math.max(x1 ?? w.x, w.x);
           y0 = math.min(y0 ?? w.y, w.y); y1 = math.max(y1 ?? w.y, w.y);
           z0 = math.min(z0 ?? w.z, w.z); z1 = math.max(z1 ?? w.z, w.z);
@@ -425,12 +508,12 @@ extension Describe on Assembly {
     for (final p in this.parts.values) {
       final n = (count[p.partId] = (count[p.partId] ?? 0) + 1);
       final many = this.parts.values.where((x) => x.partId == p.partId).length > 1;
-      names[p.uid] = '${p.def.en.toLowerCase()}${many ? ' $n' : ''}';
+      names[p.uid] = '${p.en.toLowerCase()}${many ? ' $n' : ''}';
     }
     final lines = <String>['Parts:'];
     for (final p in this.parts.values) {
-      final spec = [if (p.mat != null) p.mat!, if (p.sch != null) p.sch!].join(', ');
-      lines.add('- ${names[p.uid]}: ${p.def.label(p.size)}, ${partMaterial[p.partId] ?? 'steel'}${spec.isEmpty ? '' : ' (specified: $spec)'}');
+      final spec = [if (p.mat != null) p.mat!, if (p.sch != null) p.sch!, if (p.paint != null || p.wear != null) finishWords(p.paint, p.wear)].join(', ');
+      lines.add('- ${names[p.uid]}: ${p.def.label(p.size)}, ${p.partId == 'drawn' ? Drawn.of(p.size).words : materialOf(p.def)}${spec.isEmpty ? '' : ' (specified: $spec)'}');
     }
     if (this.joins.isNotEmpty) lines.add('Joins:');
     for (final j in this.joins) {

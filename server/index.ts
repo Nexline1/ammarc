@@ -3,7 +3,7 @@ import { createHmac, timingSafeEqual } from 'node:crypto';
 import path from 'node:path';
 import express, { type NextFunction, type Request, type Response } from 'express';
 import { z } from 'zod';
-import { CheckRequest, CustomPart, PartFromPhotoRequest, LocateRequest, CutoutRequest, RecogniseRequest, EmailRequest, Memory, PitchRequest, Plan, Project, RenderRequest, TurnRequest, BRAND } from '../shared/types.ts';
+import { CheckRequest, CustomPart, PartFromPhotoRequest, SketchRequest, LocateRequest, CutoutRequest, RecogniseRequest, EmailRequest, Memory, PitchRequest, Plan, Project, RenderRequest, TurnRequest, BRAND } from '../shared/types.ts';
 import { compilePrompt } from './compile.ts';
 import * as store from './store.ts';
 import * as mock from './mock.ts';
@@ -269,6 +269,12 @@ app.post('/api/part-from-photo', rate, json, async (req, res) => {
   const r = body(PartFromPhotoRequest, req);
   spend('claude');
   res.json(claude ? await claude.partFromPhoto(r.image, r.hint, r.lang) : mock.mockPartFromPhoto(r.hint, r.lang));
+});
+
+app.post('/api/sketch', rate, json, async (req, res) => {
+  const r = body(SketchRequest, req);
+  spend('claude');
+  res.json(claude ? await claude.sketchTo3D(r) : mock.mockSketch(r.lang));
 });
 
 app.post('/api/locate', rate, json, async (req, res) => {

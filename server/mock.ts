@@ -1,6 +1,7 @@
 // Demo mode (no API keys): a rule-based stand-in for Claude and an echo renderer.
 // It exercises the full flow; it says nothing about real image quality.
 import type { PartFromPhoto, Check, Email, Pitch, Plan, Recognised, RenderEvent, TurnRequest } from '../shared/types.ts';
+import type { Model3D } from '../shared/types.ts';
 
 const AR = /[؀-ۿ]/;
 const has = (s: string, re: RegExp) => re.test(s.toLowerCase());
@@ -84,6 +85,26 @@ export function mockPartFromPhoto(hint: string, lang: 'en' | 'ar'): PartFromPhot
       { shape: 'box', axis: 'y', at: [38, 32, 0], size: [40, 40, 36], colour: 'green' },
     ],
     nozzles: [{ side: 'left', across: 0.5, up: 0.55, dn: 'DN100' }, { side: 'right', across: 0.5, up: 0.8, dn: 'DN100' }],
+  };
+}
+
+/** Demo: a small pump house, using every kind of piece. */
+export function mockSketch(lang: 'en' | 'ar'): Model3D {
+  const wall = (from: number[], to: number[], openings: Model3D['walls'][number]['openings'] = []) => ({ from, to, high: 260, thick: 15, colour: 'white' as const, openings });
+  return {
+    can_make: true, sizes: 'guess', en: 'Demo pump house', ar: 'غرفة مضخة تجربة',
+    reply: lang === 'ar' ? 'تجربة: غرفة صغيرة، خمّنت عرضها 4 متر.' : 'Demo: a small house, I guessed 4 m wide.',
+    walls: [
+      wall([-200, 150], [200, 150], [{ kind: 'door', along: 110, sill: 0, w: 90, h: 210 }, { kind: 'window', along: 290, sill: 100, w: 110, h: 90 }]),
+      wall([200, 150], [200, -150], [{ kind: 'window', along: 150, sill: 100, w: 120, h: 90 }]), wall([200, -150], [-200, -150]), wall([-200, -150], [-200, 150]),
+    ],
+    roof: 'gable',
+    blocks: [
+      { en: 'Step', ar: 'درجة', base: 'box', outline: [], at: [-90, 0, 185], w: 120, h: 12, d: 50, lying: 'no', top: 'straight', colour: 'concrete', holes: [] },
+      { en: 'Water tank', ar: 'خزان ماي', base: 'round', outline: [], at: [300, 0, 60], w: 110, h: 160, d: 110, lying: 'no', top: 'straight', colour: 'blue', holes: [] },
+    ],
+    pipes: [{ dn: 'DN50', points: [[300, 160, 60], [300, 210, 60], [300, 210, -120], [300, 0, -120]] }],
+    parts: [{ id: 'fire-hydrant', at: [-300, 0, 100], turns: 0 }],
   };
 }
 
