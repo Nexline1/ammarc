@@ -102,3 +102,21 @@ describe('daily spend caps', () => {
     expect(takeSlot('images', 2, day2)).toBe(true);
   });
 });
+
+describe('his own drawing', () => {
+  const line = (color: string) => ({ uid: 's', type: 'sketch' as const, points: [[100, 80], [300, 400]] as [number, number][], width: 8, color });
+  it('is told to the planner as a drawing, once, with no tag for each line', () => {
+    const d = describeScene({ elements: [], marks: [line('black'), line('blue'), { uid: 'n', type: 'text', points: [[500, 400]], text: '2 m' }] }, 1000, 800);
+    expect(d).toContain('HIS DRAWING on the picture: 2 pencil lines (black, blue)');
+    expect(d).toContain('M3: note'); // same number as on the picture he sees
+    expect(d).not.toMatch(/M[12]:/);
+  });
+  it('is told to the image model as the design, with no pencil left', () => {
+    const page = compilePrompt({ ...plan, region: 'whole', style: 'photo' }, { elements: [], marks: [], drawing: true });
+    expect(page).toContain('rough hand sketch');
+    expect(page).not.toContain('matching the existing photo');
+    const photo = compilePrompt(plan, { elements: [], marks: [line('orange')] });
+    expect(photo).toContain('HAND DRAWING ON THE PHOTO');
+    expect(photo).toContain('matching the existing photo');
+  });
+});

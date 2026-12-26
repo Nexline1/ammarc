@@ -404,24 +404,11 @@ extension _DrawView on _WorkshopViewState {
         if (d.holes.isNotEmpty) act(Icons.format_paint_outlined, t('Fill the openings', 'سكّر الفتحات'), () => put(d.change(holes: const []))),
       ]),
       if (!beam && !wall && d.holes.isEmpty && d.nozzles.isEmpty) ...[
-        _rowLabel(t('TOP', 'من فوق')),
+        _rowLabel(t('Top', 'من فوق')),
         Wrap(spacing: 8, runSpacing: 6, children: [
           for (final (v, en, arText) in const [(1.0, 'Straight', 'مستقيم'), (0.5, 'Narrower', 'أضيق'), (0.0, 'Point', 'مدبب')]) _chip(t(en, arText), d.top == v, () => put(d.change(top: v))),
         ]),
       ],
-      _rowLabel(t('COLOUR', 'اللون')),
-      Wrap(spacing: 10, runSpacing: 10, children: [
-        for (final MapEntry(key: name, value: c) in drawnColours.entries)
-          Semantics(
-            button: true,
-            label: name,
-            child: InkWell(
-              customBorder: const CircleBorder(),
-              onTap: () => put(d.change(colour: name)),
-              child: Container(width: 34, height: 34, decoration: BoxDecoration(color: c, shape: BoxShape.circle, border: Border.all(color: d.colour == name ? brand.copper : brand.paperLine, width: d.colour == name ? 3 : 1.5))),
-            ),
-          ),
-      ]),
       const SizedBox(height: 8),
     ];
   }

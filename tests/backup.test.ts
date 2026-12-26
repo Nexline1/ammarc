@@ -5,6 +5,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterAll, beforeAll, expect, it, vi } from 'vitest';
 
+let slow = (_key: string, _body: Buffer) => 0; // ms before a copy lands
+let broken = ''; // a file whose download fails
 const bucket = new Map<string, Buffer>(); // a tiny stand-in for Supabase Storage's three endpoints
 const fake = http.createServer((req, res) => {
   const chunks: Buffer[] = [];
@@ -18,8 +20,12 @@ const fake = http.createServer((req, res) => {
       return res.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify(names));
     }
     const key = url.replace('/storage/v1/object/ammarc/', '');
-    if (req.method === 'POST') return (bucket.set(key, Buffer.concat(chunks)), res.writeHead(200).end('{}'));
+    if (req.method === 'POST') {
+      const b = Buffer.concat(chunks);
+      return void setTimeout(() => (bucket.set(key, b), res.writeHead(200).end('{}')), slow(key, b));
+    }
     if (req.method === 'DELETE') return (bucket.delete(key), res.writeHead(200).end('{}'));
+    if (key === broken) return res.writeHead(503).end();
     const b = bucket.get(key);
     return b ? res.writeHead(200).end(b) : res.writeHead(404).end();
   });
@@ -135,3 +141,32 @@ it('deleting an idea removes it and its own pictures for good, but not a picture
   expect(fs.existsSync(store.filePath(mine)!)).toBe(false);
   expect(bucket.has(`files/${shared}`) && fs.existsSync(store.filePath(shared)!)).toBe(true);
 });
+
+it('two quick saves reach the backup in order, and a deleted idea stays deleted', async () => {
+  vi.resetModules();
+  const store = await import('../server/store.ts');
+  const p = (n: number) => ({ id: 'proj-0009', name: `save ${n}`, updatedAt: n, versions: [], current: null, messages: [], scene: { elements: [], marks: [] } }) as never;
+  slow = (_k, b) => (b.includes('save 1') ? 80 : 0); // the older copy is the slow one
+  try {
+    await Promise.all([store.putProject(p(1)), store.putProject(p(2))]);
+    expect(bucket.get('projects/proj-0009.json')!.toString()).toContain('save 2');
+    slow = () => 60;
+    const late = store.putProject(p(3));
+    await Promise.all([late, store.deleteProject('proj-0009')]);
+    expect(bucket.has('projects/proj-0009.json')).toBe(false);
+  } finally {
+    slow = () => 0;
+  }
+});
+
+it('a start without his rules is refused, not saved over the good copy', async () => {
+  vi.resetModules();
+  const store = await import('../server/store.ts');
+  await store.learnRule('Handles are always red.');
+  broken = 'memory.json';
+  try {
+    await expect(store.restore()).rejects.toThrow('memory.json');
+  } finally {
+    broken = '';
+  }
+}, 15_000);

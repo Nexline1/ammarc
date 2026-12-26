@@ -11,6 +11,7 @@ import 'package:flutter_svg/flutter_svg.dart';
 
 import 'api.dart';
 import 'models.dart';
+import 'stroke.dart';
 
 // ---------- pure ----------
 
@@ -153,7 +154,7 @@ Uint8List pasteBack(Uint8List base, Uint8List result, Float32List soft, [Float32
   return out;
 }
 
-bool locates(Scene s) => s.elements.isNotEmpty || s.marks.any((m) => m.type == 'pen' || m.type == 'point' || m.type == 'arrow' || m.type == 'erase');
+bool locates(Scene s) => s.elements.isNotEmpty || s.marks.any((m) => const {'pen', 'point', 'arrow', 'erase', 'sketch'}.contains(m.type));
 
 // ---------- drawing (shared by the on-screen board and the exported images) ----------
 
@@ -275,23 +276,20 @@ void paintMark(Canvas c, Mark m, double short, {bool selected = false}) {
   final glow = selected ? (Paint()..color = const Color(0xFFCF5A1E)..style = PaintingStyle.stroke..strokeWidth = sw * 4..strokeCap = StrokeCap.round..strokeJoin = StrokeJoin.round) : null;
   final stroke = Paint()..color = red..style = PaintingStyle.stroke..strokeWidth = sw..strokeCap = StrokeCap.round..strokeJoin = StrokeJoin.round;
   switch (m.type) {
+    case 'sketch':
+      final w = m.width ?? short * 0.008, path = strokePath(pts);
+      final pencil = Paint()..color = inks.firstWhere((i) => i.$1 == m.color, orElse: () => inks.first).$2..style = PaintingStyle.stroke..strokeWidth = w..strokeCap = StrokeCap.round..strokeJoin = StrokeJoin.round;
+      if (glow != null) c.drawPath(path, glow..strokeWidth = w + sw * 3);
+      c.drawPath(path, pencil);
     case 'erase':
       // The eraser: translucent blue, so it reads as "take this away", not as red "put something here".
-      final path = Path()..moveTo(pts[0].dx, pts[0].dy);
-      for (final p in pts.skip(1)) {
-        path.lineTo(p.dx, p.dy);
-      }
-      if (pts.length == 1) path.lineTo(pts[0].dx + 0.1, pts[0].dy);
+      final path = strokePath(pts);
       final w = m.width ?? short * 0.04;
       if (glow != null) c.drawPath(path, glow..strokeWidth = w + sw * 4);
       c.drawPath(path, Paint()..color = const Color(0x732F6FED)..style = PaintingStyle.stroke..strokeWidth = w..strokeCap = StrokeCap.round..strokeJoin = StrokeJoin.round);
     case 'pen' when m.width != null:
       // The brush: a translucent red area, exactly as wide as he painted it.
-      final path = Path()..moveTo(pts[0].dx, pts[0].dy);
-      for (final p in pts.skip(1)) {
-        path.lineTo(p.dx, p.dy);
-      }
-      if (pts.length == 1) path.lineTo(pts[0].dx + 0.1, pts[0].dy);
+      final path = strokePath(pts);
       final paint = Paint()..color = red.withValues(alpha: 0.42)..style = PaintingStyle.stroke..strokeWidth = m.width!..strokeCap = StrokeCap.round..strokeJoin = StrokeJoin.round;
       if (glow != null) c.drawPath(path, glow..strokeWidth = m.width! + sw * 4);
       c.drawPath(path, paint);
@@ -303,10 +301,7 @@ void paintMark(Canvas c, Mark m, double short, {bool selected = false}) {
       c.drawPath(r, edge..color = const Color(0xFFFFFFFF)..strokeWidth = sw * 2.2);
       c.drawPath(r, edge..color = const Color(0xFFE8682A)..strokeWidth = sw * 1.2);
     case 'pen':
-      final path = Path()..moveTo(pts[0].dx, pts[0].dy);
-      for (final p in pts.skip(1)) {
-        path.lineTo(p.dx, p.dy);
-      }
+      final path = strokePath(pts);
       if (glow != null) c.drawPath(path, glow);
       c.drawPath(path, stroke);
     case 'point':
@@ -351,6 +346,7 @@ void paintTags(Canvas c, Scene s, double short) {
   }
   for (var i = 0; i < s.marks.length; i++) {
     final m = s.marks[i];
+    if (m.type == 'sketch') continue; // thirty pencil lines are one drawing, not thirty marks: no labels over it
     final x = m.points.map((p) => p[0]).reduce(math.min), y = m.points.map((p) => p[1]).reduce(math.min);
     _label(c, 'M${i + 1}', Offset(x, y - fs * 1.6), fs, fg: const Color(0xFFFFFFFF), bg: ink, pad: 0.25, bold: true);
   }
@@ -402,7 +398,8 @@ Future<ui.Image> _record(int w, int h, void Function(Canvas c) paint) {
   return rec.endRecording().toImage(w, h);
 }
 
-/// The photo plus dropped elements; marks: none | annotations (dimensions, notes) | all; tags for Claude.
+/// The photo plus dropped elements; marks: none | sketch (only what he drew) | annotations (that, dimensions, notes)
+/// | all; tags for Claude.
 Future<ui.Image> compose(ui.Image base, Scene s, {String marks = 'none', bool tags = false}) async {
   final arts = await Future.wait(s.elements.map((e) => loadArt(e.url).then<Art?>((a) => a, onError: (_) => null)));
   final short = math.min(base.width, base.height).toDouble();
@@ -412,7 +409,7 @@ Future<ui.Image> compose(ui.Image base, Scene s, {String marks = 'none', bool ta
       paintElement(c, s.elements[i], arts[i]);
     }
     for (final m in s.marks) {
-      if (marks == 'all' || (marks == 'annotations' && (m.type == 'dimension' || m.type == 'text'))) paintMark(c, m, short);
+      if (marks == 'all' || (marks != 'none' && m.type == 'sketch') || (marks == 'annotations' && (m.type == 'dimension' || m.type == 'text'))) paintMark(c, m, short);
     }
     if (tags) paintTags(c, s, short);
   });
@@ -451,7 +448,7 @@ Future<Uint8List> blankBoard(String aspect) {
 /// and the box makes sure none of the object is left behind.
 Future<Float32List?> regionMask(Scene scene, String region, int w, int h, {List<List<double>> boxes = const []}) async {
   if (region == 'whole') return null;
-  final marks = scene.marks.where((m) => m.type == 'pen' || m.type == 'point' || m.type == 'arrow' || m.type == 'erase').toList();
+  final marks = scene.marks.where((m) => const {'pen', 'point', 'arrow', 'erase', 'sketch'}.contains(m.type)).toList();
   if (scene.elements.isEmpty && marks.isEmpty && boxes.isEmpty) return null;
   final short = math.min(w, h).toDouble();
   final white = Paint()..color = const Color(0xFFFFFFFF);
@@ -479,14 +476,14 @@ Future<Float32List?> regionMask(Scene scene, String region, int w, int h, {List<
         }
         if (m.points.length == 1) path.lineTo(m.points[0][0] + 0.1, m.points[0][1]);
         c.drawPath(path, Paint()..color = const Color(0xFFFFFFFF)..style = PaintingStyle.stroke..strokeWidth = m.width!..strokeJoin = StrokeJoin.round..strokeCap = StrokeCap.round);
-      } else if (m.type == 'pen') {
+      } else if (m.type == 'pen' || m.type == 'sketch') { // the inside of a drawn shape too: that is where the thing goes
         final path = Path()..moveTo(m.points[0][0], m.points[0][1]);
         for (final p in m.points.skip(1)) {
           path.lineTo(p[0], p[1]);
         }
         path.close();
         c.drawPath(path, white);
-        c.drawPath(path, Paint()..color = const Color(0xFFFFFFFF)..style = PaintingStyle.stroke..strokeWidth = math.max(16, short * 0.02)..strokeJoin = StrokeJoin.round..strokeCap = StrokeCap.round);
+        c.drawPath(path, Paint()..color = const Color(0xFFFFFFFF)..style = PaintingStyle.stroke..strokeWidth = math.max(16, short * (m.type == 'sketch' ? 0.05 : 0.02))..strokeJoin = StrokeJoin.round..strokeCap = StrokeCap.round);
       } else {
         final p = m.points.last; // a dot, or the tip of an arrow
         c.drawCircle(Offset(p[0], p[1]), short * (m.type == 'point' ? 0.05 : 0.07), white);

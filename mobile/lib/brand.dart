@@ -32,7 +32,7 @@ Color get gridFrame => _pick(0xFFC9BB9C, 0xFF3B434D);
 const fontDisplay = 'Space Grotesk';
 const fontUi = 'Inter';
 const fontMono = 'JetBrains Mono';
-const _arabicFallback = ['IBM Plex Sans Arabic', 'Noto Sans Arabic'];
+const _arabicFallback = ['IBM Plex Sans Arabic'];
 
 /// The variable fonts take their weight from the 'wght' axis.
 TextStyle display(double size, {double weight = 700, Color? color}) => TextStyle(
@@ -58,6 +58,7 @@ TextStyle ui(double size, {double weight = 400, Color? color, double height = 1.
 
 TextStyle mono(double size, {double weight = 500, Color? color}) => TextStyle(
       fontFamily: fontMono,
+      fontFamilyFallback: _arabicFallback,
       fontSize: size,
       fontVariations: [FontVariation('wght', weight)],
       color: color ?? graphite,

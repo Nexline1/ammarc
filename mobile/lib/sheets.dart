@@ -203,7 +203,7 @@ Future<void> showVersions(BuildContext context) => _sheet(context, _s.t('version
             selectedTileColor: copperTint,
             shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
             leading: ClipRRect(borderRadius: BorderRadius.circular(10), child: SizedBox(width: 56, height: 56, child: Image.network(Api.i.fileUrl(v.file), headers: Api.i.imageHeaders, fit: BoxFit.cover))),
-            title: Text(v.note == 'photo' || v.note == 'blank' ? _s.t('original') : v.note, maxLines: 2, overflow: TextOverflow.ellipsis),
+            title: Text(v.note == 'photo' || v.note == 'blank' ? _s.t('original') : v.note == 'sketch' ? _s.t('myDrawing') : v.note, maxLines: 2, overflow: TextOverflow.ellipsis),
             subtitle: Text(_ago(v.at)),
             onTap: () {
               if (_s.busy != null) return;

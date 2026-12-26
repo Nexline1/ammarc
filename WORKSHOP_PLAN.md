@@ -188,3 +188,45 @@ bund wall and tank · cable route · control room or small house from a hand ske
 
 ## Not in this part
 Certified calculations, stress analysis, and accounts for many companies (Phase 8, still behind its gate).
+
+---
+
+# Part C: simpler, smoother, safer (22 Dec 2026)
+
+The rule for every screen: one obvious next step, few words, nothing shown twice. The brand (paper, graphite, copper) stays.
+
+**How the loops work.** Each loop is: look, fix, check against its pass marks on a phone-size and a wide screen, look again. It ends only when a fresh look finds nothing important. A failed mark goes back to "fix".
+
+## What the audit found
+
+| # | Where | Problem | Kind |
+|---|---|---|---|
+| 1 | Workshop | Colour is at the bottom of the second tab; a tapped part opens on a paragraph | design |
+| 2 | Workshop | Ground is hidden in the "…" menu | design |
+| 3 | Workshop | Five tabs in small capitals, a view caption and a rule card nobody needs | wording |
+| 4 | Home | Workshop is there twice; drawing is hidden off the right edge | design |
+| 5 | Home | "Start from a sketch" made a blank board but never opened it | bug |
+| 6 | Drawing | No pencil at all: only red marks. 8 small tools in one row, and Close and Done do the same thing | design |
+| 7 | Drawing | Strokes start late, have corners, and the whole picture is redrawn on every move | speed |
+| 8 | Drawing | A second finger touching the glass throws the stroke away | bug |
+| 9 | AI | Every line he draws is read as "here", never as a drawing of a thing; the image model never sees it | understanding |
+| 10 | App | Any error at start shows a password page | bug |
+| 11 | App | A wallpaper-shaped picture finished after a restart comes out squashed | bug |
+| 12 | Server | Two quick saves can reach the backup in the wrong order, so a restart brings back the older one | data loss |
+| 13 | Server | One failed download at start silently resets his rules and learned words, then saves over the good copy | data loss |
+| 14 | Server | A device with a wrong clock blocks everyone's later saves | data loss |
+| 15 | Server | 8 wrong passwords from anyone, anywhere, lock Ammar out for 15 minutes | security |
+| 16 | Server | Junk requests from strangers count as failures and send alert emails; errors show file paths | security |
+| 17 | Server | Voice has no daily limit; known holes in two packages; the app can be framed by another site | security |
+
+## Loop 1: Workshop
+Pass marks: colour and ground each reachable in one tap from where he is; no text above two lines in a panel; every tap target 40 px or more; works at 390, 844x390 and 1280.
+
+## Loop 2: Drawing
+Pass marks: a line starts on touch and shows no corners; a resting second finger never loses a stroke; at most 5 tools; a rough drawing goes to the AI as a drawing, and the image model receives it; the AI says what it thinks it is, and asks only when two readings differ.
+
+## Loop 3: Bugs and holes
+Pass marks: a test for each of 5, 8 and 10 to 16 that fails on the old code; then a fresh review of the changes, repeated until it finds nothing important.
+
+## Not in this round
+Real AI test on real sketches (needs Anthropic credit), an Android build, accounts for more people.

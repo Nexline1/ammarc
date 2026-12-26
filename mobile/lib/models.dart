@@ -26,26 +26,29 @@ class SceneElement {
 }
 
 class Mark {
-  Mark({required this.uid, required this.type, required this.points, this.text, this.width});
-  final String uid, type; // pen | point | arrow | dimension | text
+  Mark({required this.uid, required this.type, required this.points, this.text, this.width, this.color});
+  final String uid, type; // pen | point | arrow | dimension | text | erase | sketch (a line he drew of the thing itself)
   final List<Pt> points;
   String? text;
-  final double? width; // pen only: a brush stroke this thick paints an area
-  factory Mark.fromJson(Json j) => Mark(uid: j['uid'], type: j['type'], points: _pts(j['points']), text: j['text'], width: (j['width'] as num?)?.toDouble());
-  Json toJson() => {'uid': uid, 'type': type, 'points': points, if (text != null) 'text': text, if (width != null) 'width': width};
+  final double? width; // pen: a brush stroke this thick paints an area; sketch: the pencil's width
+  final String? color; // sketch only: a name from inks
+  factory Mark.fromJson(Json j) => Mark(uid: j['uid'], type: j['type'], points: _pts(j['points']), text: j['text'], width: (j['width'] as num?)?.toDouble(), color: j['color']);
+  Json toJson() => {'uid': uid, 'type': type, 'points': points, if (text != null) 'text': text, if (width != null) 'width': width, if (color != null) 'color': color};
 }
 
 class Scene {
-  Scene({List<SceneElement>? elements, List<Mark>? marks, this.pxPerCm}) : elements = elements ?? [], marks = marks ?? [];
+  Scene({List<SceneElement>? elements, List<Mark>? marks, this.pxPerCm, this.drawing = false}) : elements = elements ?? [], marks = marks ?? [];
   final List<SceneElement> elements;
   final List<Mark> marks;
   double? pxPerCm;
+  bool drawing; // sent with a request: the picture itself is his hand drawing, not a photo
   factory Scene.fromJson(Json j) => Scene(
         elements: [for (final e in j['elements'] as List) SceneElement.fromJson(e)],
         marks: [for (final m in j['marks'] as List) Mark.fromJson(m)],
         pxPerCm: (j['scale']?['pxPerCm'] as num?)?.toDouble(),
+        drawing: j['drawing'] == true,
       );
-  Json toJson() => {'elements': [for (final e in elements) e.toJson()], 'marks': [for (final m in marks) m.toJson()], if (pxPerCm != null) 'scale': {'pxPerCm': pxPerCm}};
+  Json toJson() => {'elements': [for (final e in elements) e.toJson()], 'marks': [for (final m in marks) m.toJson()], if (pxPerCm != null) 'scale': {'pxPerCm': pxPerCm}, if (drawing) 'drawing': true};
 }
 
 class Version {

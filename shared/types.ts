@@ -29,10 +29,11 @@ export type SceneElement = z.infer<typeof SceneElement>;
 const Pt = z.tuple([z.number(), z.number()]);
 export const Mark = z.object({
   uid: z.string(),
-  type: z.enum(['pen', 'point', 'arrow', 'dimension', 'text', 'erase']), // erase: eraser strokes over what he wants gone
+  type: z.enum(['pen', 'point', 'arrow', 'dimension', 'text', 'erase', 'sketch']), // sketch: a pencil line of the thing itself, not a pointer; erase: eraser strokes over what he wants gone
   points: z.array(Pt), // pen: path; point: [p]; arrow/dimension: [from, to]; text: [anchor]
   text: z.string().optional(), // dimension value ("90 cm") or note text
   width: z.number().positive().optional(), // pen only: a brush stroke this thick (image px) paints an area, instead of a circle around it
+  color: z.string().max(20).optional(), // sketch only
 });
 export type Mark = z.infer<typeof Mark>;
 
@@ -41,6 +42,7 @@ export const Scene = z.object({
   marks: z.array(Mark),
   // Set from one dimension line on something of known size. Approximate: true near that plane only.
   scale: z.object({ pxPerCm: z.number().positive() }).optional(),
+  drawing: z.boolean().optional(), // the picture itself is his hand drawing on blank paper, not a photo
 });
 export type Scene = z.infer<typeof Scene>;
 

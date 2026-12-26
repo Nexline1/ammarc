@@ -69,6 +69,16 @@ Future<ui.Image> currentBase() async {
 /// The check found a problem and the fix is already running: no second automatic fix on top of that one.
 bool _autoFixing = false;
 
+/// What he drew on a blank page becomes a picture of its own, in the chat: the AI and the image model then both see
+/// the drawing itself, and he can go back to it. (Drawn on a photo, the lines go along on top of the photo instead.)
+Future<void> _keepDrawing() async {
+  final p = _s.project, sc = p?.scene;
+  if (p == null || sc == null || p.version?.note != 'blank' || sc.elements.isNotEmpty || !sc.marks.any((m) => m.type == 'sketch')) return;
+  try {
+    await newBase(await png(await compose(await currentBase(), sc, marks: 'all')), 'sketch');
+  } catch (_) {/* not saved: it still goes along as lines on the page */}
+}
+
 /// [shown] is what his bubble says when the sentence sent is longer (a tap like "Make it real").
 Future<void> runTurn(String sentence, {String? shown, bool autoFix = false}) async {
   sentence = sentence.trim();
@@ -88,6 +98,7 @@ Future<void> runTurn(String sentence, {String? shown, bool autoFix = false}) asy
     _s.hint = _s.awaiting = _s.selected = null;
     _s.draft = '';
   });
+  await _keepDrawing();
   _s.addMessage('user', shown ?? sentence);
   if (RegExp(r'^(Untitled idea|New idea|فكرة جديدة)$').hasMatch(_s.project!.name)) _s.edit((p) => p.name = (shown ?? sentence).substring(0, math.min(48, (shown ?? sentence).length)), undoable: false);
   _autoFixing = autoFix;
@@ -97,6 +108,7 @@ Future<void> runTurn(String sentence, {String? shown, bool autoFix = false}) asy
     final scene = Scene.fromJson(project.scene.toJson()); // the exact scene Claude plans on is the scene that gets rendered
     // The size labels Ammarc drew itself ("+10 cm") are for him, not marks of his: Claude never sees them as M1, M2.
     scene.marks.removeWhere((m) => m.uid.startsWith('auto'));
+    scene.drawing = project.version!.note == 'sketch';
     final base = await currentBase();
     final w = base.width, h = base.height;
     final empty = project.version!.note == 'blank' && scene.elements.isEmpty && scene.marks.isEmpty;
@@ -260,42 +272,45 @@ Future<void> pickAt(double x, double y) async {
 }
 
 void _askWhere(String sentence) => _s.update(() {
-      _s.tool = Tool.pen;
+      _s.tool = Tool.brush;
       _s.hint = _s.t('tapWhere');
       _s.awaiting = sentence;
     });
 
-Future<void> _render(String sentence, Map<String, dynamic> plan, String lang, Scene scene, ui.Image base,
-    void Function(String, {List<Chip2>? chips, String? rule, String? fix}) reply, bool Function() here) async {
-  var w = base.width, h = base.height;
-  final parent = _s.project!.current;
-  Masks? masks;
-  String? mask;
+/// What the image model works on: the picture with what he placed and drew, and which part of it may change.
+/// Making a picture and picking one up after a restart both go through here, so both come out the same shape.
+Future<({ui.Image base, ui.Image composite, Masks? masks, bool nowhere})> _frame(Map<String, dynamic> plan, Scene scene, ui.Image base) async {
+  var composite = await compose(base, scene, marks: 'sketch'); // photo + dropped elements + his drawing, no red marks
+  final w = base.width, h = base.height, short = math.min(w, h);
   // A new shape (phone wallpaper, banner): the picture goes on a bigger canvas and only the new space is painted.
   final ratio = switch (plan['aspect']) { 'portrait' => 2 / 3, 'landscape' => 3 / 2, 'square' => 1.0, _ => null };
-  ui.Image? composite;
-  if (ratio != null && ((w / h) - ratio).abs() > 0.03) {
-    final (wide, region) = await extendCanvas(await compose(base, scene), ratio);
-    composite = wide;
+  if (ratio != null && ((w / h) - ratio).abs() > 0.03 && !scene.drawing) {
+    final (wide, region) = await extendCanvas(composite, ratio);
     base = (await extendCanvas(base, ratio)).$1;
-    w = base.width;
-    h = base.height;
-    masks = buildMasks(region, w, h, 0, math.max(4, (math.min(w, h) * 0.02).round()));
-  } else if (plan['action'] == 'edit' && plan['region'] != 'whole') {
-    final region = await regionMask(scene, plan['region'] as String, w, h, boxes: _boxes(plan));
-    if (region == null) {
-      // An edit with nothing marked would regenerate the whole picture: ask for the spot instead.
-      reply(_s.t('tapWhere'));
-      _askWhere(sentence);
-      return;
-    }
-    final short = math.min(w, h);
-    final expand = ((math.min(25.0, math.max(0.0, (plan['expand_pct'] as num).toDouble())) / 100) * short).round();
-    masks = buildMasks(region, w, h, expand, math.max(4, (short * 0.012).round()));
+    return (base: base, composite: wide, masks: buildMasks(region, base.width, base.height, 0, math.max(4, (math.min(base.width, base.height) * 0.02).round())), nowhere: false);
   }
+  if (plan['action'] != 'edit' || plan['region'] == 'whole') return (base: base, composite: composite, masks: null, nowhere: false);
+  final region = await regionMask(scene, plan['region'] as String, w, h, boxes: _boxes(plan));
+  if (region == null) return (base: base, composite: composite, masks: null, nowhere: true);
+  final expand = ((math.min(25.0, math.max(0.0, (plan['expand_pct'] as num).toDouble())) / 100) * short).round();
+  return (base: base, composite: composite, masks: buildMasks(region, w, h, expand, math.max(4, (short * 0.012).round())), nowhere: false);
+}
+
+Future<void> _render(String sentence, Map<String, dynamic> plan, String lang, Scene scene, ui.Image base,
+    void Function(String, {List<Chip2>? chips, String? rule, String? fix}) reply, bool Function() here) async {
+  final parent = _s.project!.current;
+  final f = await _frame(plan, scene, base);
+  if (f.nowhere) {
+    // An edit with nothing marked would regenerate the whole picture: ask for the spot instead.
+    reply(_s.t('tapWhere'));
+    _askWhere(sentence);
+    return;
+  }
+  base = f.base;
+  final w = base.width, h = base.height, composite = f.composite, masks = f.masks;
+  String? mask;
 
   _s.update(() => _s.busy = _s.t('rendering'));
-  composite ??= await compose(base, scene); // photo + dropped elements, no red marks
   final basePx = await rgba(base);
   final (W, H) = apiSize(w, h);
   if (masks != null) mask = await apiMask(masks.paintable, w, h, W, H);
@@ -357,16 +372,10 @@ Future<void> resumeRender() async {
     final plan = pending['plan'] as Map<String, dynamic>;
     final scene = Scene.fromJson(pending['scene'] as Map<String, dynamic>);
     final base = await loadImage(Api.i.fileUrl(parent.file));
-    final w = base.width, h = base.height;
-    Masks? masks;
-    if (plan['action'] == 'edit' && plan['region'] != 'whole') {
-      final region = await regionMask(scene, plan['region'] as String, w, h, boxes: _boxes(plan));
-      final short = math.min(w, h);
-      final expand = ((math.min(25.0, math.max(0.0, (plan['expand_pct'] as num).toDouble())) / 100) * short).round();
-      if (region != null) masks = buildMasks(region, w, h, expand, math.max(4, (short * 0.012).round()));
-    }
+    final f = await _frame(plan, scene, base);
+    final w = f.base.width, h = f.base.height;
     final res = await Api.i.poll(pending['job'] as String) as Map;
-    await _finish(pending, await _pasted(res['b64'] as String, w, h, await rgba(base), masks, plan), base, here, reply);
+    await _finish(pending, await _pasted(res['b64'] as String, w, h, await rgba(f.base), f.masks, plan), f.base, here, reply);
   } catch (e) {
     await prefs.remove(_pendingKey);
     reply(friendlyError(e));

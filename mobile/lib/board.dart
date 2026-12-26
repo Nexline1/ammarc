@@ -1,6 +1,7 @@
 // The board: his photo, dropped elements and red marks, drawn natively — handled like Canva on a phone.
 // One finger: the tool (paint, circle, arrow…), or move a selected element. Two fingers: zoom and pan,
 // or pinch/rotate the selected element when they land on it. Corner handles resize, the knob rotates.
+import 'dart:async';
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 
@@ -13,6 +14,7 @@ import 'api.dart';
 import 'models.dart';
 import 'raster.dart';
 import 'state.dart';
+import 'stroke.dart';
 import 'turn.dart';
 
 const _accent = Color(0xFF0D0D0D);
@@ -24,7 +26,7 @@ class BoardView extends StatefulWidget {
   State<BoardView> createState() => _BoardViewState();
 }
 
-enum _Drag { none, view, move, resize, corner, rotate, pinch, draw }
+enum _Drag { none, view, move, resize, corner, rotate, pinch }
 
 class _BoardViewState extends State<BoardView> {
   final s = AppState.i;
@@ -39,7 +41,14 @@ class _BoardViewState extends State<BoardView> {
 
   _Drag drag = _Drag.none;
   int corner = 0; // the perspective corner being dragged
+  // The line under his finger. It is captured straight from the touch (a gesture waits until it is sure, which made
+  // every line start late) and painted on its own layer, so the photo isn't drawn again for each point.
   Mark? draft;
+  final _ink = ValueNotifier(0);
+  int? _finger; // the finger that draws
+  final _down = <int>{}; // fingers on the glass
+  bool _rubbing = false, _rubbed = false, _drew = false, _tidied = false, _line = false;
+  Timer? _still; // held still at the end: tidy the line into the shape he meant
   double startScale = 1;
   Offset startFocalWorld = Offset.zero, grab = Offset.zero, startLocal = Offset.zero;
   // Where the finger first touched. A drag is only reported once the finger has moved a little, so
@@ -58,6 +67,8 @@ class _BoardViewState extends State<BoardView> {
   @override
   void dispose() {
     s.removeListener(_sync);
+    _still?.cancel();
+    _ink.dispose();
     super.dispose();
   }
 
@@ -125,8 +136,8 @@ class _BoardViewState extends State<BoardView> {
     return null;
   }
 
-  Mark? hitMark(Offset w) {
-    final tol = math.max(short * 0.03, 24 / scale);
+  Mark? hitMark(Offset w, [double? within]) {
+    final tol = within ?? math.max(short * 0.03, 24 / scale);
     double segDist(Offset p, Offset a, Offset b) {
       final ab = b - a, t = ab.distanceSquared == 0 ? 0.0 : (((p - a).dx * ab.dx + (p - a).dy * ab.dy) / ab.distanceSquared).clamp(0.0, 1.0);
       return (p - (a + ab * t)).distance;
@@ -153,16 +164,117 @@ class _BoardViewState extends State<BoardView> {
     return (corners, knob);
   }
 
-  void _addMark(String type, List<Pt> points, {String? text, double? width}) {
-    final m = Mark(uid: uid(), type: type, points: points, text: text, width: width);
+  void _addMark(String type, List<Pt> points, {String? text, double? width, String? color}) {
+    final m = Mark(uid: uid(), type: type, points: points, text: text, width: width, color: color);
     s.edit((p) => p.scene.marks.add(m));
     HapticFeedback.lightImpact();
     // "Tap where": the spot he just marked answers the question, so the sentence goes again.
     final again = s.awaiting;
-    if (again != null && type != 'text') {
+    if (again != null && type != 'text' && type != 'sketch') {
       s.update(() => s.awaiting = s.hint = null);
       runTurn(again);
     }
+  }
+
+  static const _byHand = {Tool.sketch, Tool.brush, Tool.pen, Tool.arrow, Tool.eraser};
+  bool get _blank => s.project?.version?.note == 'blank';
+  double get _brush => short * brushShare[s.brushSize];
+
+  void _touch(PointerDownEvent e) {
+    downLocal = e.localPosition;
+    _down.add(e.pointer);
+    _drew = false;
+    if (_down.length > 1) return _lift(second: true);
+    if (e.buttons > 1 || base == null || s.busy != null || s.peek || !_byHand.contains(s.tool)) return;
+    final w = world(e.localPosition), sel = selectedElement;
+    if (sel != null) {
+      final (corners, knob) = handles(sel);
+      if (hitElement(w)?.uid == sel.uid || [...corners, knob].any((c) => (c - e.localPosition).distance < 28)) return; // that moves or sizes it
+    }
+    _finger = e.pointer;
+    _heldAt = e.localPosition;
+    _tidied = _line = _rubbed = false;
+    // On his own drawing the eraser rubs out lines. On a photo it means "take this thing away".
+    _rubbing = s.tool == Tool.eraser && (_blank || hitMark(w, 14 / scale)?.type == 'sketch');
+    if (_rubbing) return _rub(w);
+    draft = Mark(
+      uid: 'draft',
+      type: switch (s.tool) { Tool.sketch => 'sketch', Tool.arrow => 'arrow', Tool.eraser => 'erase', _ => 'pen' },
+      points: [[w.dx, w.dy], if (s.tool == Tool.arrow) [w.dx, w.dy]],
+      width: switch (s.tool) { Tool.sketch => short * inkShare[s.inkSize], Tool.brush || Tool.eraser => _brush, _ => null },
+      color: s.tool == Tool.sketch ? inks[s.ink].$1 : null,
+    );
+    _ink.value++;
+  }
+
+  void _slide(PointerMoveEvent e) {
+    if (e.pointer != _finger) return;
+    final w = world(e.localPosition), m = draft;
+    if (_rubbing) return _rub(w);
+    if (m == null) return;
+    if (m.type == 'arrow' || _line) {
+      final end = _line ? straightEnd(Offset(m.points[0][0], m.points[0][1]), w) : w;
+      m.points[1] = [end.dx, end.dy];
+    } else if (!_tidied) {
+      final last = m.points.last;
+      if ((Offset(last[0], last[1]) - w).distance < 0.8 / scale) return;
+      m.points.add([w.dx, w.dy]);
+    }
+    _ink.value++;
+    if (m.type == 'sketch' && !_tidied && (e.localPosition - _heldAt).distance > 5) {
+      _heldAt = e.localPosition;
+      _still?.cancel();
+      _still = Timer(const Duration(milliseconds: 550), _tidyNow);
+    }
+  }
+
+  Offset _heldAt = Offset.zero;
+
+  void _tidyNow() {
+    final m = draft;
+    if (m == null || _finger == null) return;
+    final t = tidy([for (final p in m.points) Offset(p[0], p[1])]);
+    if (t == null || pathLength(t.pts) * scale < 24) return;
+    m.points
+      ..clear()
+      ..addAll([for (final p in t.pts) [p.dx, p.dy]]);
+    _tidied = true;
+    _line = t.line;
+    HapticFeedback.mediumImpact();
+    _ink.value++;
+  }
+
+  void _rub(Offset w) {
+    for (var hit = hitMark(w, _brush / 2); hit != null; hit = hitMark(w, _brush / 2)) {
+      final id = hit.uid;
+      s.edit((p) => p.scene.marks.removeWhere((m) => m.uid == id), undoable: !_rubbed); // one sweep, one undo
+      if (!_rubbed) HapticFeedback.lightImpact();
+      _rubbed = _drew = true;
+    }
+  }
+
+  void _up(PointerEvent e) {
+    _down.remove(e.pointer);
+    if (e.pointer == _finger) _lift(cancelled: e is PointerCancelEvent);
+  }
+
+  /// The line is finished. A [second] finger ends it too (he wants to zoom): a real line stays, a stray dot goes.
+  void _lift({bool second = false, bool cancelled = false}) {
+    final m = draft;
+    _still?.cancel();
+    _finger = draft = null;
+    _rubbing = false;
+    _ink.value++;
+    if (m == null || base == null) return;
+    var pts = [for (final p in m.points) Offset(p[0], p[1])];
+    final far = pathLength(pts) * scale;
+    if (far < (second || cancelled ? 24 : 4)) return; // a tap: _tap decides what it means
+    _drew = true;
+    if (s.selected != null) _select(null);
+    if (m.type == 'sketch' && !_tidied) pts = fewest(steady(pts), 0.35 / scale);
+    if (m.type == 'arrow' && far < 14) return;
+    double r(double v) => (v * 10).round() / 10;
+    _addMark(m.type, [for (final p in pts) [r(p.dx), r(p.dy)]], width: m.width, color: m.color);
   }
 
   void _select(String? id) {
@@ -171,15 +283,15 @@ class _BoardViewState extends State<BoardView> {
   }
 
   Future<void> _tap(Offset local) async {
-    if (base == null || s.busy != null || s.peek) return;
+    if (_drew || base == null || s.busy != null || s.peek) return; // that touch already drew or rubbed out a line
     final w = world(local);
     if (s.tool == Tool.eraser) {
       final hit = hitMark(w)?.uid ?? hitElement(w)?.uid;
       if (hit != null) {
         HapticFeedback.lightImpact();
         s.removeItem(hit); // a tap on one of his marks takes the mark away
-      } else {
-        _addMark('erase', [[w.dx, w.dy]], width: short * brushShare[s.brushSize]); // a tap on the photo: remove what's there
+      } else if (!_blank) {
+        _addMark('erase', [[w.dx, w.dy]], width: _brush); // a tap on the photo: remove what's there
       }
       return;
     }
@@ -188,8 +300,10 @@ class _BoardViewState extends State<BoardView> {
     if (e != null) return _select(e.uid);
     if (s.selected != null) return _select(null);
     switch (s.tool) {
+      case Tool.sketch:
+        _addMark('sketch', [[w.dx, w.dy]], width: short * inkShare[s.inkSize], color: inks[s.ink].$1);
       case Tool.brush:
-        _addMark('pen', [[w.dx, w.dy]], width: short * brushShare[s.brushSize]);
+        _addMark('pen', [[w.dx, w.dy]], width: _brush);
       case Tool.point:
         _addMark('point', [[w.dx, w.dy]]);
       case Tool.select:
@@ -255,29 +369,13 @@ class _BoardViewState extends State<BoardView> {
       drag = _Drag.move;
       return;
     }
-    switch (s.tool) {
-      case Tool.brush:
-      case Tool.pen:
-      case Tool.arrow:
-      case Tool.eraser: // scrubbing over the photo: what's under it should go
-        if (s.selected != null) _select(null);
-        drag = _Drag.draw;
-        draft = Mark(
-          uid: 'draft',
-          type: s.tool == Tool.arrow ? 'arrow' : s.tool == Tool.eraser ? 'erase' : 'pen',
-          points: [[w.dx, w.dy], if (s.tool == Tool.arrow) [w.dx, w.dy]],
-          width: s.tool == Tool.brush || s.tool == Tool.eraser ? short * brushShare[s.brushSize] : null,
-        );
-      default:
-        drag = _Drag.view;
-    }
+    drag = _byHand.contains(s.tool) ? _Drag.none : _Drag.view; // drawing tools follow the touch itself (_touch, _slide)
   }
 
   void _update(ScaleUpdateDetails d) {
-    if (d.pointerCount > 1 && (drag == _Drag.draw || drag == _Drag.move)) {
-      // A second finger landed mid-stroke: it becomes a zoom, and the half-drawn mark is dropped.
+    if (d.pointerCount > 1 && (drag == _Drag.none || drag == _Drag.move)) {
+      // A second finger landed: it becomes a zoom. (A line he was drawing is already kept, in _lift.)
       drag = _Drag.view;
-      draft = null;
       startScale = scale;
       startFocalWorld = world(d.localFocalPoint);
     }
@@ -321,17 +419,6 @@ class _BoardViewState extends State<BoardView> {
           _sizeTo(e, d.scale);
           e.rotation = _snap(e0r + d.rotation * 180 / math.pi);
         });
-      case _Drag.draw:
-        final m = draft;
-        if (m == null) return;
-        setState(() {
-          if (m.type == 'pen' || m.type == 'erase') {
-            final last = m.points.last;
-            if ((Offset(last[0], last[1]) - w).distance > 2 / scale) m.points.add([w.dx, w.dy]);
-          } else {
-            m.points[1] = [w.dx, w.dy];
-          }
-        });
       case _Drag.none:
         break;
     }
@@ -357,22 +444,8 @@ class _BoardViewState extends State<BoardView> {
   }
 
   void _end(ScaleEndDetails d) {
-    final m = draft;
-    if (drag == _Drag.draw && m != null) {
-      final a = Offset(m.points.first[0], m.points.first[1]), b = Offset(m.points.last[0], m.points.last[1]);
-      if (m.width != null) {
-        _addMark(m.type, m.points, width: m.width);
-      } else if (m.type == 'pen' && m.points.length > 2) {
-        _addMark('pen', m.points);
-      } else if (m.type == 'arrow' && (a - b).distance > short * 0.02) {
-        _addMark('arrow', m.points);
-      }
-    }
     if ([_Drag.move, _Drag.resize, _Drag.rotate, _Drag.pinch].contains(drag)) s.edit((_) {}, undoable: false); // save where it landed
-    setState(() {
-      draft = null;
-      drag = _Drag.none;
-    });
+    drag = _Drag.none;
   }
 
   @override
@@ -392,7 +465,10 @@ class _BoardViewState extends State<BoardView> {
       final peeking = s.peek && before != null;
       final sel = peeking || preview != null ? null : selectedElement;
       return Listener(
-        onPointerDown: (e) => downLocal = e.localPosition,
+        onPointerDown: _touch,
+        onPointerMove: _slide,
+        onPointerUp: _up,
+        onPointerCancel: _up,
         child: GestureDetector(
         behavior: HitTestBehavior.opaque,
         // No double-tap: it would hold every single tap ~300 ms to rule it out. Fit is a button instead.
@@ -400,33 +476,54 @@ class _BoardViewState extends State<BoardView> {
         onScaleStart: _start,
         onScaleUpdate: _update,
         onScaleEnd: _end,
-        child: CustomPaint(
+        child: Stack(fit: StackFit.expand, children: [
+          RepaintBoundary(child: CustomPaint(
           size: size,
           painter: _BoardPainter(
             base: peeking ? before : (preview ?? base),
             scene: s.project?.scene,
             showScene: preview == null && !peeking,
             arts: arts,
-            draft: draft,
             selected: s.selected,
             scale: scale,
             offset: offset,
             handles: sel == null ? null : handles(sel),
           ),
-        ),
+          )),
+          RepaintBoundary(child: CustomPaint(size: size, painter: _DraftPainter(this))),
+        ]),
         ),
       );
     });
   }
 }
 
+/// Only the line being drawn, over everything else.
+class _DraftPainter extends CustomPainter {
+  _DraftPainter(this.b) : super(repaint: b._ink);
+  final _BoardViewState b;
+  @override
+  void paint(Canvas c, Size size) {
+    final m = b.draft, img = b.base;
+    if (m == null || img == null) return;
+    c.save();
+    c.translate(b.offset.dx, b.offset.dy);
+    c.scale(b.scale);
+    c.clipRect(Rect.fromLTWH(0, 0, img.width.toDouble(), img.height.toDouble()));
+    paintMark(c, m, b.short);
+    c.restore();
+  }
+
+  @override
+  bool shouldRepaint(_DraftPainter old) => true;
+}
+
 class _BoardPainter extends CustomPainter {
-  _BoardPainter({required this.base, required this.scene, required this.showScene, required this.arts, required this.draft, required this.selected, required this.scale, required this.offset, this.handles});
+  _BoardPainter({required this.base, required this.scene, required this.showScene, required this.arts, required this.selected, required this.scale, required this.offset, this.handles});
   final ui.Image? base;
   final Scene? scene;
   final bool showScene;
   final Map<String, Art> arts;
-  final Mark? draft;
   final String? selected;
   final double scale;
   final Offset offset;
@@ -454,7 +551,6 @@ class _BoardPainter extends CustomPainter {
       for (final m in sc.marks) {
         paintMark(c, m, short, selected: m.uid == selected);
       }
-      if (draft != null) paintMark(c, draft!, short);
       c.restore();
     }
     c.restore();
