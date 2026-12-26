@@ -28,10 +28,7 @@ Future<List<ui.Image>> _refPhotos() async {
   final p = _s.project;
   if (p == null) return [];
   // The original photo under the current picture is what's being edited, never a reference.
-  var root = p.versions.where((x) => x.id == p.current).firstOrNull;
-  for (var i = 0; i < 200 && root?.parent != null; i++) {
-    root = p.versions.where((x) => x.id == root!.parent).firstOrNull;
-  }
+  final root = p.path.firstOrNull;
   final recent = p.messages.sublist(math.max(0, p.messages.length - 6));
   for (final m in recent.reversed) {
     if (m.role != 'user' || m.version == null || m.version == p.current || m.version == root?.id) continue;
@@ -120,12 +117,22 @@ Future<void> runTurn(String sentence, {String? shown, bool autoFix = false}) asy
       for (final m in project.messages.sublist(math.max(0, project.messages.length - 9), project.messages.length - 1))
         {'role': m.role, 'text': m.text.isEmpty && m.version != null ? (m.role == 'user' ? '(sent a photo)' : '(showed a picture)') : m.text.substring(0, math.min(1000, m.text.length))}
     ];
+    // The memory: how it started, the picture before this one, what each step changed or missed, what he accepted.
+    final path = project.path, now = path.last;
+    final before = path.length > 2 ? path[path.length - 2] : null; // the first picture is sent as the first
+    Future<String?> old(Version? v) async => v == null || v.note == 'blank' ? null : await forClaude(await loadImage(Api.i.fileUrl(v.file)), max: 768);
+    String cut(String? s, int n) => (s ?? '').substring(0, math.min(n, (s ?? '').length));
     final res = await Api.i.job('turn', {
+      'kind': now.parent != null ? 'made' : const {'blank', 'sketch', 'workshop'}.contains(now.note) ? now.note : 'photo',
+      'trail': [for (final v in path.skip(math.max(0, path.length - 12))) {'asked': v.parent == null ? '' : cut(v.note, 300), 'did': cut(v.did, 600), 'missed': cut(v.missed, 400)}],
+      'design': now.design ?? const [],
+      'first': path.length > 1 ? await old(path.first) : null,
+      'previous': await old(before),
       'sentence': sentence, 'lang': lang, 'w': w, 'h': h, 'scene': scene.toJson(), 'history': history,
       'instructions': _s.folderNotes[project.folder] ?? '', // the project's standing instructions, if it's in one
-      'base': empty ? null : await forClaude(base),
+      'base': empty ? null : await forClaude(base, max: 1536), // small bolts and thin pencil lines have to be readable
       'refs': [for (final r in await _refPhotos()) await forClaude(r)],
-      'overlay': empty ? null : await forClaude(overlay),
+      'overlay': empty ? null : await forClaude(overlay, max: 1536),
     }) as Map<String, dynamic>;
     if (!here()) return;
     final plan = res['plan'] as Map<String, dynamic>;
@@ -164,7 +171,7 @@ Future<void> runTurn(String sentence, {String? shown, bool autoFix = false}) asy
         return;
       case 'make_part':
         _s.update(() => _s.busy = _s.t('rendering'));
-        await Api.i.post('/api/part', {'plan': plan});
+        await Api.i.post('/api/part', {'plan': plan, if (!empty) 'photo': await dataUrl(await _fit1024(base))}); // from his photo, not from its name
         reply(_s.t('partMade'));
         return;
     }
@@ -316,7 +323,12 @@ Future<void> _render(String sentence, Map<String, dynamic> plan, String lang, Sc
   if (masks != null) mask = await apiMask(masks.paintable, w, h, W, H);
   // Only when Claude says his words point at the earlier photo; otherwise an old photo would leak into unrelated edits.
   final refs = <String>[if (plan['use_ref'] == true) for (final r in await _refPhotos()) await dataUrl(await _fit1024(r))];
-  for (final e in scene.elements.where((e) => e.kind == 'part').take(8)) {
+  // Back from 3D to real: the site's own photo goes along, so the place looks like his plant again.
+  final path = _s.project!.path;
+  if (refs.isEmpty && plan['job'] == 'look' && plan['style'] == 'photo' && path.length > 1 && path.last.look == '3d_render' && path.first.note == 'photo') {
+    refs.add(await dataUrl(await _fit1024(await loadImage(Api.i.fileUrl(path.first.file)))));
+  }
+  for (final e in scene.elements.where((e) => e.kind == 'part').take(8 - refs.length)) {
     refs.add(await dataUrl(await _fit1024(await loadImage(Api.i.abs(e.url)))));
   }
 
@@ -405,7 +417,8 @@ Future<void> _finish(Map<String, dynamic> pending, ui.Image last, ui.Image base,
   final file = await Api.i.upload(finalPng);
   await (await SharedPreferences.getInstance()).remove(_pendingKey); // safe on the server now
   if (!here()) return;
-  final v = Version(id: uid(), file: file, note: sentence.substring(0, math.min(140, sentence.length)), parent: parent, at: DateTime.now().millisecondsSinceEpoch);
+  final v = Version(id: uid(), file: file, note: sentence.substring(0, math.min(140, sentence.length)), parent: parent, at: DateTime.now().millisecondsSinceEpoch,
+      did: plan['change'] as String?, look: plan['style'] as String?, design: (plan['design'] as List?)?.cast<String>());
   // What was rendered is now part of the picture; dimensions, notes and anything not in the plan's scene stay.
   final used = {...scene.elements.map((e) => e.uid), ...scene.marks.where((m) => m.type != 'dimension' && m.type != 'text').map((m) => m.uid)};
   final keepScale = masked; // a local edit keeps the camera, so the scale still holds
@@ -434,15 +447,18 @@ Future<void> _finish(Map<String, dynamic> pending, ui.Image last, ui.Image base,
     }
   });
   _s.update(() => _s.tool = Tool.select);
-  _check(sentence, plan, base, last, lang, reply);
+  _check(sentence, plan, base, last, lang, reply, v.id);
 }
 
-Future<void> _check(String sentence, Map<String, dynamic> plan, ui.Image before, ui.Image after, String lang, void Function(String, {List<Chip2>? chips, String? rule, String? fix}) reply) async {
+Future<void> _check(String sentence, Map<String, dynamic> plan, ui.Image before, ui.Image after, String lang, void Function(String, {List<Chip2>? chips, String? rule, String? fix}) reply, String version) async {
+  final pid = _s.project?.id;
   try {
     final c = await Api.i.post('/api/check', {'sentence': sentence, 'plan': plan, 'before': await forClaude(before), 'after': await forClaude(after), 'lang': lang}) as Map;
     if (c['ok'] == true || (c['issue'] as String? ?? '').isEmpty) return;
     // A see-through blend is made after the model, so the check (which compares against the solid plan) can't judge it.
     if ((plan['see_through'] as num? ?? 0) > 0) return;
+    // Remembered with the picture, so "again" or a complaint is answered with what was missed, not from scratch.
+    if (_s.project?.id == pid) _s.edit((p) => p.versions.where((v) => v.id == version).firstOrNull?.missed = c['issue'] as String, undoable: false);
     final fix = (c['fix'] as String?) ?? '';
     // A visible mistake is fixed once without asking him: he shouldn't have to spot it and ask again.
     // The fixed picture isn't checked a second time; if it's still off, the issue shows with a Fix it button.

@@ -52,12 +52,18 @@ class Scene {
 }
 
 class Version {
-  Version({required this.id, required this.file, required this.note, this.parent, required this.at});
+  Version({required this.id, required this.file, required this.note, this.parent, required this.at, this.did, this.missed, this.look, this.design});
   final String id, file, note;
   final String? parent;
   final int at;
-  factory Version.fromJson(Json j) => Version(id: j['id'], file: j['file'], note: j['note'], parent: j['parent'], at: (j['at'] as num).toInt());
-  Json toJson() => {'id': id, 'file': file, 'note': note, 'parent': parent, 'at': at};
+  // The memory of the idea. It sits on the picture, so going back to an earlier one brings back what was true then.
+  final String? did, look; // what this picture changed; its style (photo, 3d_render, drawing)
+  String? missed; // what the check found wrong with it
+  final List<String>? design; // everything he has accepted up to here
+  factory Version.fromJson(Json j) => Version(id: j['id'], file: j['file'], note: j['note'], parent: j['parent'], at: (j['at'] as num).toInt(),
+      did: j['did'], missed: j['missed'], look: j['look'], design: (j['design'] as List?)?.cast<String>());
+  Json toJson() => {'id': id, 'file': file, 'note': note, 'parent': parent, 'at': at,
+      if (did != null) 'did': did, if (missed != null) 'missed': missed, if (look != null) 'look': look, if (design != null) 'design': design};
 }
 
 class Chip2 {
@@ -115,6 +121,17 @@ class Project {
   Json? pitch; // kept as-is so the web app's proposal deck still finds it
 
   Version? get version => versions.where((v) => v.id == current).firstOrNull;
+
+  /// The pictures that led to the current one, first to last. Pictures he went back from are not on it.
+  List<Version> get path {
+    final out = <Version>[];
+    for (var v = version; v != null && !out.contains(v);) {
+      out.insert(0, v);
+      final up = v.parent;
+      v = versions.where((x) => x.id == up).firstOrNull;
+    }
+    return out;
+  }
   factory Project.fromJson(Json j) => Project(
         id: j['id'], name: j['name'], updatedAt: (j['updatedAt'] as num).toInt(), current: j['current'],
         versions: [for (final v in j['versions'] as List) Version.fromJson(v)],

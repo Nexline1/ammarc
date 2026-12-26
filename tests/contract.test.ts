@@ -2,16 +2,16 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { beforeAll, describe, expect, it } from 'vitest';
-import { Plan, TurnRequest, type Scene } from '../shared/types.ts';
+import { type DrawPlan, Plan, TurnRequest, type Scene } from '../shared/types.ts';
 import { compilePrompt } from '../server/compile.ts';
 import { describeScene } from '../server/claude.ts';
 import { mockPlan } from '../server/mock.ts';
 
-const plan: Plan = {
+const plan: DrawPlan = {
   action: 'edit', region: 'elements', expand_pct: 0, change: 'Replace the placeholder with a real steel inspection door.',
   items: [{ tag: 'E1', what: 'hinged steel inspection door', material: 'steel', size_cm: '90 × 60 cm', position: 'as placed', orientation: 'hinge on the left' }],
   preserve: ['yellow handrail on the left', 'gas hose under the burner ramp'], style: 'photo',
-  assumptions: [], reply: 'Adding the door.', rule_suggestion: '', part_name: '', remove_boxes: [], confirm: false, see_through: 0, see_through_existing: false, use_ref: false, aspect: 'keep',
+  assumptions: [], reply: 'Adding the door.', rule_suggestion: '', part_name: '', remove_boxes: [], confirm: false, see_through: 0, see_through_existing: false, use_ref: false, aspect: 'keep', design_add: [], design_drop: [], job: 'edit', design: [],
 };
 const scene: Scene = {
   elements: [{ uid: 'a', kind: 'catalog', ref: 'inspection-door', name: 'Inspection door', prompt: 'hinged steel inspection door', x: 500, y: 400, w: 200, h: 150, rotation: 0, flipX: false, hinge: 'left', sizeCm: [90, 60], url: '/elements/inspection-door.svg' }],
@@ -21,7 +21,7 @@ const scene: Scene = {
 describe('compilePrompt', () => {
   it('produces the fixed CHANGE / ITEMS / KEEP EXACTLY / STYLE structure', () => {
     const p = compilePrompt(plan, scene);
-    expect(p).toMatch(/^CHANGE: /);
+    expect(p).toMatch(/^TASK: .+\n\nCHANGE: /);
     expect(p).toContain('ITEMS:');
     expect(p).toContain('KEEP EXACTLY');
     expect(p).toContain('yellow handrail on the left');
@@ -114,9 +114,9 @@ describe('his own drawing', () => {
   it('is told to the image model as the design, with no pencil left', () => {
     const page = compilePrompt({ ...plan, region: 'whole', style: 'photo' }, { elements: [], marks: [], drawing: true });
     expect(page).toContain('rough hand sketch');
-    expect(page).not.toContain('matching the existing photo');
+    expect(page).not.toContain('as image 1. True wear');
     const photo = compilePrompt(plan, { elements: [], marks: [line('orange')] });
     expect(photo).toContain('HAND DRAWING ON THE PHOTO');
-    expect(photo).toContain('matching the existing photo');
+    expect(photo).toContain('as image 1. True wear');
   });
 });
