@@ -72,6 +72,7 @@ ThemeData brandTheme() => ThemeData(
       canvasColor: warmPaper,
       drawerTheme: DrawerThemeData(backgroundColor: paperRaised),
       bottomSheetTheme: BottomSheetThemeData(backgroundColor: paperRaised, surfaceTintColor: Colors.transparent),
+      dialogTheme: DialogThemeData(backgroundColor: paperRaised, surfaceTintColor: Colors.transparent, titleTextStyle: display(20, weight: 650)),
       iconTheme: IconThemeData(color: graphite),
       dividerColor: paperLine,
       // One motion language for every page: iPhone keeps its native slide and swipe-back; Android fades forward.

@@ -3,7 +3,7 @@
 import Anthropic from '@anthropic-ai/sdk';
 import { betaZodOutputFormat } from '@anthropic-ai/sdk/helpers/beta/zod';
 import type { z } from 'zod';
-import { Check, Email, Located, PartFromPhoto, Pitch, Plan, Recognised, type Memory, type Scene, type TurnRequest } from '../shared/types.ts';
+import { Check, Email, Located, PartFromPhoto, Pitch, Plan, Recognised, type Memory, type Scene, type TurnRequest, Model3D, type SketchRequest } from '../shared/types.ts';
 
 const MODEL = process.env.CLAUDE_MODEL || 'claude-opus-5-5';
 const CHECK_MODEL = process.env.CHECK_MODEL || 'claude-haiku-5-5';
@@ -203,6 +203,40 @@ can_make=false when the photo shows no single clear piece of equipment (a whole 
 en: 1–3 words in English; ar: the same in Gulf Arabic; reply: one short sentence in ${lang === 'ar' ? 'Gulf Arabic' : 'simple English'}.`;
   const text = hint ? `His note about it: "${hint}"` : 'No size note from him.';
   return PartFromPhoto.parse(await ask(MODEL, PartFromPhoto, system, [imageBlock(image), { type: 'text', text }], 'medium'));
+}
+
+/** His hand sketch, photo or words, as an editable 3D model. With a draft and its picture: compare and correct it. */
+export async function sketchTo3D(r: SketchRequest): Promise<Model3D> {
+  const system = `An engineer at an aluminium smelter shows you a hand sketch, a photo of a thing, or describes it. Rebuild it as a simple, clean 3D model from the building blocks below. He then edits it by hand, so choose the few blocks a draughtsman would: right proportions and right connections matter more than small detail.
+
+Axes: x to the right, y up, z towards the viewer. Everything in cm. The floor is y = 0. Centre the model on x = 0, z = 0.
+
+Blocks
+- blocks: a solid pulled along one direction. base 'box' or 'round' (a cylinder), or 'outline' for any other flat shape (L, T, triangle, plate with a slope). Standing (lying 'no'): the outline is seen from above as [x, z]. Lying along 'x' or 'z': the outline is seen from the end as [across, up], where up is measured from its lowest point (y = 0 there). w, h, d are always the real overall sizes along x, y, z whichever way it lies. top 'narrower' (hopper, chimney) or 'point' (cone, pyramid) only when standing. holes go right through along the pull direction, with positions in the outline's own axes: a bolt hole through a plate that stands upright needs that plate made lying along the direction of the hole.
+- walls: one per straight wall, from [x, z] to [x, z] along its middle line, square to the axes. Neighbouring walls share the same corner point exactly. openings: along = distance from 'from' to the middle of the opening; sill = height of its bottom (0 for a door).
+- roof 'gable' puts a pitched roof over all the walls. Never make that roof from blocks as well.
+- pipes: a run through points, each stretch along one axis only, with elbows put in for you at the corners.
+- parts: real equipment from the library, by id, at = where its base stands, turns = quarter turns. Use one whenever the sketch shows that thing (a pump, a gate valve, a ladder, a handrail) instead of imitating it with blocks.
+
+How to work
+1. Say to yourself what the thing is and what each line in the sketch stands for. A single sketch hides the back: complete it the way such a thing is normally made (four legs, not the two you can see).
+2. Sizes: every number he wrote is exact, whatever the drawing's proportions (mm and m become cm). For the rest, use real-life sizes: a door 90 x 210, a wall 240 to 300 high and 15 to 20 thick, a table 75 high, a plate 1 to 2 thick, a handrail 110. sizes = 'his' only if he gave sizes.
+3. Place each block so it touches what holds it: a leg reaches from the floor to the underside of the top; a bracket's plate is flush with its arm. Nothing floats, nothing is buried in something else. Check the sums: at[1] + h of the lower one = at[1] of the one resting on it.
+4. Colours as drawn or as the real thing usually is.
+- can_make = false only when there is nothing to build (a person, text only, an unreadable scribble); say in reply what would help.
+- Leave lists you don't need empty. outline is [] unless base is 'outline'.
+en: 1-4 words; ar: the same in Bahraini Arabic; each block's names likewise. reply: one short sentence in ${r.lang === 'ar' ? 'Bahraini Arabic' : 'simple English'}, naming the main size you guessed if you guessed.`;
+  const content: Anthropic.Beta.BetaContentBlockParam[] = [];
+  if (r.image) content.push(imageBlock(r.image));
+  if (r.render) content.push(imageBlock(r.render));
+  const words = r.hint.trim() ? `His words: "${r.hint.trim()}"` : 'He wrote nothing with it.';
+  content.push({
+    type: 'text',
+    text: r.draft && r.render
+      ? `${r.image ? 'Image 1 is what he gave you. Image 2' : 'The image'} is how your first model looks when built, seen from the front right and above.\n${words}\nYour first model:\n${JSON.stringify(r.draft)}\n\nCompare them piece by piece: is anything missing, floating, buried, turned the wrong way, or out of proportion? Return the whole corrected model. If it is already right, return it unchanged.`
+      : words,
+  });
+  return Model3D.parse(await ask(MODEL, Model3D, system, content, 'high'));
 }
 
 export async function recogniseParts(image: string, lang: 'en' | 'ar'): Promise<Recognised> {
