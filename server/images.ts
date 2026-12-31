@@ -5,7 +5,7 @@ import type { DrawPlan, Plan, RenderEvent } from '../shared/types.ts';
 
 const EDIT_MODEL = process.env.IMAGE_MODEL_EDIT || 'gpt-image-2.6-sunburst';
 const FAST_MODEL = process.env.IMAGE_MODEL_FAST || 'gpt-image-2.6-flare';
-const QUALITY = (process.env.IMAGE_QUALITY || 'high') as 'low' | 'medium' | 'high'; // high costs under a cent more than medium per picture
+const QUALITY = (process.env.IMAGE_QUALITY || 'max') as 'low' | 'medium' | 'high' | 'xhigh' | 'max'; // max: best picture, slowest and dearest; lower it with IMAGE_QUALITY
 const TRANSCRIBE_MODEL = process.env.TRANSCRIBE_MODEL || 'gpt-transcribe';
 
 let client: OpenAI | null = null;
