@@ -13,6 +13,9 @@ void main() {
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.reset);
       await tester.pumpWidget(const MaterialApp(home: WorkshopView()));
+      // The screen is up before the pictures: they arrive one per frame, so nothing freezes.
+      // (Only on the first run: pictures already drawn once show at once, as they should.)
+      if (name == 'desktop') expect(find.byWidgetPredicate((w) => w is CustomPaint && w.painter is PartPainter).evaluate().length, lessThanOrEqualTo(2));
       await tester.pumpAndSettle();
       final drawn = find.byWidgetPredicate((w) => w is CustomPaint && w.painter is PartPainter, skipOffstage: false);
       expect(drawn.evaluate().length, inInclusiveRange(1, 45));
