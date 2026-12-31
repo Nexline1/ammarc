@@ -256,6 +256,7 @@ export const Project = z.object({
   folder: z.string().max(80).optional(), // the project (folder) this idea sits in, like ChatGPT projects
   pinned: z.boolean().optional(), // stays at the top of the list
   updatedAt: z.number(),
+  deletedAt: z.number().optional(), // in the recycle bin since then
   versions: z.array(Version),
   current: z.string().nullable(),
   scene: Scene,

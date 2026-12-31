@@ -132,6 +132,14 @@ class _SettingsPageState extends State<SettingsPage> {
                       subtitle: Text(_t('Adds back what is missing. Never replaces newer work.', 'يرجّع الناقص بس. ما يمسح شغل أحدث.'), style: ui(13, color: graphiteSoft)),
                       onTap: busy == null ? _restore : null,
                     ),
+                    _div(),
+                    ListTile(
+                      leading: Icon(Icons.delete_outline_rounded, color: graphite),
+                      title: Text(_t('Recycle bin', 'سلة المحذوفات'), style: ui(15, weight: 600, color: graphite)),
+                      subtitle: Text(_t('Deleted chats stay here for 30 days.', 'المحادثات المحذوفة تبقى هني ٣٠ يوم.'), style: ui(13, color: graphiteSoft)),
+                      trailing: Icon(Icons.chevron_right_rounded, color: graphiteSoft),
+                      onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const BinPage())),
+                    ),
                   ]),
                   _head(_t('LOOK', 'الشكل')),
                   _card([
@@ -212,4 +220,103 @@ class _SettingsPageState extends State<SettingsPage> {
       );
 
   Widget _div() => Divider(height: 1, indent: 56, color: paperLine);
+}
+
+class BinPage extends StatefulWidget {
+  const BinPage({super.key});
+
+  @override
+  State<BinPage> createState() => _BinPageState();
+}
+
+class _BinPageState extends State<BinPage> {
+  List<Map>? items;
+
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    try {
+      final r = [for (final p in await Api.i.get('/api/trash') as List) p as Map];
+      if (mounted) setState(() => items = r);
+    } catch (e) {
+      _s.oops(e);
+      if (mounted) setState(() => items = []);
+    }
+  }
+
+  Future<void> _bringBack(Map p) async {
+    try {
+      await Api.i.post('/api/projects/${p['id']}/restore', {});
+      await _s.refreshProjects();
+      _s.say(_t('Restored.', 'رجعت.'));
+    } catch (e) {
+      _s.oops(e);
+    }
+    await _load();
+  }
+
+  Future<void> _forever(Map p) async {
+    final sure = await showDialog<bool>(
+      context: context,
+      builder: (c) => AlertDialog(
+        title: Text(_t('Delete forever?', 'تحذف نهائياً؟')),
+        content: Text(_t('This chat and its pictures can never be restored.', 'هذي المحادثة وصورها ما ترجع أبد.')),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(c, false), child: Text(_t('Cancel', 'إلغاء'))),
+          TextButton(onPressed: () => Navigator.pop(c, true), child: Text(_t('Delete', 'احذف'))),
+        ],
+      ),
+    );
+    if (sure != true) return;
+    try {
+      await Api.i.delete('/api/projects/${p['id']}?forever=1');
+    } catch (e) {
+      _s.oops(e);
+    }
+    await _load();
+  }
+
+  String _left(Map p) {
+    final days = 30 - DateTime.now().difference(DateTime.fromMillisecondsSinceEpoch((p['deletedAt'] as num).toInt())).inDays;
+    return _t('$days days left', 'باقي $days يوم');
+  }
+
+  @override
+  Widget build(BuildContext context) => Directionality(
+        textDirection: TextDirection.ltr,
+        child: Scaffold(
+          backgroundColor: warmPaper,
+          appBar: AppBar(
+            backgroundColor: warmPaper,
+            surfaceTintColor: Colors.transparent,
+            foregroundColor: graphite,
+            title: Text(_t('Recycle bin', 'سلة المحذوفات'), style: ui(17, weight: 600, color: graphite)),
+          ),
+          body: items == null
+              ? const Center(child: CircularProgressIndicator())
+              : items!.isEmpty
+                  ? Center(child: Text(_t('Nothing deleted.', 'ما في شي محذوف.'), style: ui(14, color: graphiteSoft)))
+                  : Center(
+                      child: ConstrainedBox(
+                        constraints: const BoxConstraints(maxWidth: 640),
+                        child: ListView(padding: const EdgeInsets.fromLTRB(16, 4, 16, 32), children: [
+                          for (final p in items!)
+                            ListTile(
+                              title: Text(p['name'] as String, maxLines: 1, overflow: TextOverflow.ellipsis, style: ui(15, weight: 600, color: graphite)),
+                              subtitle: Text(_left(p), style: ui(13, color: graphiteSoft)),
+                              trailing: Row(mainAxisSize: MainAxisSize.min, children: [
+                                TextButton(onPressed: () => _bringBack(p), child: Text(_t('Restore', 'رجّع'), style: ui(14, weight: 600, color: copper))),
+                                IconButton(tooltip: _t('Delete forever', 'احذف نهائياً'), icon: Icon(Icons.delete_forever_outlined, color: graphiteSoft), onPressed: () => _forever(p)),
+                              ]),
+                            ),
+                        ]),
+                      ),
+                    ),
+        ),
+      );
 }

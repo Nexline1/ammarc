@@ -142,6 +142,24 @@ it('deleting an idea removes it and its own pictures for good, but not a picture
   expect(bucket.has(`files/${shared}`) && fs.existsSync(store.filePath(shared)!)).toBe(true);
 });
 
+it('a deleted idea waits in the bin with its pictures, comes back, and is gone after 30 days', async () => {
+  vi.resetModules();
+  const store = await import('../server/store.ts');
+  const file = await store.saveFile(Buffer.from('binned'), 'png');
+  await store.putProject({ id: 'bin-00001', name: 'bin', updatedAt: 1, versions: [{ id: 'v0abcdef', file, note: 'photo', parent: null, at: 1 }], current: 'v0abcdef', messages: [], scene: { elements: [], marks: [] } } as never);
+  const listed = () => store.listProjects().some((p) => p.id === 'bin-00001');
+  await store.trashProject('bin-00001');
+  expect(listed()).toBe(false);
+  expect((await store.listTrash()).map((p) => p.id)).toContain('bin-00001');
+  expect(bucket.has(`files/${file}`)).toBe(true);
+  expect(await store.restoreProject('bin-00001')).toBe(true);
+  expect(listed()).toBe(true);
+  await store.putProject({ ...store.getProject('bin-00001')!, deletedAt: Date.now() - 31 * 864e5 });
+  expect(await store.listTrash()).toEqual([]);
+  expect(store.getProject('bin-00001')).toBeNull();
+  expect(bucket.has(`files/${file}`)).toBe(false);
+});
+
 it('two quick saves reach the backup in order, and a deleted idea stays deleted', async () => {
   vi.resetModules();
   const store = await import('../server/store.ts');

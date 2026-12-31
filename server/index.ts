@@ -146,14 +146,20 @@ app.put('/api/projects/:id', json, async (req, res) => {
   // A late, older save must never overwrite a newer one (it would drop the newest pictures from the chat).
   p.updatedAt = notAhead(p.updatedAt);
   const had = store.getProject(p.id);
+  if (had?.deletedAt) return res.json({ ok: true, stale: true }); // a late save must not pull it out of the bin
   if (had && notAhead(had.updatedAt) > p.updatedAt) return res.json({ ok: true, stale: true });
   await store.putProject(p);
   res.json({ ok: true });
 });
+// Delete moves to the recycle bin; ?forever=1 (from the bin) removes it and its pictures.
 app.delete('/api/projects/:id', async (req, res) => {
-  await store.deleteProject(req.params.id);
+  await (req.query.forever ? store.deleteProject(req.params.id) : store.trashProject(req.params.id));
   res.json({ ok: true });
 });
+app.post('/api/projects/:id/restore', async (req, res) => {
+  res.status((await store.restoreProject(req.params.id)) ? 200 : 404).json({ ok: true });
+});
+app.get('/api/trash', async (_req, res) => res.json(await store.listTrash()));
 app.get('/api/memory', (_req, res) => res.json(store.getMemory()));
 app.put('/api/memory', json, async (req, res) => {
   await store.putMemory(body(Memory, req));
