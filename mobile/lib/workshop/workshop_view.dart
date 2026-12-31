@@ -1910,7 +1910,14 @@ class _WorkshopViewState extends State<WorkshopView> with TickerProviderStateMix
           SizedBox(height: 12), // breathing room between the filters and the parts
         ],
         if (_wide)
-          Padding(padding: EdgeInsets.fromLTRB(10, 2, 10, 12), child: Wrap(runSpacing: 8, children: [for (final w in _shelfItems(tab)) SizedBox(height: 108, child: w)]))
+          SizedBox(
+            height: math.max(232.0, MediaQuery.sizeOf(context).height - 230),
+            child: GridView(
+              padding: EdgeInsets.fromLTRB(10, 2, 10, 12),
+              gridDelegate: SliverGridDelegateWithMaxCrossAxisExtent(maxCrossAxisExtent: tab == 0 ? 112 : 150, mainAxisExtent: 108, mainAxisSpacing: 8),
+              children: _shelfItems(tab),
+            ),
+          )
         else
         SizedBox(
           height: 116,
@@ -1982,7 +1989,7 @@ class _WorkshopViewState extends State<WorkshopView> with TickerProviderStateMix
                       Draggable<String>(
                         data: p.id,
                         affinity: Axis.vertical, // sideways = scroll the strip; upwards = carry the part onto the paper
-                        feedback: SizedBox(width: 90, height: 90, child: CustomPaint(painter: PartPainter(thumbMesh(p), IsoView.frontRight))),
+                        feedback: SizedBox(width: 90, height: 90, child: Builder(builder: (_) => CustomPaint(painter: PartPainter(thumbMesh(p), IsoView.frontRight)))),
                         childWhenDragging: Opacity(opacity: 0.35, child: _tile(p.id, ar ? p.ar : p.en)),
                         child: GestureDetector(onTap: () => addPart(p.id, size: sz), onLongPress: p.id.startsWith('my-') ? () => _removeMyPart(p) : null, child: _tile(p.id, ar ? p.ar : p.en)),
                       ),
@@ -2103,7 +2110,7 @@ class _WorkshopViewState extends State<WorkshopView> with TickerProviderStateMix
       ),
       child: Stack(children: [
         Column(children: [
-          Expanded(child: Padding(padding: EdgeInsets.fromLTRB(10, 8, 10, 2), child: RepaintBoundary(child: CustomPaint(size: Size.infinite, painter: PartPainter(thumbMesh(p), IsoView.frontRight))))),
+          Expanded(child: Padding(padding: EdgeInsets.fromLTRB(10, 8, 10, 2), child: RepaintBoundary(child: Builder(builder: (_) => CustomPaint(size: Size.infinite, painter: PartPainter(thumbMesh(p), IsoView.frontRight)))))),
           Padding(
             padding: EdgeInsets.fromLTRB(6, 0, 6, 8),
             child: Text(label, maxLines: width > 100 ? 2 : 1, overflow: TextOverflow.ellipsis, textAlign: TextAlign.center, style: brand.ui(11, weight: 600, height: 1.2)),
