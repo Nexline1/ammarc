@@ -187,7 +187,7 @@ class AppState extends ChangeNotifier {
     await refreshProjects();
   }
 
-  /// An idea swiped away is deleted for good at once: here, on the server and in the backup.
+  /// A deleted idea leaves the list at once; the server keeps it in the recycle bin (Settings) for 30 days.
   Future<void> deleteIdea(String id) async {
     if (project?.id == id) {
       if (busy != null) return say(t('waitBusy'));

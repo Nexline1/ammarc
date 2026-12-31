@@ -122,14 +122,37 @@ const writeJson = (file: string, data: unknown) => {
   return backup(path.relative(DATA_DIR, file).replaceAll('\\', '/'), buf);
 };
 
+const allProjects = () => fs.readdirSync(PROJECTS).filter((f) => f.endsWith('.json'))
+  .map((f) => readJson<Project | null>(path.join(PROJECTS, f), null))
+  .filter((p): p is Project => !!p);
 export function listProjects() {
-  return fs.readdirSync(PROJECTS).filter((f) => f.endsWith('.json'))
-    .map((f) => readJson<Project | null>(path.join(PROJECTS, f), null))
-    .filter((p): p is Project => !!p)
+  return allProjects().filter((p) => !p.deletedAt)
     .map(({ id, name, folder, pinned, updatedAt, versions, current }) => ({ id, name, folder, pinned, updatedAt, thumb: ((v) => (v && v.note !== 'blank' ? v.file : null))(versions.find((v) => v.id === current)) }))
     .sort((a, b) => Number(b.pinned ?? false) - Number(a.pinned ?? false) || b.updatedAt - a.updatedAt);
 }
 export const getProject = (id: string) => (safeId(id) ? readJson<Project | null>(path.join(PROJECTS, `${id}.json`), null) : null);
+
+// ---------- Recycle bin: a deleted idea keeps its file and pictures for 30 days ----------
+const BIN_MS = 30 * 864e5;
+export async function trashProject(id: string) {
+  const p = getProject(id);
+  if (p) await putProject({ ...p, deletedAt: Date.now() });
+}
+export async function restoreProject(id: string) {
+  const p = getProject(id);
+  if (!p) return false;
+  delete p.deletedAt;
+  await putProject(p);
+  return true;
+}
+/** What is in the bin, newest first. Anything past 30 days is removed for good on the way. */
+export async function listTrash() {
+  const binned = allProjects().filter((p) => p.deletedAt);
+  const old = binned.filter((p) => Date.now() - p.deletedAt! > BIN_MS);
+  for (const p of old) await deleteProject(p.id);
+  return binned.filter((p) => !old.includes(p)).sort((a, b) => b.deletedAt! - a.deletedAt!)
+    .map(({ id, name, deletedAt }) => ({ id, name, deletedAt }));
+}
 export async function deleteProject(id: string) {
   if (!safeId(id)) throw new Error('bad id');
   const own = new Set(JSON.stringify(getProject(id) ?? {}).match(PIC) ?? []);
