@@ -33,6 +33,7 @@ import 'routing.dart';
 import 'show.dart';
 import 'sketch.dart';
 import 'surface.dart';
+import 'talk.dart';
 import '../export.dart' show give, hasMouse;
 import '../raster.dart' show dataUrl, decode, forClaude, png;
 
@@ -42,7 +43,9 @@ part 'show_view.dart';
 const _ink = outlineInk;
 
 class WorkshopView extends StatefulWidget {
-  const WorkshopView({super.key, this.arabic = false, this.forPhoto = false, this.recognise});
+  const WorkshopView({super.key, this.arabic = false, this.forPhoto = false, this.recognise, this.sketch});
+  /// Stands in for /api/sketch in tests.
+  final Future<Map<String, dynamic>> Function(Map<String, dynamic> ask)? sketch;
   final bool arabic;
   /// Asks Claude which Workshop parts are in his photo: {parts: [{part, size, count, seen}], reply}.
   final Future<Map<String, dynamic>> Function()? recognise;
@@ -165,6 +168,58 @@ class _WorkshopViewState extends State<WorkshopView> with TickerProviderStateMix
   String? mA, mB;
 
   bool get ar => widget.arabic;
+
+  // ---------- "tell me what to build" ----------
+  Map<String, dynamic>? _said; // the model last built from his words
+  String _saidBefore = '', _saidAfter = ''; // the table without it, and with it
+  V3 _saidAt = V3.zero;
+
+  Future<bool> _tell(String words) async {
+    final asked = jsonEncode(a.toJson());
+    // A follow-up changes what was just built, as long as he hasn't changed it by hand since.
+    final follow = _said != null && asked == _saidAfter;
+    final ask = <String, dynamic>{'image': null, 'hint': words, 'lang': ar ? 'ar' : 'en', if (follow) 'draft': _said};
+    final Map<String, dynamic> model;
+    try {
+      model = await (widget.sketch?.call(ask) ?? Api.i.post('/api/sketch', ask).then((r) => Map<String, dynamic>.from(r as Map)));
+    } catch (_) {
+      if (mounted) _say(t("Couldn't build it. Check the connection and try again.", 'ما قدرت أبنيها. تأكد من الاتصال وجرّب مرة ثانية.'), bad: true);
+      return false;
+    }
+    if (!mounted) return false;
+    final trial = Assembly()..build3D(model);
+    if (model['can_make'] != true || trial.parts.isEmpty) {
+      _say(model['reply'] as String? ?? t("I couldn't make out a shape in that.", 'ما قدرت أميّز شكل فيها.'), bad: true);
+      return false;
+    }
+    if (jsonEncode(a.toJson()) != asked) {
+      _say(t('You changed the table meanwhile. Say it again.', 'غيّرت الطاولة في هالوقت. قولها مرة ثانية.'), bad: true);
+      return false;
+    }
+    _snapshot(); // one Undo takes the whole request back
+    if (!follow) {
+      _saidBefore = asked;
+      final (lo, hi) = trial.bounds; // clear of what is already there
+      _saidAt = a.parts.isEmpty ? V3.zero : V3(a.bounds.$2.x - lo.x + 40, 0, (a.bounds.$1.z + a.bounds.$2.z) / 2 - (lo.z + hi.z) / 2);
+    }
+    _said = model;
+    selected = null;
+    final steps = stepsOf(model);
+    for (var n = 1; n <= steps; n++) {
+      a.loadJson(jsonDecode(_saidBefore) as Map<String, dynamic>);
+      a.build3D(firstOf(model, n), at: _saidAt);
+      _saidAfter = jsonEncode(a.toJson());
+      _set(() {});
+      if (n == 1 || n == steps) _fit();
+      HapticFeedback.selectionClick();
+      if (n == steps) break;
+      await Future<void>.delayed(const Duration(milliseconds: 220));
+      // He touched it while it was arriving: what he did stays.
+      if (!mounted || jsonEncode(a.toJson()) != _saidAfter) return true;
+    }
+    _say(model['reply'] as String? ?? t('Built.', 'انبنت.'));
+    return true;
+  }
 
   @override
   void initState() {
@@ -1525,6 +1580,8 @@ class _WorkshopViewState extends State<WorkshopView> with TickerProviderStateMix
                     ),
                     if (a.parts.isEmpty && guide == null && pen == null) _empty(),
                     if (guide != null) Positioned(top: 10, left: 12, right: 12, child: _card()),
+                    if (guide == null && pen == null && sim == null)
+                      Positioned(top: 10, left: 12, right: a.parts.isEmpty ? 12 : 70, child: Center(child: TalkBar(ar: ar, onSay: _tell))),
                     if (sim != null) Positioned(top: guide != null ? 84 : 14, left: 14, right: 82, child: Align(alignment: Alignment.topLeft, child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 420), child: _runCard()))),
                     if (pill != null)
                       Positioned(
@@ -1675,7 +1732,7 @@ class _WorkshopViewState extends State<WorkshopView> with TickerProviderStateMix
   // nothing slides under the toolbar.
   Widget _empty() => Directionality(textDirection: ar ? TextDirection.rtl : TextDirection.ltr, child: Center(
         child: SingleChildScrollView(
-          padding: EdgeInsets.all(16),
+          padding: EdgeInsets.fromLTRB(16, 78, 16, 16), // the "tell me" bar sits above
           // On paper, so it reads on any floor he picked.
           child: Container(
             constraints: BoxConstraints(maxWidth: 560),

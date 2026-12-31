@@ -166,9 +166,12 @@ en: 1-4 words; ar: the same in Bahraini Arabic; each block's names likewise. rep
     type: 'text',
     text: r.draft && r.render
       ? `${r.image ? 'Image 1 is what he gave you. Image 2' : 'The image'} is how your first model looks when built, seen from the front right and above.\n${words}\nYour first model:\n${JSON.stringify(r.draft)}\n\nCompare them piece by piece: is anything missing, floating, buried, turned the wrong way, or out of proportion? Return the whole corrected model. If it is already right, return it unchanged.`
-      : words,
+      : r.draft
+        ? `This is what is on his table now:\n${JSON.stringify(r.draft)}\n\nHe now says: "${r.hint.trim()}"\nReturn the whole updated model. Change or add only what he asks for; keep every other piece exactly as it is, in the same place.`
+        : words,
   });
-  return Model3D.parse(await ask(MODEL, Model3D, system, content, 'high'));
+  // Words alone: he is watching the table and waiting, so think less.
+  return Model3D.parse(await ask(MODEL, Model3D, system, content, r.image ? 'high' : 'medium'));
 }
 
 export async function recogniseParts(image: string, lang: 'en' | 'ar'): Promise<Recognised> {
