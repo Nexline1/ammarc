@@ -1714,7 +1714,7 @@ class _WorkshopViewState extends State<WorkshopView> with TickerProviderStateMix
                 if (builds.where((b) => b.n == n).firstOrNull case final b?)
                   ActionChip(
                     onPressed: () => startBuild(b),
-                    avatar: SizedBox(width: 22, height: 22, child: CustomPaint(painter: PartPainter(thumbMesh(partById(b.parts.first.$1), b.parts.first.$2), IsoView.frontRight))),
+                    avatar: SizedBox(width: 22, height: 22, child: _Thumb(partById(b.parts.first.$1), b.parts.first.$2)),
                     label: Text(ar ? b.ar : b.en),
                     labelStyle: brand.ui(13, weight: 600, color: brand.graphite),
                     backgroundColor: brand.paperRaised,
@@ -2110,7 +2110,7 @@ class _WorkshopViewState extends State<WorkshopView> with TickerProviderStateMix
       ),
       child: Stack(children: [
         Column(children: [
-          Expanded(child: Padding(padding: EdgeInsets.fromLTRB(10, 8, 10, 2), child: RepaintBoundary(child: Builder(builder: (_) => CustomPaint(size: Size.infinite, painter: PartPainter(thumbMesh(p), IsoView.frontRight)))))),
+          Expanded(child: Padding(padding: EdgeInsets.fromLTRB(10, 8, 10, 2), child: RepaintBoundary(child: _Thumb(p)))),
           Padding(
             padding: EdgeInsets.fromLTRB(6, 0, 6, 8),
             child: Text(label, maxLines: width > 100 ? 2 : 1, overflow: TextOverflow.ellipsis, textAlign: TextAlign.center, style: brand.ui(11, weight: 600, height: 1.2)),
@@ -2853,4 +2853,52 @@ void drawJointLines(Canvas canvas, Assembly a, V3 Function(Placed) shown, Offset
     canvas.drawCircle(p0, 2.5, Paint()..color = brand.copper);
     canvas.drawCircle(p1, 2.5, Paint()..color = brand.copper);
   }
+}
+
+/// A part's picture on a tile. The first drawing of a part costs about 20 ms, and thirty at once froze the screen
+/// as the Workshop opened: new pictures are drawn one per frame, ones already drawn show at once.
+class _Thumb extends StatefulWidget {
+  const _Thumb(this.part, [this.size]);
+  final PartDef part;
+  final String? size;
+
+  @override
+  State<_Thumb> createState() => _ThumbState();
+}
+
+class _ThumbState extends State<_Thumb> {
+  static final _drawn = <String>{};
+  static final _waiting = <_ThumbState>[];
+
+  static void _next(Duration _) {
+    if (_waiting.isEmpty) return;
+    final t = _waiting.removeAt(0);
+    t.setState(() => _drawn.add(t._key));
+    if (_waiting.isNotEmpty) _schedule();
+  }
+
+  static void _schedule() => WidgetsBinding.instance
+    ..addPostFrameCallback(_next)
+    ..scheduleFrame();
+
+  String get _key => '${widget.part.id}|${widget.size ?? widget.part.defaultSize}';
+
+  @override
+  void initState() {
+    super.initState();
+    if (_drawn.contains(_key)) return;
+    _waiting.add(this);
+    if (_waiting.length == 1) _schedule();
+  }
+
+  @override
+  void dispose() {
+    _waiting.remove(this);
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => _drawn.contains(_key)
+      ? CustomPaint(size: Size.infinite, painter: PartPainter(thumbMesh(widget.part, widget.size), IsoView.frontRight))
+      : const SizedBox.expand();
 }
