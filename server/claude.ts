@@ -4,8 +4,8 @@ import Anthropic from '@anthropic-ai/sdk';
 import { betaZodOutputFormat } from '@anthropic-ai/sdk/helpers/beta/zod';
 import type { z } from 'zod';
 import { checkPrompt, jobOf, systemFor, trailText } from './prompts.ts';
-import { type DrawPlan, Check, Email, Located, PartFromPhoto, Pitch, Plan, Recognised, type Memory, type Scene, type TurnRequest, Model3D, Edit3D, type SketchRequest } from '../shared/types.ts';
-import { CATALOGUE, applyEdit, labelled, tableText, watch } from './model3d.ts';
+import { type DrawPlan, Check, Email, Located, PartFromPhoto, Pitch, Plan, Recognised, type Memory, type Scene, type TurnRequest, Model3D, Edit3D, Layout, type SketchRequest } from '../shared/types.ts';
+import { CATALOGUE, applyEdit, labelled, pieces, tableText, together, watch } from './model3d.ts';
 
 const MODEL = process.env.CLAUDE_MODEL || 'claude-opus-5-6';
 const EFFORT = (process.env.CLAUDE_EFFORT || 'medium') as 'low' | 'medium' | 'high';
@@ -73,14 +73,16 @@ function imageBlock(dataUrl: string): Img {
   return { type: 'image', source: { type: 'base64', media_type: media, data } };
 }
 
-async function ask<T extends z.ZodType>(model: string, schema: T, system: string | string[], content: Anthropic.Beta.BetaContentBlockParam[], effort = EFFORT, onText?: (delta: string, all: string) => void): Promise<z.infer<T>> {
+class TooLong extends Error {}
+
+async function ask<T extends z.ZodType>(model: string, schema: T, system: string | string[], content: Anthropic.Beta.BetaContentBlockParam[], effort = EFFORT, { onText, used, max = 64000 }: { onText?: (delta: string, all: string) => void; used?: (tokens: number) => void; max?: number } = {}): Promise<z.infer<T>> {
   let cut = false;
   const call = (m: string) => {
    // Thinking counts towards the limit: at 21000 a big build was cut off before a word of it was written. Only what is
    // used is paid for. So much room needs a streamed answer.
    const q = {
     model: m,
-    max_tokens: 64000,
+    max_tokens: max,
     betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default' as const, // a declined request goes to another model instead of failing
     system: [system].flat().map((text) => ({ type: 'text' as const, text, cache_control: { type: 'ephemeral' as const } })),
     output_config: { effort, format: betaZodOutputFormat(schema) },
@@ -91,12 +93,13 @@ async function ask<T extends z.ZodType>(model: string, schema: T, system: string
    return s.finalMessage();
   };
   const msg = await call(model).catch((e: { status?: number; message: string }) => {
-    if (cut) throw new Error('The answer was too long.');
+    if (cut) throw new TooLong('The answer was too long.');
     // 5.6 needs a data-retention setting some accounts don't have: 5.5 answers then. (No credit fails the same on both.)
     if (model !== 'claude-opus-5-6' || ![400, 403, 404].includes(e.status ?? 0) || /credit/i.test(e.message)) throw e;
     console.error(`${model} refused (${e.message}); using 5.5`);
     return call('claude-opus-5-5');
   });
+  used?.(msg.usage.output_tokens);
   if (msg.stop_reason === 'refusal') throw new Error('Claude declined this request.');
   if (!msg.parsed_output) throw new Error(`Claude returned no plan (stop: ${msg.stop_reason}).`);
   return msg.parsed_output as z.infer<T>;
@@ -150,6 +153,19 @@ en: 1–3 words in English; ar: the same in Bahraini Arabic; reply: one short se
 // Nobody drew it, so Claude is the designer too.
 const DESIGN = `There is no drawing, so you design it. Before placing anything, settle what it is for, how it works, and the order things happen in it (what flows or moves, from where, through what, to where). Then build what a real one has, not a symbol of it: the base or frame it stands on, the body in its real proportions, what drives it, its guards and supports, its inlet and outlet, and the access a person needs. Equipment that works together is connected: a pipe starts and ends exactly on the pipe ends listed for the parts, in their bore, and long runs are held up. Leave about 100 cm to walk between machines. A single simple object needs only a few pieces; a machine usually needs 8 to 20. He watches them arrive in the order you write them: the base and the largest pieces first, details last.`;
 
+// A whole plant thought out in one go took minutes before its first piece. So first a quick layout, then every machine at once.
+const SPLIT = `First step only: decide how to split the work, at once, without designing anything. Other draughtsmen build each machine in detail afterwards, all at the same time, and see only this layout.
+- One object, one machine, or a change to what is there: machines = [], joins = []. Just write the reply.
+- Several machines, a line, a process or a whole plant: list its real main machines, at most 8, in the order the material goes through. What is already on his table and does one of these jobs stays: don't list it, build round it and join to it.
+- Give each its real overall size in cm and its own floor space: set them out along x in process order (two rows if it gets long), about 100 cm clear of each other and of everything on the table. Boxes never overlap.
+- joins: each handover, as the exact point where the one ends and the next begins.`;
+const ONE = (l: Layout, i: number) => `Each machine of this layout is being built by someone else at the same time. YOU BUILD ONLY number ${i + 1}: ${l.machines[i].en}.
+${JSON.stringify({ machines: l.machines.map((m, n) => ({ n: n + 1, ...m, ar: undefined })), joins: l.joins })}
+Use the layout's own coordinates; centring on 0 does not apply. Stay inside your machine's box, except that you also build the pipe, duct or conveyor from your machine to each join where it is the 'from', ending exactly on that point. Your inlet sits on the joins where it is the 'to'. 6 to 14 pieces: use library parts for whole equipment where they fit, the base and largest pieces first.`;
+
+/** How long the last build took: the only way to see the real speed from outside. No words of his. */
+export let lastBuild: { app: 'new' | 'old'; ok: boolean; planMs: number | null; firstPieceMs: number | null; totalMs: number; machines: number; pieces: number; tokens: number } | null = null;
+
 // He already has something there: change it, don't draw it again.
 const CHANGE = `All of this is in one set of coordinates, and so is your answer: centring on 0 does not apply now.
 Return ONLY the pieces that are new or different. Everything you don't name in drop stays exactly as it is, so never repeat it.
@@ -161,7 +177,24 @@ Return ONLY the pieces that are new or different. Everything you don't name in d
 - can_make = false only if his words ask for nothing that can be built, changed or taken away.`;
 
 /** His hand sketch, photo or words, as an editable 3D model. With a draft and its picture: compare and correct it. */
-export async function sketchTo3D(r: SketchRequest, show?: (m: Model3D) => void): Promise<Model3D & { drop?: string[] }> {
+export async function sketchTo3D(r: SketchRequest, show?: (m: Model3D) => void, more?: (calls: number) => void): Promise<Model3D & { drop?: string[] }> {
+  const t = Date.now(), b: NonNullable<typeof lastBuild> = { app: show ? 'new' : 'old', ok: false, planMs: null, firstPieceMs: null, totalMs: 0, machines: 1, pieces: 0, tokens: 0 };
+  const used = (n: number) => { b.tokens += n; };
+  const saw = (m: Model3D & { drop?: string[] }) => {
+    if (b.firstPieceMs === null && pieces(m) > pieces(r.draft)) b.firstPieceMs = Date.now() - t;
+    show?.(m);
+  };
+  try {
+    const m = await build(r, saw, more, used, (machines) => Object.assign(b, { planMs: Date.now() - t, machines }));
+    Object.assign(b, { ok: true, pieces: pieces(m) });
+    return m;
+  } finally {
+    b.totalMs = Date.now() - t;
+    lastBuild = b;
+  }
+}
+
+async function build(r: SketchRequest, show: (m: Model3D & { drop?: string[] }) => void, more: ((calls: number) => void) | undefined, used: (n: number) => void, planned: (machines: number) => void): Promise<Model3D & { drop?: string[] }> {
   const system = `An engineer at an aluminium smelter shows you a hand sketch, a photo of a thing, or describes it. Rebuild it as a simple, clean 3D model from the building blocks below. He then edits it by hand, so choose the few blocks a draughtsman would: right proportions and right connections matter more than small detail.
 
 Axes: x to the right, y up, z towards the viewer. Everything in cm. The floor is y = 0. Centre the model on x = 0, z = 0.
@@ -193,12 +226,39 @@ en: 1-4 words; ar: the same in Bahraini Arabic; each block's names likewise. rep
   });
   const facts = `The library parts at their real size in cm, unturned, standing at [0, 0, 0]: the box each fills, then its pipe ends (bore, position, the way it faces). Add the part's own position to get the place on the table. One quarter turn takes the side facing +x to +z, +z to -x, -x to -z and -z to +x.\n${CATALOGUE}`;
   const change = !r.render && (r.draft || r.table?.length);
-  const onText = show && watch(change ? r.draft : undefined, show);
-  // Words alone: he is watching an empty table, so less thinking first and each piece shown as it is written.
-  const effort = r.image || r.render ? 'high' : 'low';
-  if (!change) return Model3D.parse(await ask(MODEL, Model3D, [system, facts], content, effort, onText));
-  content.push({ type: 'text', text: `${r.draft ? `THE BUILD YOU MADE, which his words are most likely about:\n${labelled(r.draft)}\n\n` : ''}${r.table?.length ? `${r.draft ? 'ALSO ' : ''}ON HIS TABLE, each piece as the box it fills:\n${tableText(r.table)}\n\n` : ''}${CHANGE}` });
-  return applyEdit(r.draft, await ask(MODEL, Edit3D, [system, facts], content, effort, onText));
+  const wordsOnly = !r.image && !r.render, ar = r.lang === 'ar';
+  const there = !change ? '' : `${r.draft ? `THE BUILD YOU MADE, which his words are most likely about:\n${labelled(r.draft)}\n\n` : ''}${r.table?.length ? `${r.draft ? 'ALSO ' : ''}ON HIS TABLE, each piece as the box it fills:\n${tableText(r.table)}\n\n` : ''}`;
+  if (wordsOnly) {
+    const l = await ask(MODEL, Layout, [system, facts], [{ type: 'text', text: `${words}\n\n${there}${SPLIT}` }], 'low', { used, max: 8000 })
+      .catch((e: Error) => (console.error(`layout: ${e.message}`), null)); // then in one piece, as before
+    const n = l ? Math.min(l.machines.length, 8) : 1;
+    planned(Math.max(1, n));
+    if (l) show(together(r.draft, { ...l, drop: n > 1 ? l.drop : [] }, [])); // he reads at once what is coming
+    if (l && n > 1) {
+      more?.(n);
+      l.machines.length = n;
+      const made: (Model3D | undefined)[] = Array(n).fill(undefined);
+      const put = (i: number) => (m: Model3D) => { made[i] = m; show(together(r.draft, l, made)); };
+      const ends = await Promise.allSettled(l.machines.map((_, i) =>
+        ask(MODEL, Model3D, [system, facts], [{ type: 'text', text: `${words}\n\n${there}${ONE(l, i)}` }], 'low', { used, max: 16000, onText: watch(undefined, put(i), 400) }).then(put(i))));
+      if (!made.some((m) => pieces(m))) throw (ends.find((e) => e.status === 'rejected') as PromiseRejectedResult | undefined)?.reason ?? new Error('Nothing was built.');
+      const short = l.machines.filter((_, i) => ends[i].status === 'rejected').map((m) => (ar ? m.ar : m.en));
+      for (const e of ends) if (e.status === 'rejected') console.error(`machine: ${e.reason?.message}`);
+      return together(r.draft, l, made, short.length ? (ar ? `ما خلصت: ${short.join('، ')}. قول لي أكملها.` : `Not finished: ${short.join(', ')}. Tell me to finish it.`) : l.reply);
+    }
+  }
+  let last: (Model3D & { drop: string[] }) | undefined;
+  const onText = watch(change ? r.draft : undefined, (m) => show((last = m)), 400);
+  // Words alone: he is watching the table, so less thinking first.
+  const o = { onText, used, max: wordsOnly ? 32000 : 64000 }, effort = wordsOnly ? 'low' : 'high';
+  if (change) content.push({ type: 'text', text: there + CHANGE });
+  try {
+    return change ? applyEdit(r.draft, await ask(MODEL, Edit3D, [system, facts], content, effort, o)) : Model3D.parse(await ask(MODEL, Model3D, [system, facts], content, effort, o));
+  } catch (e) {
+    // Cut off after he watched it grow: what stands stays. (Not for a correction: that one replaces the whole build.)
+    if (!(e instanceof TooLong) || r.render || !last || pieces(last) <= pieces(r.draft)) throw e;
+    return { ...last, reply: ar ? 'وقفت هني، صارت طويلة. قول لي أكملها.' : 'I stopped here, it got long. Tell me to finish it.' };
+  }
 }
 
 export async function recogniseParts(image: string, lang: 'en' | 'ar'): Promise<Recognised> {
