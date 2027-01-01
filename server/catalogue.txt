@@ -1,0 +1,122 @@
+pipe-straight (Straight pipe): x -100 to 100, high 11, z -6 to 6; pipe ends DN100 [-100, 6, 0] -x, DN100 [100, 6, 0] +x
+pipe-elbow-90 (90° pipe elbow): x -15 to 6, high 21, z -6 to 6; pipe ends DN100 [-15, 6, 0] -x, DN100 [0, 21, 0] up
+flange-pair (Flange set): x -6 to 6, high 22, z -11 to 11; pipe ends DN100 [-6, 11, 0] -x, DN100 [6, 11, 0] +x
+gate-valve (Gate valve): x -12 to 12, high 57, z -13 to 13; pipe ends DN100 [-10, 11, 0] -x, DN100 [10, 11, 0] +x
+duct-straight (Straight duct): x -60 to 60, high 66, z -33 to 33
+duct-elbow (Duct elbow): x -60 to 33, high 93, z -33 to 33
+inspection-door (Inspection door): x -25 to 25, high 50, z 0 to 8
+grating-panel (Grating panel): x -50 to 50, high 3, z -50 to 50
+handrail-section (Handrail section): x -50 to 50, high 112, z -2 to 2
+handrail-post (Handrail post): x -6 to 6, high 112, z -6 to 6
+ladder (Fixed ladder): x -23 to 23, high 302, z -12 to 3
+chain-hoist (Chain hoist): x -15 to 18, high 100, z -9 to 9
+beam-trolley (Runway beam + trolley): x -75 to 75, high 42, z -13 to 13
+steel-tank (Steel tank): x -100 to 112, high 129, z -75 to 76; pipe ends DN100 [112, 60, 0] +x
+check-valve (Check valve): x -10 to 10, high 22, z -11 to 11; pipe ends DN100 [-10, 11, 0] -x, DN100 [10, 11, 0] +x
+ball-valve (Ball valve): x -10 to 21, high 26, z -11 to 11; pipe ends DN100 [-10, 11, 0] -x, DN100 [10, 11, 0] +x
+butterfly-valve (Butterfly valve): x -14 to 3, high 30, z -10 to 10; pipe ends DN100 [-3, 10, 0] -x, DN100 [3, 10, 0] +x
+globe-valve (Globe valve): x -12 to 12, high 50, z -13 to 13; pipe ends DN100 [-10, 11, 0] -x, DN100 [10, 11, 0] +x
+y-strainer (Y-strainer): x -10 to 11, high 31, z -11 to 11; pipe ends DN100 [-10, 20, 0] -x, DN100 [10, 20, 0] +x
+pipe-tee (Pipe tee): x -11 to 11, high 11, z -6 to 11; pipe ends DN100 [-11, 6, 0] -x, DN100 [11, 6, 0] +x, DN100 [0, 6, 11] +z
+pipe-reducer (Reducer): x -9 to 9, high 6, z -3 to 3; pipe ends DN50 [-9, 3, 0] -x, DN25 [9, 3, 0] +x
+pipe-support (Pipe on support stand): x -50 to 50, high 86, z -15 to 15; pipe ends DN100 [-50, 80, 0] -x, DN100 [50, 80, 0] +x
+expansion-joint (Expansion joint): x -18 to 18, high 22, z -11 to 11; pipe ends DN100 [-18, 11, 0] -x, DN100 [18, 11, 0] +x
+centrifugal-pump (Centrifugal pump): x -70 to 85, high 59, z -24 to 40; pipe ends DN100 [-70, 32, 0] -x, DN100 [-47, 32, 40] +z
+air-receiver (Air receiver): x -60 to 60, high 264, z -50 to 56; pipe ends DN100 [-60, 70, 0] -x, DN100 [60, 200, 0] +x
+fire-hydrant (Fire hydrant): x -30 to 20, high 101, z -20 to 20; pipe ends DN100 [-30, 20, 0] -x
+safety-shower (Safety shower + eyewash): x -20 to 52, high 230, z -18 to 18; pipe ends DN50 [-20, 30, 0] -x
+duct-damper (Duct damper): x -20 to 20, high 66, z -33 to 41
+duct-fan (Inline fan): x -35 to 35, high 92, z -34 to 34
+bag-filter (Bag filter (scrubber)): x -180 to 180, high 528, z -127 to 127
+exhaust-stack (Exhaust stack): x -110 to 110, high 1200, z -110 to 110
+steel-column (Steel column): x -12 to 12, high 302, z -12 to 12
+steel-beam (Steel beam): x -150 to 150, high 20, z -10 to 10
+angle-bracket (Angle bracket): x -1 to 20, high 20, z -10 to 10
+flat-bar (Flat bar stay): x -50 to 50, high 5, z -1 to 2
+concrete-trench (Concrete trench): x -100 to 100, high 75, z -45 to 45
+hinged-cover (Hinged cover): x -100 to 100, high 4, z -75 to 10
+crucible (Tapping crucible): x -90 to 123, high 209, z -104 to 104
+anode-assembly (Anode assembly): x -80 to 80, high 265, z -35 to 35
+jib-crane (Jib crane): x -40 to 400, high 430, z -40 to 40
+control-valve (Control valve): x -15 to 15, high 54, z -15 to 15; pipe ends DN100 [-12, 11, 0] -x, DN100 [12, 11, 0] +x
+motor-valve (Motorised valve): x -10 to 10, high 39, z -20 to 11; pipe ends DN100 [-10, 11, 0] -x, DN100 [10, 11, 0] +x
+relief-valve (Relief valve): x -12 to 16, high 47, z -11 to 11; pipe ends DN100 [0, 0, 0] down, DN100 [16, 16, 0] +x
+flow-meter (Flow meter): x -13 to 13, high 39, z -11 to 11; pipe ends DN100 [-13, 11, 0] -x, DN100 [13, 11, 0] +x
+pressure-transmitter (Pressure transmitter): x -20 to 20, high 37, z -6 to 6; pipe ends DN100 [-20, 6, 0] -x, DN100 [20, 6, 0] +x
+temperature-probe (Temperature probe): x -20 to 20, high 35, z -6 to 6; pipe ends DN100 [-20, 6, 0] -x, DN100 [20, 6, 0] +x
+sight-glass (Sight glass): x -10 to 10, high 22, z -11 to 11; pipe ends DN100 [-10, 11, 0] -x, DN100 [10, 11, 0] +x
+spectacle-blind (Spectacle blind): x -2 to 2, high 35, z -8 to 8; pipe ends DN100 [-1, 8, 0] -x, DN100 [1, 8, 0] +x
+pipe-cross (Pipe cross): x -11 to 11, high 11, z -11 to 11; pipe ends DN100 [-11, 6, 0] -x, DN100 [11, 6, 0] +x, DN100 [0, 6, 11] +z, DN100 [0, 6, -11] -z
+pipe-wall-bracket (Pipe on wall bracket): x -50 to 50, high 39, z -32 to 7; pipe ends DN100 [-50, 34, 0] -x, DN100 [50, 34, 0] +x
+pipe-hanger (Pipe on hanger): x -50 to 50, high 89, z -7 to 7; pipe ends DN100 [-50, 7, 0] -x, DN100 [50, 7, 0] +x
+steam-trap (Steam trap): x -8 to 8, high 16, z -7 to 7; pipe ends DN25 [-8, 10, 0] -x, DN25 [8, 10, 0] +x
+filter-vessel (Cartridge filter): x -36 to 36, high 137, z -26 to 26; pipe ends DN100 [-36, 55, 0] -x, DN100 [36, 105, 0] +x
+hose-reel (Fire hose reel): x -30 to 30, high 200, z -25 to 18; pipe ends DN25 [-30, 60, 0] -x
+water-tap (Water tap post): x -20 to 13, high 100, z -13 to 13; pipe ends DN25 [-20, 15, 0] -x
+vertical-pump (Vertical pump): x -26 to 26, high 129, z -17 to 19; pipe ends DN100 [-26, 18, 0] -x, DN100 [26, 18, 0] +x
+gear-pump (Gear pump): x -40 to 60, high 46, z -28 to 28; pipe ends DN50 [-25, 28, 28] +z, DN50 [-25, 28, -28] -z
+dosing-pump (Dosing pump skid): x -65 to 65, high 106, z -40 to 40; pipe ends DN25 [65, 104, 0] +x
+sump-pump (Submersible pump): x -18 to 32, high 110, z -18 to 18; pipe ends DN100 [32, 16, 0] +x
+air-compressor (Air compressor): x -80 to 92, high 152, z -45 to 47; pipe ends DN50 [92, 120, -20] +x
+blower (Roots blower): x -78 to 75, high 120, z -35 to 35; pipe ends DN100 [-78, 38, 0] -x
+centrifugal-fan (Centrifugal fan): x -75 to 115, high 175, z -68 to 68
+heat-exchanger (Heat exchanger): x -149 to 127, high 122, z -33 to 33; pipe ends DN100 [-85, 122, 0] up, DN100 [85, 30, 0] down, DN100 [-130, 30, 0] down, DN100 [-130, 122, 0] up
+plate-exchanger (Plate heat exchanger): x -48 to 63, high 140, z -24 to 24; pipe ends DN100 [-48, 110, -13] -x, DN100 [-48, 30, -13] -x, DN100 [-48, 30, 13] -x, DN100 [-48, 110, 13] -x
+cooling-tower (Cooling tower): x -120 to 135, high 326, z -120 to 120; pipe ends DN100 [135, 220, 0] +x, DN100 [135, 25, 50] +x
+vertical-tank (Vertical tank): x -120 to 120, high 365, z -115 to 115; pipe ends DN100 [-120, 280, 0] -x, DN100 [120, 35, 0] +x
+horizontal-tank (Horizontal tank): x -140 to 155, high 180, z -65 to 65; pipe ends DN100 [-90, 180, 0] up, DN100 [155, 60, 0] +x
+mixing-tank (Mixing tank): x -75 to 75, high 285, z -75 to 75; pipe ends DN100 [-40, 250, 0] up, DN100 [0, 26, 0] down
+ibc-tank (IBC tank): x -60 to 68, high 116, z -50 to 50; pipe ends DN50 [68, 24, 0] +x
+hopper (Hopper): x -100 to 100, high 260, z -100 to 100
+silo (Silo): x -157 to 157, high 915, z -157 to 157
+belt-conveyor (Belt conveyor): x -150 to 150, high 93, z -41 to 41
+conveyor-drive (Conveyor drive end): x -70 to 20, high 97, z -41 to 102
+screw-conveyor (Screw conveyor): x -150 to 200, high 104, z -23 to 23
+bucket-elevator (Bucket elevator): x -100 to 104, high 605, z -30 to 80
+electric-motor (Electric motor): x -42 to 30, high 49, z -21 to 21
+gearbox (Gearbox): x -33 to 33, high 46, z -38 to 34
+generator (Diesel generator): x -190 to 190, high 215, z -60 to 61
+drum (Oil drum): x -29 to 29, high 90, z -30 to 29
+cable-tray (Cable tray): x -150 to 150, high 9, z -15 to 15
+cable-tray-bend (Cable tray bend): x -45 to 15, high 9, z -15 to 45
+cable-tray-support (Cable tray on stand): x -50 to 50, high 225, z -42 to 18
+control-panel (Control panel): x -40 to 40, high 200, z -20 to 25
+mcc-panel (MCC switchboard): x -120 to 120, high 220, z -30 to 33
+junction-box (Junction box): x -18 to 18, high 138, z -13 to 16
+push-button-station (Start / stop station): x -13 to 13, high 135, z -13 to 13
+transformer (Transformer): x -90 to 90, high 185, z -57 to 57
+light-pole (Flood light pole): x -70 to 70, high 600, z -25 to 25
+light-fitting (Linear light): x -61 to 61, high 54, z -7 to 7
+camera-pole (CCTV camera): x -20 to 54, high 400, z -20 to 20
+beacon (Alarm beacon): x -13 to 13, high 232, z -13 to 15
+caged-ladder (Caged ladder): x -37 to 37, high 500, z -37 to 37
+work-platform (Work platform): x -100 to 100, high 312, z -75 to 75
+crossover (Crossover steps): x -115 to 115, high 192, z -40 to 40
+scaffold (Scaffold tower): x -133 to 133, high 500, z -73 to 73
+roof-truss (Roof truss): x -302 to 302, high 117, z -10 to 10
+cross-brace (Cross bracing): x -159 to 159, high 306, z -4 to 10
+steel-channel (Steel channel): x -150 to 150, high 16, z -3 to 3
+square-tube (Square tube): x -150 to 150, high 10, z -5 to 5
+concrete-plinth (Concrete plinth): x -100 to 100, high 26, z -50 to 50
+concrete-column (Concrete column): x -20 to 20, high 400, z -20 to 20
+wall-plain (Block wall): x -150 to 150, high 280, z -10 to 10
+wall-door (Wall with door): x -150 to 150, high 280, z -10 to 10
+wall-window (Wall with window): x -150 to 150, high 280, z -10 to 10
+roller-door (Roller shutter): x -208 to 208, high 441, z -21 to 21
+roof-sheet (Roof sheet): x -150 to 150, high 5, z -100 to 100
+site-cabin (Site cabin): x -302 to 318, high 261, z -125 to 125
+fence (Fence panel): x -153 to 153, high 210, z -3 to 3
+guard-barrier (Crash barrier): x -100 to 100, high 60, z -14 to 14
+bollard (Bollard): x -8 to 8, high 104, z -8 to 8
+concrete-barrier (Concrete barrier): x -150 to 150, high 80, z -30 to 30
+bund (Bund): x -200 to 200, high 50, z -150 to 150
+fire-extinguisher (Fire extinguisher): x -16 to 16, high 133, z -16 to 16
+safety-sign (Safety sign): x -30 to 30, high 219, z -14 to 14
+traffic-cone (Traffic cone): x -20 to 20, high 75, z -20 to 20
+pallet (Pallet): x -60 to 60, high 14, z -50 to 50
+waste-skip (Waste skip): x -180 to 180, high 126, z -92 to 92
+person (Person (for scale)): x -16 to 18, high 176, z -28 to 28
+overhead-crane (Overhead crane): x -415 to 415, high 685, z -150 to 150
+gantry (A-frame gantry): x -170 to 170, high 309, z -86 to 86
+scissor-lift (Scissor lift): x -105 to 105, high 407, z -41 to 41
+forklift (Forklift): x -105 to 216, high 216, z -58 to 58

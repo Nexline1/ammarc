@@ -1,0 +1,9 @@
+{
+  "features": [
+    { "kind": "api", "files": ["server/index.ts"], "find": "app\\.(?:get|post|put|delete)\\('(/(?:api|app|files)[^']*)'" },
+    { "kind": "job", "files": ["server/index.ts"], "find": "(?m)^  (\\w+): \\(b: unknown" },
+    { "kind": "button", "files": ["mobile/lib/**/*.dart"], "find": "tooltip: (?:\\w+ \\? )?_?t\\((?:'|\")([^'\"]+)(?:'|\")" }
+  ],
+  "checks": ["tests/**/*.ts", "mobile/test/**/*.dart", "evals/*.ts"],
+  "by_hand": {}
+}

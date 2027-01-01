@@ -104,10 +104,10 @@ export type Pitch = z.infer<typeof Pitch>;
 
 // ---------- Requests ----------
 const DataUrl = z.string().startsWith('data:image/').max(30_000_000);
-export const ChatLine = z.object({ role: z.enum(['user', 'agent']), text: z.string().max(4000) });
+export const ChatLine = z.object({ role: z.enum(['user', 'agent']), text: z.string().max(8000) });
 
 export const TurnRequest = z.object({
-  sentence: z.string().min(1).max(2000),
+  sentence: z.string().min(1).max(6000),
   lang: Lang,
   base: DataUrl.nullable(), // current version (null = empty board)
   overlay: DataUrl.nullable(), // base + elements + red marks + numbered tags
@@ -175,7 +175,7 @@ export const PartFromPhoto = z.object({
   nozzles: z.array(Nozzle).max(6),
 });
 export type PartFromPhoto = z.infer<typeof PartFromPhoto>;
-export const PartFromPhotoRequest = z.object({ image: DataUrl, hint: z.string().max(120).default(''), lang: Lang });
+export const PartFromPhotoRequest = z.object({ image: DataUrl, hint: z.string().max(2000).default(''), lang: Lang });
 
 export const LocateRequest = z.object({ image: DataUrl, x: z.number().min(0).max(100), y: z.number().min(0).max(100), lang: Lang });
 export const Located = z.object({
@@ -186,7 +186,7 @@ export const Located = z.object({
     .describe("the object's own outline as [x, y] points in % of the image, in order round its edge, 12–60 points: tight on its visible edge, following its shape (a pipe is a thin band along the pipe, an elbow follows the bend). Nothing behind or beside it inside."),
 });
 export type Located = z.infer<typeof Located>;
-export const CheckRequest = z.object({ sentence: z.string().max(2000), plan: DrawPlan, before: DataUrl, after: DataUrl, lang: Lang });
+export const CheckRequest = z.object({ sentence: z.string().max(6000), plan: DrawPlan, before: DataUrl, after: DataUrl, lang: Lang });
 export const PitchRequest = z.object({ lang: Lang, history: z.array(ChatLine).max(20), before: DataUrl.nullable(), after: DataUrl.nullable() });
 export const Email = z.object({ subject: z.string(), body: z.string() });
 export type Email = z.infer<typeof Email>;
@@ -275,36 +275,47 @@ export type RenderEvent =
 // World axes: x to the right, y up, z towards the viewer; cm; the floor is y = 0. The app builds every item from the
 // same shapes he can draw himself, so he can pull, cut and recolour whatever comes back.
 const MColour = z.enum(['steel', 'grey', 'concrete', 'white', 'blue', 'green', 'yellow', 'orange', 'red', 'brick', 'wood', 'black']);
-const At = z.array(Num).length(3);
-const Cm = z.number().min(0.5).max(3000);
+// Wide on purpose: one number or name out of range throws away the whole answer. The app skips a piece that makes no sense.
+const Far = z.number().min(-20000).max(20000);
+const At = z.array(Far).length(3);
+const Cm = z.number().min(0).max(20000);
 export const Model3D = z.object({
   can_make: z.boolean().describe('false when there is nothing here that can be built'),
   reply: z.string().describe('one short sentence to him: what you built, and what you had to guess'),
-  en: z.string().max(40), ar: z.string().max(40),
+  en: z.string().max(200), ar: z.string().max(200),
   sizes: z.enum(['his', 'guess']).describe("'his' only when he wrote sizes and they were followed"),
   blocks: z.array(z.object({
-    en: z.string().max(30), ar: z.string().max(30),
+    en: z.string().max(200), ar: z.string().max(200),
     base: z.enum(['box', 'round', 'outline']),
-    outline: z.array(z.array(Num).length(2)).max(24).describe("base 'outline' only, else []: corners in order round the edge, cm, as [across, other] from the block's centre"),
+    outline: z.array(z.array(Far).length(2)).max(80).describe("base 'outline' only, else []: corners in order round the edge, cm, as [across, other] from the block's centre"),
     at: At.describe('centre in x and z; y is the height of its lowest point'),
     w: Cm.describe('overall size along x'), h: Cm.describe('overall height'), d: Cm.describe('overall size along z'),
     lying: z.enum(['no', 'x', 'z']).describe("'no': stands up, its outline is seen from above. 'x' or 'z': lies along that axis, its outline is seen from the end"),
     top: z.enum(['straight', 'narrower', 'point']),
     colour: MColour,
-    holes: z.array(z.object({ round: z.boolean(), at: z.array(Num).length(2), w: Cm, h: Cm })).max(12).describe('cut right through, same axes as the outline'),
-  })).max(40),
+    holes: z.array(z.object({ round: z.boolean(), at: z.array(Far).length(2), w: Cm, h: Cm })).max(60).describe('cut right through, same axes as the outline'),
+  })).max(300),
   walls: z.array(z.object({
-    from: z.array(Num).length(2), to: z.array(Num).length(2), high: Cm, thick: Cm, colour: MColour,
-    openings: z.array(z.object({ kind: z.enum(['door', 'window', 'hole']), along: z.number().min(0).max(6000), sill: z.number().min(0).max(1000), w: Cm, h: Cm })).max(8),
-  })).max(24),
+    from: z.array(Far).length(2), to: z.array(Far).length(2), high: Cm, thick: Cm, colour: MColour,
+    openings: z.array(z.object({ kind: z.enum(['door', 'window', 'hole']), along: Cm, sill: Cm, w: Cm, h: Cm })).max(30),
+  })).max(100),
   roof: z.enum(['none', 'gable']),
-  pipes: z.array(z.object({ dn: z.enum(['DN25', 'DN50', 'DN80', 'DN100', 'DN150', 'DN200']), points: z.array(At).min(2).max(10) })).max(10),
-  parts: z.array(z.object({ id: z.enum(SKETCH_PARTS), at: At, turns: z.number().int().min(0).max(3) })).max(20),
+  pipes: z.array(z.object({ dn: z.enum(['DN25', 'DN50', 'DN80', 'DN100', 'DN150', 'DN200']), points: z.array(At).min(2).max(40) })).max(100),
+  parts: z.array(z.object({ id: z.enum(SKETCH_PARTS), at: At, turns: z.number().int().describe('quarter turns, 0 to 3') })).max(200),
 });
 export type Model3D = z.infer<typeof Model3D>;
+/** A change to what is already there: only the new or different pieces, and what goes. */
+export const Edit3D = Model3D.extend({
+  drop: z.array(z.string()).describe('labels of the existing pieces to take away or that a new piece replaces, exactly as listed; [] when he only adds'),
+});
+export type Edit3D = z.infer<typeof Edit3D>;
+/** A piece standing on his table, as a box. */
+export const OnTable = z.object({ uid: z.string().max(40), name: z.string().max(200), colour: z.string().max(40).optional(), lo: At, hi: At });
+export type OnTable = z.infer<typeof OnTable>;
 export const SketchRequest = z.object({
-  image: DataUrl.nullable(), hint: z.string().max(600).default(''), lang: Lang,
+  image: DataUrl.nullable(), hint: z.string().max(6000).default(''), lang: Lang, // he dictates: a minute of speech is about 1,000 letters
   // Second pass: what the first one gave and a picture of it, to be compared with the sketch.
-  draft: Model3D.optional(), render: DataUrl.optional(),
+  // Without a render: the draft is the build his words change. table: whatever else stands there.
+  draft: Model3D.optional(), render: DataUrl.optional(), table: z.array(OnTable).max(600).optional(),
 }).refine((r) => r.image || r.hint.trim(), 'a picture or a description');
 export type SketchRequest = z.infer<typeof SketchRequest>;

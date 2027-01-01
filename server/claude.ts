@@ -4,7 +4,8 @@ import Anthropic from '@anthropic-ai/sdk';
 import { betaZodOutputFormat } from '@anthropic-ai/sdk/helpers/beta/zod';
 import type { z } from 'zod';
 import { checkPrompt, jobOf, systemFor, trailText } from './prompts.ts';
-import { type DrawPlan, Check, Email, Located, PartFromPhoto, Pitch, Plan, Recognised, type Memory, type Scene, type TurnRequest, Model3D, type SketchRequest } from '../shared/types.ts';
+import { type DrawPlan, Check, Email, Located, PartFromPhoto, Pitch, Plan, Recognised, type Memory, type Scene, type TurnRequest, Model3D, Edit3D, type SketchRequest } from '../shared/types.ts';
+import { CATALOGUE, applyEdit, labelled, tableText } from './model3d.ts';
 
 const MODEL = process.env.CLAUDE_MODEL || 'claude-opus-5-6';
 const EFFORT = (process.env.CLAUDE_EFFORT || 'medium') as 'low' | 'medium' | 'high';
@@ -72,10 +73,10 @@ function imageBlock(dataUrl: string): Img {
   return { type: 'image', source: { type: 'base64', media_type: media, data } };
 }
 
-async function ask<T extends z.ZodType>(model: string, schema: T, system: string | string[], content: Anthropic.Beta.BetaContentBlockParam[], effort = EFFORT): Promise<z.infer<T>> {
+async function ask<T extends z.ZodType>(model: string, schema: T, system: string | string[], content: Anthropic.Beta.BetaContentBlockParam[], effort = EFFORT, max_tokens = 16000): Promise<z.infer<T>> {
   const call = (m: string) => api().beta.messages.parse({
     model: m,
-    max_tokens: 16000,
+    max_tokens,
     betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default', // a declined request goes to another model instead of failing
     system: [system].flat().map((text) => ({ type: 'text', text, cache_control: { type: 'ephemeral' } })),
     output_config: { effort, format: betaZodOutputFormat(schema) },
@@ -137,8 +138,21 @@ en: 1–3 words in English; ar: the same in Bahraini Arabic; reply: one short se
   return PartFromPhoto.parse(await ask(MODEL, PartFromPhoto, system, [imageBlock(image), { type: 'text', text }], 'medium'));
 }
 
+// Nobody drew it, so Claude is the designer too.
+const DESIGN = `There is no drawing, so you design it. Before placing anything, settle what it is for, how it works, and the order things happen in it (what flows or moves, from where, through what, to where). Then build what a real one has, not a symbol of it: the base or frame it stands on, the body in its real proportions, what drives it, its guards and supports, its inlet and outlet, and the access a person needs. Equipment that works together is connected: a pipe starts and ends exactly on the pipe ends listed for the parts, in their bore, and long runs are held up. Leave about 100 cm to walk between machines. A single simple object needs only a few pieces; a machine usually needs 10 to 40.`;
+
+// He already has something there: change it, don't draw it again.
+const CHANGE = `All of this is in one set of coordinates, and so is your answer: centring on 0 does not apply now.
+Return ONLY the pieces that are new or different. Everything you don't name in drop stays exactly as it is, so never repeat it.
+- To change a piece: put its label in drop and give the new version. To take one away: put its label in drop.
+- "On top of", "next to", "behind", "connected to": work the place out from the boxes. On top means the new piece's lowest point equals the top (the highest y) of what carries it, inside its edges. If the thing is too small or too weak to carry it, add the platform, frame or supports a real one would have.
+- If he doesn't say where, put it where it would stand in a real plant: near what it works with, about 100 cm clear of everything else, touching nothing by accident.
+- Connect it when it belongs to the same system.
+- roof: the roof the build should have afterwards.
+- can_make = false only if his words ask for nothing that can be built, changed or taken away.`;
+
 /** His hand sketch, photo or words, as an editable 3D model. With a draft and its picture: compare and correct it. */
-export async function sketchTo3D(r: SketchRequest): Promise<Model3D> {
+export async function sketchTo3D(r: SketchRequest): Promise<Model3D & { drop?: string[] }> {
   const system = `An engineer at an aluminium smelter shows you a hand sketch, a photo of a thing, or describes it. Rebuild it as a simple, clean 3D model from the building blocks below. He then edits it by hand, so choose the few blocks a draughtsman would: right proportions and right connections matter more than small detail.
 
 Axes: x to the right, y up, z towards the viewer. Everything in cm. The floor is y = 0. Centre the model on x = 0, z = 0.
@@ -166,12 +180,13 @@ en: 1-4 words; ar: the same in Bahraini Arabic; each block's names likewise. rep
     type: 'text',
     text: r.draft && r.render
       ? `${r.image ? 'Image 1 is what he gave you. Image 2' : 'The image'} is how your first model looks when built, seen from the front right and above.\n${words}\nYour first model:\n${JSON.stringify(r.draft)}\n\nCompare them piece by piece: is anything missing, floating, buried, turned the wrong way, or out of proportion? Return the whole corrected model. If it is already right, return it unchanged.`
-      : r.draft
-        ? `This is what is on his table now:\n${JSON.stringify(r.draft)}\n\nHe now says: "${r.hint.trim()}"\nReturn the whole updated model. Change or add only what he asks for; keep every other piece exactly as it is, in the same place.`
-        : words,
+      : r.image ? words : `${words}\n\n${DESIGN}`,
   });
-  // Words alone: he is watching the table and waiting, so think less.
-  return Model3D.parse(await ask(MODEL, Model3D, system, content, r.image ? 'high' : 'medium'));
+  const facts = `The library parts at their real size in cm, unturned, standing at [0, 0, 0]: the box each fills, then its pipe ends (bore, position, the way it faces). Add the part's own position to get the place on the table. One quarter turn takes the side facing +x to +z, +z to -x, -x to -z and -z to +x.\n${CATALOGUE}`;
+  const change = !r.render && (r.draft || r.table?.length);
+  if (!change) return Model3D.parse(await ask(MODEL, Model3D, [system, facts], content, 'high', 21000));
+  content.push({ type: 'text', text: `${r.draft ? `THE BUILD YOU MADE, which his words are most likely about:\n${labelled(r.draft)}\n\n` : ''}${r.table?.length ? `${r.draft ? 'ALSO ' : ''}ON HIS TABLE, each piece as the box it fills:\n${tableText(r.table)}\n\n` : ''}${CHANGE}` });
+  return applyEdit(r.draft, await ask(MODEL, Edit3D, [system, facts], content, 'high', 21000));
 }
 
 export async function recogniseParts(image: string, lang: 'en' | 'ar'): Promise<Recognised> {

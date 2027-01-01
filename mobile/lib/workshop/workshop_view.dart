@@ -172,23 +172,31 @@ class _WorkshopViewState extends State<WorkshopView> with TickerProviderStateMix
   // ---------- "tell me what to build" ----------
   Map<String, dynamic>? _said; // the model last built from his words
   String _saidBefore = '', _saidAfter = ''; // the table without it, and with it
-  V3 _saidAt = V3.zero;
 
   Future<bool> _tell(String words) async {
     final asked = jsonEncode(a.toJson());
     // A follow-up changes what was just built, as long as he hasn't changed it by hand since.
     final follow = _said != null && asked == _saidAfter;
-    final ask = <String, dynamic>{'image': null, 'hint': words, 'lang': ar ? 'ar' : 'en', if (follow) 'draft': _said};
+    final old = follow ? _said : null;
+    // What else stands there, so "on top of it" and "next to the pump" mean something.
+    final rest = follow ? (Assembly()..loadJson(jsonDecode(_saidBefore) as Map<String, dynamic>)) : a;
+    List<double> xyz(V3 p) => [p.x, p.y, p.z];
+    final table = [
+      for (final p in rest.parts.values.take(600)) {'uid': p.uid, 'name': p.en, if (p.partId == 'drawn') 'colour': Drawn.of(p.size).colour, 'lo': xyz(p.worldBox.$1), 'hi': xyz(p.worldBox.$2)},
+    ];
+    final ask = <String, dynamic>{'image': null, 'hint': words, 'lang': ar ? 'ar' : 'en', if (old != null) 'draft': old, if (table.isNotEmpty) 'table': table};
     final Map<String, dynamic> model;
     try {
-      model = await (widget.sketch?.call(ask) ?? Api.i.post('/api/sketch', ask).then((r) => Map<String, dynamic>.from(r as Map)));
-    } catch (_) {
-      if (mounted) _say(t("Couldn't build it. Check the connection and try again.", 'ما قدرت أبنيها. تأكد من الاتصال وجرّب مرة ثانية.'), bad: true);
+      model = Map<String, dynamic>.from(await (widget.sketch?.call(ask) ?? Api.i.job('sketch', ask)) as Map);
+    } catch (e) {
+      if (mounted) _say(whyNot(e, ar), bad: true, stay: true);
       return false;
     }
     if (!mounted) return false;
+    final drop = (model.remove('drop') as List? ?? const []).cast<String>().where(rest.parts.containsKey).toList();
     final trial = Assembly()..build3D(model);
-    if (model['can_make'] != true || trial.parts.isEmpty) {
+    // Nothing new is fine when he asked for something to go.
+    if (model['can_make'] != true || (trial.parts.isEmpty && drop.isEmpty && old == null)) {
       _say(model['reply'] as String? ?? t("I couldn't make out a shape in that.", 'ما قدرت أميّز شكل فيها.'), bad: true);
       return false;
     }
@@ -197,23 +205,21 @@ class _WorkshopViewState extends State<WorkshopView> with TickerProviderStateMix
       return false;
     }
     _snapshot(); // one Undo takes the whole request back
-    if (!follow) {
-      _saidBefore = asked;
-      final (lo, hi) = trial.bounds; // clear of what is already there
-      _saidAt = a.parts.isEmpty ? V3.zero : V3(a.bounds.$2.x - lo.x + 40, 0, (a.bounds.$1.z + a.bounds.$2.z) / 2 - (lo.z + hi.z) / 2);
-    }
+    final before = Assembly()..loadJson(jsonDecode(follow ? _saidBefore : asked) as Map<String, dynamic>);
+    drop.forEach(before.remove);
+    _saidBefore = jsonEncode(before.toJson());
     _said = model;
     selected = null;
-    final steps = stepsOf(model);
+    final steps = math.max(1, stepsOf(model, old));
     for (var n = 1; n <= steps; n++) {
       a.loadJson(jsonDecode(_saidBefore) as Map<String, dynamic>);
-      a.build3D(firstOf(model, n), at: _saidAt);
+      a.build3D(firstOf(model, n, old));
       _saidAfter = jsonEncode(a.toJson());
       _set(() {});
-      if (n == 1 || n == steps) _fit();
+      if (a.parts.isNotEmpty && (n == 1 || n == steps)) _fit();
       HapticFeedback.selectionClick();
       if (n == steps) break;
-      await Future<void>.delayed(const Duration(milliseconds: 220));
+      await Future<void>.delayed(Duration(milliseconds: math.min(220, 5000 ~/ steps)));
       // He touched it while it was arriving: what he did stays.
       if (!mounted || jsonEncode(a.toJson()) != _saidAfter) return true;
     }
@@ -1894,8 +1900,11 @@ class _WorkshopViewState extends State<WorkshopView> with TickerProviderStateMix
         Padding(
           padding: EdgeInsets.symmetric(horizontal: 12),
           child: Row(children: [
-            for (final (i, label) in [t('Parts', 'القطع'), t('Guides', 'خطوة بخطوة'), t('Ground', 'الأرضية')].indexed) _tab(label, libTab == i, () => setState(() => libTab = i)),
-            Spacer(),
+            Expanded( // scrolls when his phone's text is set large
+              child: SingleChildScrollView(scrollDirection: Axis.horizontal, child: Row(children: [
+                for (final (i, label) in [t('Parts', 'القطع'), t('Guides', 'خطوة بخطوة'), t('Ground', 'الأرضية')].indexed) _tab(label, libTab == i, () => setState(() => libTab = i)),
+              ])),
+            ),
             if (libTab == 1) Text('${done.length}/${builds.length}', style: brand.mono(12, color: brand.graphiteSoft)),
           ]),
         ),
