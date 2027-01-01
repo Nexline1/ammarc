@@ -1900,8 +1900,11 @@ class _WorkshopViewState extends State<WorkshopView> with TickerProviderStateMix
         Padding(
           padding: EdgeInsets.symmetric(horizontal: 12),
           child: Row(children: [
-            for (final (i, label) in [t('Parts', 'القطع'), t('Guides', 'خطوة بخطوة'), t('Ground', 'الأرضية')].indexed) _tab(label, libTab == i, () => setState(() => libTab = i)),
-            Spacer(),
+            Expanded( // scrolls when his phone's text is set large
+              child: SingleChildScrollView(scrollDirection: Axis.horizontal, child: Row(children: [
+                for (final (i, label) in [t('Parts', 'القطع'), t('Guides', 'خطوة بخطوة'), t('Ground', 'الأرضية')].indexed) _tab(label, libTab == i, () => setState(() => libTab = i)),
+              ])),
+            ),
             if (libTab == 1) Text('${done.length}/${builds.length}', style: brand.mono(12, color: brand.graphiteSoft)),
           ]),
         ),

@@ -1,4 +1,6 @@
 // "Tell me what to build": the pieces arrive one by one, a follow-up sends what is there, Undo takes a request back.
+import 'dart:async';
+
 import 'package:ammarc/api.dart';
 import 'package:ammarc/workshop/assembly.dart';
 import 'package:ammarc/workshop/iso.dart';
@@ -65,6 +67,48 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.textContaining('too busy'), findsOneWidget);
     expect(find.text('a crane'), findsOneWidget);
+  });
+
+  testWidgets('Arabic on a phone: nothing sent empty, a piece goes away when asked, and leaving midway is safe', (tester) async {
+    SharedPreferences.setMockInitialValues({});
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final answers = <Completer<Map<String, dynamic>>>[];
+    await tester.pumpWidget(MaterialApp(home: WorkshopView(arabic: true, sketch: (ask) => (answers..add(Completer())).last.future)));
+    await tester.pumpAndSettle();
+    final a = (tester.state(find.byType(WorkshopView)) as dynamic).a as Assembly;
+    final box = find.descendant(of: find.byType(TalkBar), matching: find.byType(TextField));
+    await tester.tap(find.byTooltip('ابنها'));
+    await tester.pump();
+    expect(answers, isEmpty); // nothing said, nothing paid
+
+    a.add('gate-valve', V3.zero);
+    final tank = a.add('steel-tank', const V3(200, 0, 0)).uid;
+    await tester.enterText(box, 'شيل الخزان');
+    await tester.tap(find.byTooltip('ابنها'));
+    await tester.pump();
+    expect(find.byTooltip('ابنها'), findsNothing); // busy: no second, paid request
+    answers.last.complete({..._model(0), 'drop': [tank]});
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+    expect(a.parts.values.single.partId, 'gate-valve');
+
+    await tester.enterText(box, 'كرين');
+    await tester.tap(find.byTooltip('ابنها'));
+    await tester.pump();
+    answers.last.completeError(ApiError('a long reason from the server ' * 8));
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+    expect(tester.takeException(), isNull); // the message fits
+    expect(find.textContaining('خطوات أصغر'), findsOneWidget);
+
+    await tester.tap(find.byTooltip('ابنها'));
+    await tester.pump();
+    await tester.pumpWidget(const SizedBox());
+    answers.last.complete(_model(2));
+    await tester.pump(const Duration(seconds: 7));
+    expect(tester.takeException(), isNull);
   });
 
   test('only what is new arrives step by step', () {
