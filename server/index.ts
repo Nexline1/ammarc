@@ -70,7 +70,7 @@ app.post('/api/login', express.json(), async (req, res) => {
 
 app.get('/api/status', (req, res) => res.json({ mock: MOCK, auth: !!PASSWORD, authed: authed(req), brand: BRAND, cloudBackup: store.backedUp && store.backupOk }));
 
-app.get('/api/health', (_req, res) => res.json(ops.health()));
+app.get('/api/health', (_req, res) => res.json({ ...ops.health(), lastBuild: claude?.lastBuild ?? null }));
 app.post('/api/logout', (_req, res) => (res.setHeader('Set-Cookie', 'arm=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0'), res.json({ ok: true })));
 app.use(['/api', '/files'], (req, res, next) => (authed(req) ? next() : res.status(401).json({ error: 'Sign in first' })));
 downloads(app); // /app and /app/Ammarc.apk stay public: the phone app holds no secrets
@@ -231,7 +231,7 @@ const JOB_RUNNERS = {
   sketch: (b: unknown, job: Job) => {
     const r = SketchRequest.parse(b);
     spend('claude');
-    return async () => (claude ? claude.sketchTo3D(r, (m) => (job.partial = JSON.stringify(m), job.n++)) : mock.mockSketch(r));
+    return async () => (claude ? claude.sketchTo3D(r, (m) => (job.partial = JSON.stringify(m), job.n++), (n) => { while (n--) spend('claude'); }) : mock.mockSketch(r));
   },
 };
 app.post('/api/jobs/:kind', rate, json, (req, res) => {

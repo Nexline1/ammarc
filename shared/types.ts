@@ -311,6 +311,19 @@ export const Edit3D = z.object({
   ...Model3D.shape,
 });
 export type Edit3D = z.infer<typeof Edit3D>;
+/** A big request cut into machines that are built at the same time. */
+export const Layout = z.object({
+  reply: z.string().describe('one short sentence to him: what you are about to build or change'),
+  en: z.string(), ar: z.string(),
+  drop: z.array(z.string()).describe('only when there are machines: labels of existing pieces he wants gone, exactly as listed; else []'),
+  machines: z.array(z.object({
+    en: z.string(), ar: z.string(),
+    does: z.string().describe('one sentence: what it does here, and its main parts'),
+    at: At.describe('centre in x and z; y is where its base stands'), w: Cm, h: Cm, d: Cm,
+  })).describe('[] when he asks for one thing or changes what is there; else one per machine, at most 8, in the order of the process'),
+  joins: z.array(z.object({ what: z.string(), from: z.string(), to: z.string(), at: At })).describe('where one machine hands over to the next: the exact point both build to'),
+});
+export type Layout = z.infer<typeof Layout>;
 /** A piece standing on his table, as a box. */
 export const OnTable = z.object({ uid: z.string().max(40), name: z.string().max(200), colour: z.string().max(40).optional(), lo: At, hi: At });
 export type OnTable = z.infer<typeof OnTable>;
