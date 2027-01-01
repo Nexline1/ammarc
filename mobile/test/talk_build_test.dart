@@ -1,5 +1,7 @@
 // "Tell me what to build": the pieces arrive one by one, a follow-up sends what is there, Undo takes a request back.
+import 'package:ammarc/api.dart';
 import 'package:ammarc/workshop/assembly.dart';
+import 'package:ammarc/workshop/iso.dart';
 import 'package:ammarc/workshop/talk.dart';
 import 'package:ammarc/workshop/workshop_view.dart';
 import 'package:flutter/material.dart';
@@ -16,9 +18,11 @@ void main() {
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
     final asked = <Map<String, dynamic>>[];
+    var drop = <String>[], fail = false;
     await tester.pumpWidget(MaterialApp(home: WorkshopView(sketch: (ask) async {
       asked.add(ask);
-      return _model(asked.length == 1 ? 2 : 3);
+      if (fail) throw ApiError('too busy');
+      return {..._model(asked.length == 1 ? 2 : 3), 'drop': drop};
     })));
     await tester.pumpAndSettle();
     final a = (tester.state(find.byType(WorkshopView)) as dynamic).a as Assembly;
@@ -39,9 +43,33 @@ void main() {
     expect(asked[1]['draft'], isNotNull);
     expect(a.parts.length, 3); // the earlier boxes were changed, not doubled
 
+    // He moves a piece himself, then asks for something on top: Claude is told what stands there and where.
+    final mine = a.parts.values.first;
+    mine.pos = mine.pos + const V3(0, 0, 300);
+    drop = [mine.uid];
+    await say('a tank on top, and take that box away');
+    await tester.pumpAndSettle(const Duration(milliseconds: 250));
+    expect(asked[2]['draft'], isNull);
+    expect((asked[2]['table'] as List).length, 3);
+    expect(((asked[2]['table'] as List).first as Map)['hi'][1], closeTo(40, 0.1));
+    expect(a.parts.containsKey(mine.uid) && a.parts[mine.uid]!.pos.z > 200, isFalse);
+    expect(a.parts.length, 2 + 3);
     await tester.pump(const Duration(seconds: 5));
     await tester.tap(find.byTooltip('Undo'));
     await tester.pumpAndSettle();
-    expect(a.parts.length, 2);
+    expect(a.parts.length, 3);
+
+    // A failure says what it was, and his words stay in the box.
+    fail = true;
+    await say('a crane');
+    await tester.pumpAndSettle();
+    expect(find.textContaining('too busy'), findsOneWidget);
+    expect(find.text('a crane'), findsOneWidget);
+  });
+
+  test('only what is new arrives step by step', () {
+    final old = _model(3), now = {..._model(3), 'blocks': [..._model(3)['blocks'] as List, _box(900), _box(1000)]};
+    expect(stepsOf(now, old), 2);
+    expect((firstOf(now, 1, old)['blocks'] as List).length, 4);
   });
 }

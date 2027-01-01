@@ -50,3 +50,24 @@ it('a device with its clock years ahead does not block later saves', async () =>
   await new Promise((ok) => setTimeout(ok, 5));
   expect(await put('/api/workshop/free', { at: Date.now(), a: 2 })).toEqual({ ok: true });
 });
+
+it('building on top of a build: the change comes back through a job, and the old pieces stay exact', async () => {
+  const job = async (id: string, body: unknown) => {
+    const start = await fetch(`${at}/api/jobs/sketch`, { method: 'POST', headers: { 'Content-Type': 'application/json', cookie }, body: JSON.stringify({ id, body }) });
+    expect(start.status).toBe(200);
+    for (;;) {
+      const j = await (await fetch(`${at}/api/jobs/${id}`, { headers: { cookie } })).json();
+      if (j.state !== 'running') return j;
+      await new Promise((ok) => setTimeout(ok, 50));
+    }
+  };
+  const first = (await job('sketch-job-1', { image: null, hint: 'a pump house', lang: 'en' })).result;
+  // A plant of 60 pieces, 30 m long, with a long name: more than the first version of this accepted.
+  const big = { ...first, blocks: Array.from({ length: 60 }, (_, i) => ({ ...first.blocks[1], en: `Cooling water circulation pump base frame ${i}`, at: [i * 50, 0, 0] })) };
+  const table = [{ uid: 'p7', name: 'Ladder', lo: [0, 0, 0], hi: [46, 302, 15] }];
+  const j = await job('sketch-job-2', { image: null, hint: 'put a tank on top', lang: 'en', draft: big, table });
+  expect(j.state).toBe('done');
+  expect(j.result.blocks.slice(0, 60)).toEqual(big.blocks);
+  expect(j.result.blocks.length).toBe(61);
+  expect(j.result.walls).toEqual(first.walls);
+});

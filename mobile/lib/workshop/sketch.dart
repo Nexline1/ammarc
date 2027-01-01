@@ -95,6 +95,7 @@ extension Sketched on Assembly {
 
   Placed _block(Map<String, dynamic> b, double k) {
     final at = _v(b['at'], k), w = _n(b['w']) * k, h = _n(b['h']) * k, d = _n(b['d']) * k;
+    if (w < 0.05 || h < 0.05 || d < 0.05) throw const FormatException('no size');
     final lying = b['lying'] as String? ?? 'no', along = lying == 'x' ? w : lying == 'z' ? d : h;
     // The outline's own box: seen from above it is centred; seen from the end it stands on its lowest point.
     final face = lying == 'no' ? Rect.fromCenter(center: Offset.zero, width: w, height: d) : Rect.fromLTWH(lying == 'x' ? -d / 2 : -w / 2, 0, lying == 'x' ? d : w, h);

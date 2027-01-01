@@ -525,29 +525,31 @@ extension _DrawView on _WorkshopViewState {
       ),
     );
     Map<String, dynamic>? model;
+    var why = '';
     try {
       final image = photo == null ? null : await forClaude(await decode(await photo.readAsBytes(), maxEdge: 1536), max: 1536);
       final ask = {'image': image, 'hint': words, 'lang': ar ? 'ar' : 'en'};
-      model = Map<String, dynamic>.from(await Api.i.post('/api/sketch', ask) as Map);
+      model = Map<String, dynamic>.from(await Api.i.job('sketch', ask) as Map);
       if (!stopped && model['can_make'] == true) {
         // Let it see what it built, next to the sketch, and put its own mistakes right.
         stage.value = t('Checking it against yours…', 'أقارنها برسمتك…');
         try {
           final draft = Assembly()..build3D(model);
           if (draft.parts.isNotEmpty) {
-            final better = Map<String, dynamic>.from(await Api.i.post('/api/sketch', {...ask, 'draft': model, 'render': await _picture(draft)}) as Map);
+            final better = Map<String, dynamic>.from(await Api.i.job('sketch', {...ask, 'draft': model, 'render': await _picture(draft)}) as Map);
             if (better['can_make'] == true && (Assembly()..build3D(better)).parts.isNotEmpty) model = better;
           }
         } catch (_) {
           // The first one stands.
         }
       }
-    } catch (_) {
+    } catch (e) {
       model = null;
+      why = whyNot(e, ar);
     }
     if (stopped || !mounted) return;
     nav.pop();
-    if (model == null) return _say(t("Couldn't build it. Check the connection and try again.", 'ما قدرت أبنيها. تأكد من الاتصال وجرّب مرة ثانية.'), bad: true);
+    if (model == null) return _say(why, bad: true, stay: true);
     final trial = Assembly()..build3D(model);
     if (model['can_make'] != true || trial.parts.isEmpty) return _say(model['reply'] as String? ?? t("I couldn't make out a shape in it.", 'ما قدرت أميّز شكل فيها.'), bad: true);
     final k = await _confirmModel(model, trial);

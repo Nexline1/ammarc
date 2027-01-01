@@ -1,7 +1,8 @@
 // Demo mode (no API keys): a rule-based stand-in for Claude and an echo renderer.
 // It exercises the full flow; it says nothing about real image quality.
 import type { PartFromPhoto, Check, Email, Pitch, Plan, Recognised, RenderEvent, TurnRequest } from '../shared/types.ts';
-import type { Model3D } from '../shared/types.ts';
+import type { Model3D, SketchRequest } from '../shared/types.ts';
+import { applyEdit } from './model3d.ts';
 
 const AR = /[؀-ۿ]/;
 const has = (s: string, re: RegExp) => re.test(s.toLowerCase());
@@ -89,7 +90,12 @@ export function mockPartFromPhoto(hint: string, lang: 'en' | 'ar'): PartFromPhot
 }
 
 /** Demo: a small pump house, using every kind of piece. */
-export function mockSketch(lang: 'en' | 'ar'): Model3D {
+export function mockSketch({ lang, draft, render, table }: SketchRequest): Model3D & { drop?: string[] } {
+  // A change: one more tank on top of whatever is there.
+  if (!render && (draft || table?.length)) {
+    const tank = { en: 'Header tank', ar: 'خزان علوي', base: 'round' as const, outline: [], at: [0, 380, 0], w: 100, h: 90, d: 100, lying: 'no' as const, top: 'straight' as const, colour: 'green' as const, holes: [] };
+    return applyEdit(draft, { can_make: true, sizes: 'guess', en: 'Tank', ar: 'خزان', reply: lang === 'ar' ? 'تجربة: زدت خزان فوق.' : 'Demo: added a tank on top.', blocks: [tank], walls: [], roof: draft?.roof ?? 'none', pipes: [], parts: [], drop: [] });
+  }
   const wall = (from: number[], to: number[], openings: Model3D['walls'][number]['openings'] = []) => ({ from, to, high: 260, thick: 15, colour: 'white' as const, openings });
   return {
     can_make: true, sizes: 'guess', en: 'Demo pump house', ar: 'غرفة مضخة تجربة',

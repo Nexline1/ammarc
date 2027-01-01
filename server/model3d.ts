@@ -1,0 +1,28 @@
+// What Claude needs to change a build instead of redrawing it: the real sizes of the library parts, the table in
+// words, and the merge. Claude sends back only what is new or different; everything else is kept here, exactly.
+import { readFileSync } from 'node:fs';
+import type { Edit3D, Model3D, OnTable } from '../shared/types.ts';
+
+/** One line per library part: its real box and pipe ends. Written by mobile/test/catalogue_test.dart. */
+export const CATALOGUE = readFileSync(new URL('./catalogue.txt', import.meta.url), 'utf8');
+
+const LISTS = ['walls', 'blocks', 'pipes', 'parts'] as const;
+
+/** The build he is changing, each piece with the label Claude drops or replaces it by. */
+export const labelled = (m: Model3D) =>
+  [...LISTS.flatMap((l) => (m[l] as unknown[]).map((p, i) => `${l} ${i}: ${JSON.stringify(p)}`)), `roof: ${m.roof}`].join('\n');
+
+const r = (n: number) => Math.round(n * 10) / 10;
+export const tableText = (t: OnTable[]) =>
+  t.map((p) => `${p.uid}: ${p.name}${p.colour ? `, ${p.colour}` : ''} | x ${r(p.lo[0])} to ${r(p.hi[0])}, y ${r(p.lo[1])} to ${r(p.hi[1])}, z ${r(p.lo[2])} to ${r(p.hi[2])}`).join('\n');
+
+/** [old] without what was dropped, plus what is new. [drop] keeps only the pieces that are on the table itself. */
+export function applyEdit(old: Model3D | undefined, { drop, ...e }: Edit3D): Model3D & { drop: string[] } {
+  const gone = new Set(drop.map((d) => d.trim()));
+  const keep = <T>(l: (typeof LISTS)[number], now: T[]) => [...((old?.[l] ?? []) as T[]).filter((_, i) => !gone.has(`${l} ${i}`)), ...now];
+  return {
+    ...e, en: old?.en ?? e.en, ar: old?.ar ?? e.ar,
+    walls: keep('walls', e.walls), blocks: keep('blocks', e.blocks), pipes: keep('pipes', e.pipes), parts: keep('parts', e.parts),
+    drop: [...gone].filter((d) => !/^(walls|blocks|pipes|parts) \d+$/.test(d)),
+  };
+}

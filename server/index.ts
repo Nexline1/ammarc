@@ -228,6 +228,11 @@ const JOB_RUNNERS = {
       return { b64: final };
     };
   },
+  sketch: (b: unknown) => {
+    const r = SketchRequest.parse(b);
+    spend('claude');
+    return async () => (claude ? claude.sketchTo3D(r) : mock.mockSketch(r));
+  },
 };
 app.post('/api/jobs/:kind', rate, json, (req, res) => {
   const kind = req.params.kind as keyof typeof JOB_RUNNERS;
@@ -285,9 +290,10 @@ app.post('/api/part-from-photo', rate, json, async (req, res) => {
 });
 
 app.post('/api/sketch', rate, json, async (req, res) => {
+  // Apps up to 1.8.0 ask here and wait; newer ones start a 'sketch' job, which a dropped connection can't lose.
   const r = body(SketchRequest, req);
   spend('claude');
-  res.json(claude ? await claude.sketchTo3D(r) : mock.mockSketch(r.lang));
+  res.json(claude ? await claude.sketchTo3D(r) : mock.mockSketch(r));
 });
 
 app.post('/api/locate', rate, json, async (req, res) => {
@@ -406,7 +412,8 @@ self.addEventListener('activate', (e) => e.waitUntil((async () => {
 app.use((err: Error, req: Request, res: Response, _next: NextFunction) => {
   // A request that is broken or too big is the sender's mistake (Express says so in err.status): not a failure of
   // ours, so it must not raise the alarm. Our own failures are logged in full and answered without details.
-  const theirs = (err as { status?: number }).status ?? 500;
+  // Claude's and OpenAI's errors carry a status too (no credit, too busy), and a requestID: those are ours to hear about.
+  const theirs = 'requestID' in err ? 500 : (err as { status?: number }).status ?? 500;
   const status = err instanceof z.ZodError ? 400 : err instanceof CapReached ? 429 : theirs >= 400 && theirs < 500 ? theirs : 500;
   if (status === 500) ops.fail(`${req.method} ${req.path}`, err);
   if (!res.headersSent) res.status(status).json({ error: status === 429 ? err.message : status === 500 ? 'Something went wrong on the server.' : 'Invalid request' });
