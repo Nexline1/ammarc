@@ -73,19 +73,25 @@ function imageBlock(dataUrl: string): Img {
   return { type: 'image', source: { type: 'base64', media_type: media, data } };
 }
 
-async function ask<T extends z.ZodType>(model: string, schema: T, system: string | string[], content: Anthropic.Beta.BetaContentBlockParam[], effort = EFFORT, max_tokens = 16000, onText?: (delta: string, all: string) => void): Promise<z.infer<T>> {
+async function ask<T extends z.ZodType>(model: string, schema: T, system: string | string[], content: Anthropic.Beta.BetaContentBlockParam[], effort = EFFORT, onText?: (delta: string, all: string) => void): Promise<z.infer<T>> {
+  let cut = false;
   const call = (m: string) => {
+   // Thinking counts towards the limit: at 21000 a big build was cut off before a word of it was written. Only what is
+   // used is paid for. So much room needs a streamed answer.
    const q = {
     model: m,
-    max_tokens,
+    max_tokens: 64000,
     betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default' as const, // a declined request goes to another model instead of failing
     system: [system].flat().map((text) => ({ type: 'text' as const, text, cache_control: { type: 'ephemeral' as const } })),
     output_config: { effort, format: betaZodOutputFormat(schema) },
     messages: [{ role: 'user' as const, content }],
    };
-   return onText ? api().beta.messages.stream(q).on('text', onText).finalMessage() : api().beta.messages.parse(q);
+   const s = api().beta.messages.stream(q).on('streamEvent', (e) => { if (e.type === 'message_delta') cut = e.delta.stop_reason === 'max_tokens'; });
+   if (onText) s.on('text', onText);
+   return s.finalMessage();
   };
   const msg = await call(model).catch((e: { status?: number; message: string }) => {
+    if (cut) throw new Error('The answer was too long.');
     // 5.6 needs a data-retention setting some accounts don't have: 5.5 answers then. (No credit fails the same on both.)
     if (model !== 'claude-opus-5-6' || ![400, 403, 404].includes(e.status ?? 0) || /credit/i.test(e.message)) throw e;
     console.error(`${model} refused (${e.message}); using 5.5`);
@@ -190,9 +196,9 @@ en: 1-4 words; ar: the same in Bahraini Arabic; each block's names likewise. rep
   const onText = show && watch(change ? r.draft : undefined, show);
   // Words alone: he is watching an empty table, so less thinking first and each piece shown as it is written.
   const effort = r.image || r.render ? 'high' : 'low';
-  if (!change) return Model3D.parse(await ask(MODEL, Model3D, [system, facts], content, effort, 21000, onText));
+  if (!change) return Model3D.parse(await ask(MODEL, Model3D, [system, facts], content, effort, onText));
   content.push({ type: 'text', text: `${r.draft ? `THE BUILD YOU MADE, which his words are most likely about:\n${labelled(r.draft)}\n\n` : ''}${r.table?.length ? `${r.draft ? 'ALSO ' : ''}ON HIS TABLE, each piece as the box it fills:\n${tableText(r.table)}\n\n` : ''}${CHANGE}` });
-  return applyEdit(r.draft, await ask(MODEL, Edit3D, [system, facts], content, effort, 21000, onText));
+  return applyEdit(r.draft, await ask(MODEL, Edit3D, [system, facts], content, effort, onText));
 }
 
 export async function recogniseParts(image: string, lang: 'en' | 'ar'): Promise<Recognised> {
