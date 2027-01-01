@@ -8,7 +8,7 @@ import { afterAll, beforeAll, expect, it } from 'vitest';
 const PORT = 5391, at = `http://127.0.0.1:${PORT}`;
 let server: ChildProcess;
 beforeAll(async () => {
-  const env = { ...process.env, PORT: String(PORT), MOCK: '1', APP_PASSWORD: 'test-only', DATA_DIR: fs.mkdtempSync(path.join(os.tmpdir(), 'ammarc-srv-')), SUPABASE_URL: '', SUPABASE_SERVICE_KEY: '', RENDER: '' };
+  const env = { ...process.env, PORT: String(PORT), MOCK: '1', APP_PASSWORD: 'test-only', DATA_DIR: fs.mkdtempSync(path.join(os.tmpdir(), 'ammarc-srv-')), SUPABASE_URL: '', SUPABASE_SERVICE_KEY: '', RENDER: '', RATE_PER_MIN: '200' };
   server = spawn(process.execPath, ['--import', 'tsx', 'server/index.ts'], { env, stdio: 'ignore' });
   for (let i = 0; i < 100; i++) {
     if (await fetch(`${at}/api/status`).then((r) => r.ok, () => false)) return;
@@ -71,3 +71,69 @@ it('building on top of a build: the change comes back through a job, and the old
   expect(j.result.blocks.length).toBe(61);
   expect(j.result.walls).toEqual(first.walls);
 });
+
+it('every other door: once the right way, once the wrong way', async () => {
+  const call = async (method: string, url: string, b?: unknown) => {
+    const r = await fetch(at + url, { method, headers: { cookie, ...(b === undefined ? {} : { 'Content-Type': 'application/json' }) }, body: b === undefined ? undefined : JSON.stringify(b) });
+    const t = await r.text();
+    return { status: r.status, body: t.startsWith('{') || t.startsWith('[') ? JSON.parse(t) : t };
+  };
+  const png = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
+  const spoken = 'put a yellow handrail on the left side of the platform. '.repeat(50); // three minutes of talking
+  const scene = { elements: [], marks: [] };
+  const turn = { sentence: spoken, lang: 'en', base: png, overlay: null, w: 100, h: 100, scene, history: [{ role: 'user', text: spoken }], refs: [] };
+
+  // Pictures go in and come back; only real pictures.
+  const { file } = (await call('POST', '/api/files', { dataUrl: png })).body;
+  expect((await fetch(`${at}/files/${file}`, { headers: { cookie } })).headers.get('content-type')).toContain('image/png');
+  expect((await call('POST', '/api/files', { dataUrl: 'data:text/html;base64,AAAA' })).status).toBe(400);
+
+  // A sentence becomes a plan, the plan a picture.
+  const planned = await call('POST', '/api/turn', turn);
+  expect(planned.status).toBe(200);
+  const plan = planned.body.plan;
+  const drawn = await call('POST', '/api/render', { plan, scene, image: png, mask: null, refs: [], size: '1024x1024' });
+  expect(drawn.body).toContain('"type":"image"');
+  expect((await call('POST', '/api/check', { sentence: spoken, plan, before: png, after: png, lang: 'en' })).body).toHaveProperty('ok');
+  expect((await call('POST', '/api/part', { plan })).body.file).toMatch(/\.svg$/);
+
+  // The Workshop's helpers.
+  expect((await call('POST', '/api/sketch', { image: null, hint: spoken, lang: 'ar' })).body.can_make).toBe(true); // installed 1.8.0 asks here
+  expect((await call('POST', '/api/part-from-photo', { image: png, hint: spoken.slice(0, 500), lang: 'en' })).status).toBe(200);
+  expect((await call('POST', '/api/locate', { image: png, x: 50, y: 50, lang: 'en' })).body.found).toBe(true);
+  expect((await call('POST', '/api/recognise', { image: png, lang: 'en' })).body).toHaveProperty('parts');
+  expect((await call('POST', '/api/cutout', { image: png, size: '1024x1024' })).status).toBe(409); // demo: the app cuts by hand
+  const pitch = await call('POST', '/api/pitch', { lang: 'en', history: [], before: null, after: null });
+  expect(pitch.status).toBe(200);
+  expect((await call('POST', '/api/email', { lang: 'en', pitches: [pitch.body] })).body).toHaveProperty('subject');
+  for (const u of ['turn', 'render', 'check', 'part', 'sketch', 'part-from-photo', 'locate', 'recognise', 'cutout', 'pitch', 'email', 'models', 'parts'])
+    expect((await call('POST', `/api/${u}`, { nonsense: 1 })).status, u).toBe(400);
+
+  // What he saves is there afterwards, and gone when he removes it.
+  await call('POST', '/api/parts', { file, name: 'My valve' });
+  expect(JSON.stringify((await call('GET', '/api/parts')).body)).toContain('My valve');
+  await call('DELETE', `/api/parts/${file}`);
+  expect(JSON.stringify((await call('GET', '/api/parts')).body)).not.toContain('My valve');
+  await call('PUT', '/api/folders', { name: 'Pump house', instructions: 'always DN100' });
+  expect(JSON.stringify((await call('GET', '/api/folders')).body)).toContain('always DN100');
+  expect((await call('GET', '/api/catalog')).body.items.length).toBeGreaterThan(10);
+  expect((await call('GET', '/api/models')).status).toBe(200);
+
+  // Deleted to the bin, brought back, then gone for good.
+  const id = 'proj-bin', p = { id, name: 'Bin me', updatedAt: Date.now(), versions: [], current: null, messages: [], scene };
+  const listed = async (u: string) => JSON.stringify((await call('GET', u)).body).includes(id);
+  await call('PUT', `/api/projects/${id}`, p);
+  await call('DELETE', `/api/projects/${id}`);
+  expect([await listed('/api/projects'), await listed('/api/trash')]).toEqual([false, true]);
+  expect((await call('POST', `/api/projects/${id}/restore`)).status).toBe(200);
+  expect([await listed('/api/projects'), await listed('/api/trash')]).toEqual([true, false]);
+  await call('DELETE', `/api/projects/${id}?forever=1`);
+  expect([await listed('/api/projects'), await listed('/api/trash')]).toEqual([false, false]);
+  expect((await call('POST', `/api/projects/${id}/restore`)).status).toBe(404);
+
+  // Looking after it: nothing above counted as our failure, and the key check says it is a demo.
+  expect((await call('GET', '/api/failures')).body).toEqual([]);
+  expect((await call('GET', '/api/usage-log')).body.by.sketch.n).toBeGreaterThan(0);
+  expect((await call('GET', '/api/keycheck')).body).toContain('Demo mode');
+  expect((await fetch(`${at}/api/logout`, { method: 'POST' })).headers.get('set-cookie')).toContain('Max-Age=0');
+}, 30_000);

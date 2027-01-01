@@ -104,10 +104,10 @@ export type Pitch = z.infer<typeof Pitch>;
 
 // ---------- Requests ----------
 const DataUrl = z.string().startsWith('data:image/').max(30_000_000);
-export const ChatLine = z.object({ role: z.enum(['user', 'agent']), text: z.string().max(4000) });
+export const ChatLine = z.object({ role: z.enum(['user', 'agent']), text: z.string().max(8000) });
 
 export const TurnRequest = z.object({
-  sentence: z.string().min(1).max(2000),
+  sentence: z.string().min(1).max(6000),
   lang: Lang,
   base: DataUrl.nullable(), // current version (null = empty board)
   overlay: DataUrl.nullable(), // base + elements + red marks + numbered tags
@@ -175,7 +175,7 @@ export const PartFromPhoto = z.object({
   nozzles: z.array(Nozzle).max(6),
 });
 export type PartFromPhoto = z.infer<typeof PartFromPhoto>;
-export const PartFromPhotoRequest = z.object({ image: DataUrl, hint: z.string().max(120).default(''), lang: Lang });
+export const PartFromPhotoRequest = z.object({ image: DataUrl, hint: z.string().max(2000).default(''), lang: Lang });
 
 export const LocateRequest = z.object({ image: DataUrl, x: z.number().min(0).max(100), y: z.number().min(0).max(100), lang: Lang });
 export const Located = z.object({
@@ -186,7 +186,7 @@ export const Located = z.object({
     .describe("the object's own outline as [x, y] points in % of the image, in order round its edge, 12–60 points: tight on its visible edge, following its shape (a pipe is a thin band along the pipe, an elbow follows the bend). Nothing behind or beside it inside."),
 });
 export type Located = z.infer<typeof Located>;
-export const CheckRequest = z.object({ sentence: z.string().max(2000), plan: DrawPlan, before: DataUrl, after: DataUrl, lang: Lang });
+export const CheckRequest = z.object({ sentence: z.string().max(6000), plan: DrawPlan, before: DataUrl, after: DataUrl, lang: Lang });
 export const PitchRequest = z.object({ lang: Lang, history: z.array(ChatLine).max(20), before: DataUrl.nullable(), after: DataUrl.nullable() });
 export const Email = z.object({ subject: z.string(), body: z.string() });
 export type Email = z.infer<typeof Email>;

@@ -494,7 +494,7 @@ extension _DrawView on _WorkshopViewState {
           autofocus: photo == null,
           minLines: 2,
           maxLines: 5,
-          maxLength: 600,
+          maxLength: 6000,
           textDirection: ar ? TextDirection.rtl : null,
           decoration: InputDecoration(hintText: photo == null ? t('What it is, and its sizes if you know them', 'شنو هي، ومقاساتها إذا تعرفها') : t('What it is, or a size (optional)', 'شنو هي، أو مقاس (اختياري)')),
         ),
