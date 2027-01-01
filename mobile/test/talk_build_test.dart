@@ -1,5 +1,6 @@
 // "Tell me what to build": the pieces arrive one by one, a follow-up sends what is there, Undo takes a request back.
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:ammarc/api.dart';
 import 'package:ammarc/workshop/assembly.dart';
@@ -21,7 +22,7 @@ void main() {
     addTearDown(tester.view.reset);
     final asked = <Map<String, dynamic>>[];
     var drop = <String>[], fail = false;
-    await tester.pumpWidget(MaterialApp(home: WorkshopView(sketch: (ask) async {
+    await tester.pumpWidget(MaterialApp(home: WorkshopView(sketch: (ask, _) async {
       asked.add(ask);
       if (fail) throw ApiError('too busy');
       return {..._model(asked.length == 1 ? 2 : 3), 'drop': drop};
@@ -75,7 +76,7 @@ void main() {
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
     final answers = <Completer<Map<String, dynamic>>>[];
-    await tester.pumpWidget(MaterialApp(home: WorkshopView(arabic: true, sketch: (ask) => (answers..add(Completer())).last.future)));
+    await tester.pumpWidget(MaterialApp(home: WorkshopView(arabic: true, sketch: (ask, _) => (answers..add(Completer())).last.future)));
     await tester.pumpAndSettle();
     final a = (tester.state(find.byType(WorkshopView)) as dynamic).a as Assembly;
     final box = find.descendant(of: find.byType(TalkBar), matching: find.byType(TextField));
@@ -109,6 +110,63 @@ void main() {
     answers.last.complete(_model(2));
     await tester.pump(const Duration(seconds: 7));
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('pieces show while Claude is still writing; a failure puts the table back; his own hand wins', (tester) async {
+    SharedPreferences.setMockInitialValues({});
+    tester.view.physicalSize = const Size(1200, 800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    late void Function(String) show;
+    late Completer<Map<String, dynamic>> answer;
+    await tester.pumpWidget(MaterialApp(home: WorkshopView(sketch: (ask, s) { show = s; return (answer = Completer()).future; })));
+    await tester.pumpAndSettle();
+    final a = (tester.state(find.byType(WorkshopView)) as dynamic).a as Assembly;
+    Future<void> say(String words) async {
+      await tester.enterText(find.descendant(of: find.byType(TalkBar), matching: find.byType(TextField)), words);
+      await tester.tap(find.byTooltip('Build it'));
+      await tester.pump();
+    }
+
+    await say('three boxes');
+    show(jsonEncode({..._model(0), 'reply': 'Three boxes.'}));
+    await tester.pump();
+    expect(find.text('Three boxes.'), findsOneWidget); // he knows at once what is coming
+    show(jsonEncode(_model(1)));
+    await tester.pump();
+    expect(a.parts.length, 1);
+    expect(find.byTooltip('Build it'), findsNothing); // still busy once the start card is gone: no second, paid request
+    show(jsonEncode(_model(2)));
+    await tester.pump();
+    expect(a.parts.length, 2);
+    answer.complete(_model(3));
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+    expect(a.parts.length, 3);
+
+    await say('two more');
+    show(jsonEncode(_model(4)));
+    await tester.pump();
+    expect(a.parts.length, 4);
+    answer.completeError(ApiError('cut off'));
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+    expect(a.parts.length, 3);
+
+    await say('two more'); // still a follow-up after the failure
+    show(jsonEncode(_model(4)));
+    await tester.pump();
+    a.parts.values.first.pos = const V3(0, 0, 500);
+    show(jsonEncode(_model(5)));
+    answer.complete(_model(5));
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 7));
+    expect(a.parts.length, 4);
+    expect(a.parts.values.first.pos.z, 500);
+
+    await tester.tap(find.byTooltip('Undo'));
+    await tester.pumpAndSettle();
+    expect(a.parts.length, 3); // one Undo per request, however many pieces
   });
 
   test('only what is new arrives step by step', () {

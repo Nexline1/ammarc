@@ -305,8 +305,10 @@ export const Model3D = z.object({
 });
 export type Model3D = z.infer<typeof Model3D>;
 /** A change to what is already there: only the new or different pieces, and what goes. */
-export const Edit3D = Model3D.extend({
+export const Edit3D = z.object({
+  // First, so what goes is gone before its replacement arrives on his table.
   drop: z.array(z.string()).describe('labels of the existing pieces to take away or that a new piece replaces, exactly as listed; [] when he only adds'),
+  ...Model3D.shape,
 });
 export type Edit3D = z.infer<typeof Edit3D>;
 /** A piece standing on his table, as a box. */

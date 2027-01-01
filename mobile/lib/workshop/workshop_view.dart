@@ -45,7 +45,7 @@ const _ink = outlineInk;
 class WorkshopView extends StatefulWidget {
   const WorkshopView({super.key, this.arabic = false, this.forPhoto = false, this.recognise, this.sketch});
   /// Stands in for /api/sketch in tests.
-  final Future<Map<String, dynamic>> Function(Map<String, dynamic> ask)? sketch;
+  final Future<Map<String, dynamic>> Function(Map<String, dynamic> ask, void Function(String soFar) show)? sketch;
   final bool arabic;
   /// Asks Claude which Workshop parts are in his photo: {parts: [{part, size, count, seen}], reply}.
   final Future<Map<String, dynamic>> Function()? recognise;
@@ -177,7 +177,7 @@ class _WorkshopViewState extends State<WorkshopView> with TickerProviderStateMix
     final asked = jsonEncode(a.toJson());
     // A follow-up changes what was just built, as long as he hasn't changed it by hand since.
     final follow = _said != null && asked == _saidAfter;
-    final old = follow ? _said : null;
+    final old = follow ? _said : null, saidBefore = _saidBefore;
     // What else stands there, so "on top of it" and "next to the pump" mean something.
     final rest = follow ? (Assembly()..loadJson(jsonDecode(_saidBefore) as Map<String, dynamic>)) : a;
     List<double> xyz(V3 p) => [p.x, p.y, p.z];
@@ -185,44 +185,74 @@ class _WorkshopViewState extends State<WorkshopView> with TickerProviderStateMix
       for (final p in rest.parts.values.take(600)) {'uid': p.uid, 'name': p.en, if (p.partId == 'drawn') 'colour': Drawn.of(p.size).colour, 'lo': xyz(p.worldBox.$1), 'hi': xyz(p.worldBox.$2)},
     ];
     final ask = <String, dynamic>{'image': null, 'hint': words, 'lang': ar ? 'ar' : 'en', if (old != null) 'draft': old, if (table.isNotEmpty) 'table': table};
+    var expect = asked; // the table as this left it: anything else means he touched it, and his hand wins
+    Map<String, dynamic>? shown;
+    bool mine() => mounted && jsonEncode(a.toJson()) == expect;
+    void put(Map<String, dynamic> m, List<String> drop, {bool last = false}) {
+      if (shown == null) _snapshot(); // one Undo takes the whole request back
+      final before = Assembly()..loadJson(jsonDecode(follow ? saidBefore : asked) as Map<String, dynamic>);
+      drop.forEach(before.remove);
+      _saidBefore = jsonEncode(before.toJson());
+      a.loadJson(jsonDecode(_saidBefore) as Map<String, dynamic>);
+      a.build3D(m);
+      expect = jsonEncode(a.toJson());
+      if (shown == null) selected = null;
+      _set(() {});
+      if (a.parts.isNotEmpty && (shown == null || last)) _fit();
+      shown = m;
+      HapticFeedback.selectionClick();
+    }
+
+    List<String> dropOf(Map<String, dynamic> m) => (m.remove('drop') as List? ?? const []).cast<String>().where(rest.parts.containsKey).toList();
+    String? told;
+    // Claude is still writing: each piece goes on the table as soon as it is complete.
+    void soFar(String json) {
+      if (!mine()) return;
+      final m = Map<String, dynamic>.from(jsonDecode(json) as Map), drop = dropOf(m);
+      if (told == null && (m['reply'] as String? ?? '').isNotEmpty) _say(told = m['reply'] as String, stay: true);
+      if ((Assembly()..build3D(m)).parts.isNotEmpty) put(m, drop);
+    }
+
     final Map<String, dynamic> model;
     try {
-      model = Map<String, dynamic>.from(await (widget.sketch?.call(ask) ?? Api.i.job('sketch', ask)) as Map);
+      model = Map<String, dynamic>.from(await (widget.sketch?.call(ask, soFar) ?? Api.i.job('sketch', ask, onPartial: soFar)) as Map);
     } catch (e) {
-      if (mounted) _say(whyNot(e, ar), bad: true, stay: true);
+      if (!mounted) return false;
+      if (shown != null && mine()) {
+        // Half a machine is no use: back to how it was.
+        a.loadJson(jsonDecode(asked) as Map<String, dynamic>);
+        _undo.removeLast();
+        _saidBefore = saidBefore;
+      }
+      _say(whyNot(e, ar), bad: true, stay: true);
       return false;
     }
     if (!mounted) return false;
-    final drop = (model.remove('drop') as List? ?? const []).cast<String>().where(rest.parts.containsKey).toList();
-    final trial = Assembly()..build3D(model);
+    if (!mine()) {
+      if (shown == null) {
+        _say(t('You changed the table meanwhile. Say it again.', 'غيّرت الطاولة في هالوقت. قولها مرة ثانية.'), bad: true);
+        return false;
+      }
+      _said = null; // what stands there now is his
+      _say(t('You changed something, so I stopped there.', 'غيّرت شي، فوقفت هني.'));
+      return true;
+    }
+    final drop = dropOf(model);
     // Nothing new is fine when he asked for something to go.
-    if (model['can_make'] != true || (trial.parts.isEmpty && drop.isEmpty && old == null)) {
+    if (model['can_make'] != true || ((Assembly()..build3D(model)).parts.isEmpty && drop.isEmpty && old == null)) {
       _say(model['reply'] as String? ?? t("I couldn't make out a shape in that.", 'ما قدرت أميّز شكل فيها.'), bad: true);
       return false;
     }
-    if (jsonEncode(a.toJson()) != asked) {
-      _say(t('You changed the table meanwhile. Say it again.', 'غيّرت الطاولة في هالوقت. قولها مرة ثانية.'), bad: true);
-      return false;
-    }
-    _snapshot(); // one Undo takes the whole request back
-    final before = Assembly()..loadJson(jsonDecode(follow ? _saidBefore : asked) as Map<String, dynamic>);
-    drop.forEach(before.remove);
-    _saidBefore = jsonEncode(before.toJson());
-    _said = model;
-    selected = null;
-    final steps = math.max(1, stepsOf(model, old));
+    // Whatever he hasn't seen arrive yet comes one by one.
+    final was = shown ?? old, steps = math.max(1, stepsOf(model, was));
     for (var n = 1; n <= steps; n++) {
-      a.loadJson(jsonDecode(_saidBefore) as Map<String, dynamic>);
-      a.build3D(firstOf(model, n, old));
-      _saidAfter = jsonEncode(a.toJson());
-      _set(() {});
-      if (a.parts.isNotEmpty && (n == 1 || n == steps)) _fit();
-      HapticFeedback.selectionClick();
+      put(firstOf(model, n, was), drop, last: n == steps);
       if (n == steps) break;
-      await Future<void>.delayed(Duration(milliseconds: math.min(220, 5000 ~/ steps)));
-      // He touched it while it was arriving: what he did stays.
-      if (!mounted || jsonEncode(a.toJson()) != _saidAfter) return true;
+      await Future<void>.delayed(Duration(milliseconds: math.min(220, 3000 ~/ steps)));
+      if (!mine()) return true; // what he did stays
     }
+    _said = model;
+    _saidAfter = expect;
     _say(model['reply'] as String? ?? t('Built.', 'انبنت.'));
     return true;
   }
@@ -1587,7 +1617,7 @@ class _WorkshopViewState extends State<WorkshopView> with TickerProviderStateMix
                     if (a.parts.isEmpty && guide == null && pen == null) _empty(),
                     if (guide != null) Positioned(top: 10, left: 12, right: 12, child: _card()),
                     if (guide == null && pen == null && sim == null)
-                      Positioned(top: 10, left: 12, right: a.parts.isEmpty ? 12 : 70, child: Center(child: TalkBar(ar: ar, onSay: _tell))),
+                      Positioned(key: const ValueKey('talk'), top: 10, left: 12, right: a.parts.isEmpty ? 12 : 70, child: Center(child: TalkBar(ar: ar, onSay: _tell))),
                     if (sim != null) Positioned(top: guide != null ? 84 : 14, left: 14, right: 82, child: Align(alignment: Alignment.topLeft, child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 420), child: _runCard()))),
                     if (pill != null)
                       Positioned(

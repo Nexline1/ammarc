@@ -26,3 +26,32 @@ export function applyEdit(old: Model3D | undefined, { drop, ...e }: Edit3D): Mod
     drop: [...gone].filter((d) => !/^(walls|blocks|pipes|parts) \d+$/.test(d)),
   };
 }
+
+/** What is complete so far in an answer that is still being written: whole fields and whole list items only. */
+export function soFar(text: string): Partial<Edit3D> | null {
+  const open: string[] = [];
+  let quoted = false, cut = '';
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    if (quoted) { if (c === '\\') i++; else if (c === '"') quoted = false; continue; }
+    if (c === '"') quoted = true;
+    else if (c === '{' || c === '[') open.push(c);
+    else if (c === '}' || c === ']') { open.pop(); if (c === '}' && open.join('') === '{[') cut = text.slice(0, i + 1) + ']}'; }
+    else if (c === ',' && open.length === 1) cut = text.slice(0, i) + '}';
+  }
+  try { return cut ? JSON.parse(cut) : null; } catch { return null; }
+}
+
+/** Turns the growing text into builds he can watch: calls [show] each time another piece is complete. */
+export function watch(old: Model3D | undefined, show: (m: Model3D & { drop: string[] }) => void) {
+  let had = -1;
+  return (delta: string, text: string) => {
+    if (!/[},]/.test(delta)) return;
+    const m = soFar(text);
+    if (!m?.can_make || m.reply === undefined) return;
+    const n = LISTS.reduce((k, l) => k + (m[l]?.length ?? 0), 0);
+    if (n === had) return;
+    had = n;
+    show(applyEdit(old, { en: '', ar: '', sizes: 'guess', roof: old?.roof ?? 'none', walls: [], blocks: [], pipes: [], parts: [], drop: [], ...m } as Edit3D));
+  };
+}
