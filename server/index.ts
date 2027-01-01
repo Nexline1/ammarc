@@ -228,10 +228,10 @@ const JOB_RUNNERS = {
       return { b64: final };
     };
   },
-  sketch: (b: unknown) => {
+  sketch: (b: unknown, job: Job) => {
     const r = SketchRequest.parse(b);
     spend('claude');
-    return async () => (claude ? claude.sketchTo3D(r) : mock.mockSketch(r));
+    return async () => (claude ? claude.sketchTo3D(r, (m) => (job.partial = JSON.stringify(m), job.n++)) : mock.mockSketch(r));
   },
 };
 app.post('/api/jobs/:kind', rate, json, (req, res) => {

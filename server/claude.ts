@@ -5,7 +5,7 @@ import { betaZodOutputFormat } from '@anthropic-ai/sdk/helpers/beta/zod';
 import type { z } from 'zod';
 import { checkPrompt, jobOf, systemFor, trailText } from './prompts.ts';
 import { type DrawPlan, Check, Email, Located, PartFromPhoto, Pitch, Plan, Recognised, type Memory, type Scene, type TurnRequest, Model3D, Edit3D, type SketchRequest } from '../shared/types.ts';
-import { CATALOGUE, applyEdit, labelled, tableText } from './model3d.ts';
+import { CATALOGUE, applyEdit, labelled, tableText, watch } from './model3d.ts';
 
 const MODEL = process.env.CLAUDE_MODEL || 'claude-opus-5-6';
 const EFFORT = (process.env.CLAUDE_EFFORT || 'medium') as 'low' | 'medium' | 'high';
@@ -73,15 +73,18 @@ function imageBlock(dataUrl: string): Img {
   return { type: 'image', source: { type: 'base64', media_type: media, data } };
 }
 
-async function ask<T extends z.ZodType>(model: string, schema: T, system: string | string[], content: Anthropic.Beta.BetaContentBlockParam[], effort = EFFORT, max_tokens = 16000): Promise<z.infer<T>> {
-  const call = (m: string) => api().beta.messages.parse({
+async function ask<T extends z.ZodType>(model: string, schema: T, system: string | string[], content: Anthropic.Beta.BetaContentBlockParam[], effort = EFFORT, max_tokens = 16000, onText?: (delta: string, all: string) => void): Promise<z.infer<T>> {
+  const call = (m: string) => {
+   const q = {
     model: m,
     max_tokens,
-    betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default', // a declined request goes to another model instead of failing
-    system: [system].flat().map((text) => ({ type: 'text', text, cache_control: { type: 'ephemeral' } })),
+    betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default' as const, // a declined request goes to another model instead of failing
+    system: [system].flat().map((text) => ({ type: 'text' as const, text, cache_control: { type: 'ephemeral' as const } })),
     output_config: { effort, format: betaZodOutputFormat(schema) },
-    messages: [{ role: 'user', content }],
-  });
+    messages: [{ role: 'user' as const, content }],
+   };
+   return onText ? api().beta.messages.stream(q).on('text', onText).finalMessage() : api().beta.messages.parse(q);
+  };
   const msg = await call(model).catch((e: { status?: number; message: string }) => {
     // 5.6 needs a data-retention setting some accounts don't have: 5.5 answers then. (No credit fails the same on both.)
     if (model !== 'claude-opus-5-6' || ![400, 403, 404].includes(e.status ?? 0) || /credit/i.test(e.message)) throw e;
@@ -139,7 +142,7 @@ en: 1–3 words in English; ar: the same in Bahraini Arabic; reply: one short se
 }
 
 // Nobody drew it, so Claude is the designer too.
-const DESIGN = `There is no drawing, so you design it. Before placing anything, settle what it is for, how it works, and the order things happen in it (what flows or moves, from where, through what, to where). Then build what a real one has, not a symbol of it: the base or frame it stands on, the body in its real proportions, what drives it, its guards and supports, its inlet and outlet, and the access a person needs. Equipment that works together is connected: a pipe starts and ends exactly on the pipe ends listed for the parts, in their bore, and long runs are held up. Leave about 100 cm to walk between machines. A single simple object needs only a few pieces; a machine usually needs 10 to 40.`;
+const DESIGN = `There is no drawing, so you design it. Before placing anything, settle what it is for, how it works, and the order things happen in it (what flows or moves, from where, through what, to where). Then build what a real one has, not a symbol of it: the base or frame it stands on, the body in its real proportions, what drives it, its guards and supports, its inlet and outlet, and the access a person needs. Equipment that works together is connected: a pipe starts and ends exactly on the pipe ends listed for the parts, in their bore, and long runs are held up. Leave about 100 cm to walk between machines. A single simple object needs only a few pieces; a machine usually needs 8 to 20. He watches them arrive in the order you write them: the base and the largest pieces first, details last.`;
 
 // He already has something there: change it, don't draw it again.
 const CHANGE = `All of this is in one set of coordinates, and so is your answer: centring on 0 does not apply now.
@@ -152,7 +155,7 @@ Return ONLY the pieces that are new or different. Everything you don't name in d
 - can_make = false only if his words ask for nothing that can be built, changed or taken away.`;
 
 /** His hand sketch, photo or words, as an editable 3D model. With a draft and its picture: compare and correct it. */
-export async function sketchTo3D(r: SketchRequest): Promise<Model3D & { drop?: string[] }> {
+export async function sketchTo3D(r: SketchRequest, show?: (m: Model3D) => void): Promise<Model3D & { drop?: string[] }> {
   const system = `An engineer at an aluminium smelter shows you a hand sketch, a photo of a thing, or describes it. Rebuild it as a simple, clean 3D model from the building blocks below. He then edits it by hand, so choose the few blocks a draughtsman would: right proportions and right connections matter more than small detail.
 
 Axes: x to the right, y up, z towards the viewer. Everything in cm. The floor is y = 0. Centre the model on x = 0, z = 0.
@@ -184,9 +187,12 @@ en: 1-4 words; ar: the same in Bahraini Arabic; each block's names likewise. rep
   });
   const facts = `The library parts at their real size in cm, unturned, standing at [0, 0, 0]: the box each fills, then its pipe ends (bore, position, the way it faces). Add the part's own position to get the place on the table. One quarter turn takes the side facing +x to +z, +z to -x, -x to -z and -z to +x.\n${CATALOGUE}`;
   const change = !r.render && (r.draft || r.table?.length);
-  if (!change) return Model3D.parse(await ask(MODEL, Model3D, [system, facts], content, 'high', 21000));
+  const onText = show && watch(change ? r.draft : undefined, show);
+  // Words alone: he is watching an empty table, so less thinking first and each piece shown as it is written.
+  const effort = r.image || r.render ? 'high' : 'low';
+  if (!change) return Model3D.parse(await ask(MODEL, Model3D, [system, facts], content, effort, 21000, onText));
   content.push({ type: 'text', text: `${r.draft ? `THE BUILD YOU MADE, which his words are most likely about:\n${labelled(r.draft)}\n\n` : ''}${r.table?.length ? `${r.draft ? 'ALSO ' : ''}ON HIS TABLE, each piece as the box it fills:\n${tableText(r.table)}\n\n` : ''}${CHANGE}` });
-  return applyEdit(r.draft, await ask(MODEL, Edit3D, [system, facts], content, 'high', 21000));
+  return applyEdit(r.draft, await ask(MODEL, Edit3D, [system, facts], content, effort, 21000, onText));
 }
 
 export async function recogniseParts(image: string, lang: 'en' | 'ar'): Promise<Recognised> {

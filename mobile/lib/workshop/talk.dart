@@ -110,7 +110,7 @@ class _TalkBarState extends State<TalkBar> {
                     focusedBorder: InputBorder.none,
                     disabledBorder: InputBorder.none,
                     filled: false,
-                    hintText: _busy ? _t('Building…', 'أبني…') : Mic.i.on ? _t('Listening…', 'أسمعك…') : _t('Tell me what to build', 'قول لي شنو أبني'),
+                    hintText: _busy ? _t('Thinking it through…', 'أفكر فيها…') : Mic.i.on ? _t('Listening…', 'أسمعك…') : _t('Tell me what to build', 'قول لي شنو أبني'),
                     hintStyle: brand.ui(15, color: brand.graphiteSoft),
                   ),
                 ),
