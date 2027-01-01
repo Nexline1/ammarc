@@ -1617,7 +1617,7 @@ class _WorkshopViewState extends State<WorkshopView> with TickerProviderStateMix
                     if (a.parts.isEmpty && guide == null && pen == null) _empty(),
                     if (guide != null) Positioned(top: 10, left: 12, right: 12, child: _card()),
                     if (guide == null && pen == null && sim == null)
-                      Positioned(top: 10, left: 12, right: a.parts.isEmpty ? 12 : 70, child: Center(child: TalkBar(ar: ar, onSay: _tell))),
+                      Positioned(key: const ValueKey('talk'), top: 10, left: 12, right: a.parts.isEmpty ? 12 : 70, child: Center(child: TalkBar(ar: ar, onSay: _tell))),
                     if (sim != null) Positioned(top: guide != null ? 84 : 14, left: 14, right: 82, child: Align(alignment: Alignment.topLeft, child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 420), child: _runCard()))),
                     if (pill != null)
                       Positioned(

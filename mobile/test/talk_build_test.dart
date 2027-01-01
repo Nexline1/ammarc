@@ -135,6 +135,7 @@ void main() {
     show(jsonEncode(_model(1)));
     await tester.pump();
     expect(a.parts.length, 1);
+    expect(find.byTooltip('Build it'), findsNothing); // still busy once the start card is gone: no second, paid request
     show(jsonEncode(_model(2)));
     await tester.pump();
     expect(a.parts.length, 2);
