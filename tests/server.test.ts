@@ -65,7 +65,7 @@ it('building on top of a build: the change comes back through a job, and the old
   // A plant of 60 pieces, 30 m long, with a long name: more than the first version of this accepted.
   const big = { ...first, blocks: Array.from({ length: 60 }, (_, i) => ({ ...first.blocks[1], en: `Cooling water circulation pump base frame ${i}`, at: [i * 50, 0, 0] })) };
   const table = [{ uid: 'p7', name: 'Ladder', lo: [0, 0, 0], hi: [46, 302, 15] }];
-  const j = await job('sketch-job-2', { image: null, hint: 'put a tank on top', lang: 'en', draft: big, table });
+  const j = await job('sketch-job-2', { image: null, hint: 'put a tank on top, with a ladder beside it. '.repeat(25), lang: 'en', draft: big, table });
   expect(j.state).toBe('done');
   expect(j.result.blocks.slice(0, 60)).toEqual(big.blocks);
   expect(j.result.blocks.length).toBe(61);

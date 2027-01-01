@@ -313,7 +313,7 @@ export type Edit3D = z.infer<typeof Edit3D>;
 export const OnTable = z.object({ uid: z.string().max(40), name: z.string().max(200), colour: z.string().max(40).optional(), lo: At, hi: At });
 export type OnTable = z.infer<typeof OnTable>;
 export const SketchRequest = z.object({
-  image: DataUrl.nullable(), hint: z.string().max(600).default(''), lang: Lang,
+  image: DataUrl.nullable(), hint: z.string().max(6000).default(''), lang: Lang, // he dictates: a minute of speech is about 1,000 letters
   // Second pass: what the first one gave and a picture of it, to be compared with the sketch.
   // Without a render: the draft is the build his words change. table: whatever else stands there.
   draft: Model3D.optional(), render: DataUrl.optional(), table: z.array(OnTable).max(600).optional(),
